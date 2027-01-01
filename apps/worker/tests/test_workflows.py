@@ -54,6 +54,11 @@ def patch_ids(monkeypatch) -> list[str]:
 
 
 @pytest.fixture(autouse=True)
+def started_by_the_daily_run(monkeypatch):
+    monkeypatch.setattr(temporal_workflow, "info", lambda: SimpleNamespace(parent=object(), run_id="r", workflow_id="w"))
+
+
+@pytest.fixture(autouse=True)
 def admitted_by_default(monkeypatch):
     """Admit every price check unless a test installs its own gate.
 
@@ -175,7 +180,8 @@ async def test_refresh_all_trips_workflow(monkeypatch):
             raise AssertionError("new runs release the lock by owner")
         return trip_ids
 
-    async def fake_execute_child_workflow(_name, trip_id, *, id=None):
+    async def fake_execute_child_workflow(_name, *, args, id=None):
+        trip_id = args[0]
         called_ids.append(id or "")
         if trip_id == "trip-2":
             raise RuntimeError("fail")
@@ -219,7 +225,8 @@ async def test_refresh_all_counts_priced_and_skipped_trips(monkeypatch):
     async def fake_execute_activity(activity, *_args, **_kwargs):
         return list(results) if activity is refresh_module.get_active_trips else True
 
-    async def fake_execute_child_workflow(_name, trip_id, *, id=None):
+    async def fake_execute_child_workflow(_name, *, args, id=None):
+        trip_id = args[0]
         return results[trip_id]
 
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
@@ -932,11 +939,12 @@ async def test_workflow_reprice_with_every_ticket_failing_still_saves(monkeypatc
 # --- The owner's budget gate -------------------------------------------------
 
 
-def _gated_run(monkeypatch, admission, *, patched=True):
+def _gated_run(monkeypatch, admission, *, patched=True, parent=True, on_demand=False):
     """Run the workflow with the real gate; returns the activities it executed."""
     import worker.workflows.price_check as price_check_module
 
     monkeypatch.undo()
+    monkeypatch.setattr(temporal_workflow, "info", lambda: SimpleNamespace(parent=parent))
     called: list = []
     trip = {
         "trip_id": "trip-gated",
@@ -952,7 +960,7 @@ def _gated_run(monkeypatch, admission, *, patched=True):
         if activity is load_trip_details:
             return trip
         if activity is admit_price_check_activity:
-            assert args[0] == trip
+            assert args[0] == trip and trip["on_demand"] is on_demand
             return admission
         if activity is filter_results_activity:
             return {"flights": [], "hotels": [], "raw_data": {}}
@@ -980,6 +988,18 @@ async def test_price_check_skips_when_the_owner_is_out_of_budget(monkeypatch):
         "skipped": "provider_budget",
     }
     assert called == [load_trip_details, admit_price_check_activity]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("parent", "args", "on_demand"),
+    [(None, [], True), (True, [], False), (True, [False], False), (True, [True], True)],
+    ids=["a refresh or a new trip", "a retry", "the daily run", "every trip refreshed by someone"],
+)
+async def test_only_a_check_that_someone_asked_for_is_on_demand(monkeypatch, parent, args, on_demand):
+    called = _gated_run(monkeypatch, {"admitted": True, "reason": None}, parent=parent, on_demand=on_demand)
+    await PriceCheckWorkflow().run("trip-gated", *args)
+    assert admit_price_check_activity in called
 
 
 @pytest.mark.asyncio
@@ -1148,8 +1168,8 @@ async def test_refresh_counts_no_trip_as_priced_when_every_snapshot_has_no_price
             return ["trip-1", "trip-2"]
         return None
 
-    async def fake_execute_child_workflow(_name, trip_id, **_kwargs):
-        return await PriceCheckWorkflow().run(trip_id)
+    async def fake_execute_child_workflow(_name, *, args, **_kwargs):
+        return await PriceCheckWorkflow().run(*args)
 
     monkeypatch.setattr(price_check_module.workflow, "execute_activity", fake_execute_activity)
     monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)

@@ -22,12 +22,10 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
 from app.services.accounts import as_utc
 from app.services.check_plan import TRACKS_FLIGHTS
+from app.services.checks_due import failed_checks, tracked_trips
 from app.services.email_render import CheckResult
 from sqlalchemy import or_
 from sqlmodel import select
-
-from worker.activities.search_plan import tracked_trips
-from worker.activities.trips import failed_checks
 
 logger = logging.getLogger(__name__)
 

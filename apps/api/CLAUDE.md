@@ -296,6 +296,13 @@ account is `free` with the limits from before.
 - **Trips:** only `active` and `error` trips count toward a plan's limit. Creating or
   resuming one goes through `hold_room_for_trip`. An account that had more before its plan
   keeps them, and only the oldest ones the plan covers are checked.
+- **A trip is refused when its daily checks would not fit** (`services/capacity.py`): over a
+  31-day month of the plan, in what is left of the current one, or in the app's
+  `SEARCHAPI_DAILY_SEARCHES` with every other trip (this last one holds for free accounts
+  too). Any route or chat tool that can make a check dearer calls `capacity.measure` before
+  the change and `room.check()` before the commit. A change that needs no more than
+  before always passes. `trips.capacity_refused` logs which limit it was. Three trips of 9
+  searches fit a subscriber, three of 10 or two of 14 don't (`tests/services/test_capacity.py`).
 - **The trial** is the store's own (Apple, Stripe), with payment details taken first, so a
   new account pays or starts a trial before it can use the app. `subscriptions.is_trial`
   marks it. `used_trials` keeps a keyed hash of each sign-in identity and outlives the
@@ -420,7 +427,10 @@ next, and its daily SearchApi searches (`SEARCHAPI_DAILY_SEARCHES`).
   env only; this repo is public.
 - **SearchApi searches** also draw on the app's `SEARCHAPI_DAILY_SEARCHES`
   (counter `searchapi_searches`), exempt accounts included. `searches_remaining`
-  is what a subject can still make today, and `ensure_search_budget` refuses a
+  is what a subject can still make today. Until a day's scheduled checks are done, what
+  they need is kept (`services/checks_due.py`, `Subject.kept`): a request, a refresh or a
+  sweep can't use the app's searches for anyone's check, nor the dollars of the
+  user's own. Only a subject with `daily_check` may. `ensure_search_budget` refuses a
   refresh with fewer than `PRICE_CHECK_SEARCHES` (12) left. Route insights are
   cached per query for 24 hours (`CacheKeys.route_insights`).
 - **Fail closed.** The meter is built with `FailMode.CLOSED` and no local
@@ -530,6 +540,7 @@ The env knobs are all in `.env.example`.
 - **Every search is metered before it is sent:** `SEARCHAPI_DAILY_SEARCHES` for
   the app, retries included, and $0.004 (`FLAT_CALL_PRICES`) to the user's cap,
   given back when the search failed. One that got no answer stays charged: SearchApi bills it.
+- **Hotel answers repeat the nights they are for**, and one for other nights than asked is refused.
 - Test fixtures are real answers (`tests/fixtures/searchapi/`).
 - **Flight numbers are the operating flight's.** A pick saved under a partner's
   number is not found.

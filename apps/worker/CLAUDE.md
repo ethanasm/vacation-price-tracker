@@ -211,8 +211,9 @@ running trial or subscription is left out of the daily run, the retries and the 
 sweep waits for, and `admit_price_check_activity` skips its trips (`not_covered`).
 An account with more active trips than its plan has only the oldest ones checked
 (`uncovered_trips`).
-Subscribers are checked first. `load_trip_details` carries the owner's allowance; a
-check may use the searches kept for daily checks and a sweep may not.
+Subscribers are checked first. `load_trip_details` carries the owner's allowance and what the
+day's scheduled checks still need. Only a check the daily run or a retry started may use the
+searches kept for them: a refresh, a first check after an edit (`trip["on_demand"]`) and a sweep may not.
 
 ### RunOptimizerWorkflow (Phase 4, not built)
 Would survey date ranges for the cheapest dates. Gated behind the `beta_optimizer`

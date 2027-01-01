@@ -267,7 +267,7 @@ async def uncovered_trips(session: AsyncSession, accounts: Iterable[Account]) ->
     return {trip_id for trip_id, user_id, nth in rows if nth > plan_trips[user_id]}
 
 
-async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, date, int]]:
+async def checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, date, int]]:
     """The first and last day and the searches a check needs, for each trip the plan covers and that has a side to track."""
     if account.plan is None:
         return {}
@@ -284,7 +284,7 @@ async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.U
 
 async def refresh_searches(session: AsyncSession, user_id: uuid.UUID) -> int:
     """Searches that checking every trip of the user once takes."""
-    found = await _checked_plans(session, await load_account(session, user_id))
+    found = await checked_plans(session, await load_account(session, user_id))
     return sum(searches for *_, searches in found.values())
 
 
@@ -298,7 +298,7 @@ async def allowance_of(session: AsyncSession, account: Account, now: datetime | 
     start, end = account.period
     now = now or datetime.now(UTC)
     needed = most = 0
-    for first_day, last_day, searches in (await _checked_plans(session, account)).values():
+    for first_day, last_day, searches in (await checked_plans(session, account)).values():
         # A trip is checked through its last day, in UTC (``expire_past_trips``).
         ends = min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC))
         runs = daily_runs_before(ends, now)
@@ -326,13 +326,16 @@ async def billing_subject(session: AsyncSession, user_id: uuid.UUID | str, email
     Raises:
         SubscriptionRequired: the account has no trial or subscription.
     """
+    from app.services.checks_due import kept_for_checks  # It needs the accounts.
+
+    kept = await kept_for_checks(session, user_id)
     if not await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS):
-        return spend.subject_for(user_id, email)
+        return replace(spend.subject_for(user_id, email), kept=kept)
     account = await load_account(session, user_id)
     if not account.may_check:
         raise SubscriptionRequired()
     return spend.Subject(
-        str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account), plan=account.pays
+        str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account), plan=account.pays, kept=kept
     )
 
 

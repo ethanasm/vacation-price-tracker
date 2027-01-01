@@ -1,33 +1,24 @@
 import logging
 import uuid
-from collections.abc import Iterable, Mapping
-from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from datetime import UTC, date, datetime
 
 from app.core.admission import may_use_app
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
-from app.core.schedules import FAR_EVERY_DAYS, check_to_come, due_on
+from app.core.schedules import check_to_come
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
-from app.models.price_snapshot import PriceSnapshot
-from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
-from app.models.trip_leg import TripLeg
 from app.models.user import User
-from app.services.accounts import as_utc, load_account, load_accounts, uncovered_trips
+from app.services.accounts import load_account, load_accounts, uncovered_trips
 from app.services.check_plan import HAS_SIDE_TO_TRACK
+from app.services.checks_due import INACTIVE_STATUSES, failed_checks, resting_trips
 from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import func, update
 from sqlmodel import select
 from temporalio import activity
 
-from worker.types import NEEDS_TICKETS
-
 logger = logging.getLogger(__name__)
-
-# Statuses that should no longer be refreshed by scheduled/manual runs.
-INACTIVE_STATUSES = (TripStatus.PAUSED, TripStatus.EXPIRED)
 
 
 def is_trip_past(depart_date: date, return_date: date | None, today: date) -> bool:
@@ -180,89 +171,6 @@ async def get_trips_to_retry() -> list[str]:
         extra={"event": "trips.retry.ok", "count": len(retry)},
     )
     return retry
-
-
-async def resting_trips(session: Any, spaced: Mapping[uuid.UUID, date], now: datetime) -> set[uuid.UUID]:
-    """Of the ``spaced`` trips, given with their departure days, those the run of ``now``'s day leaves out.
-
-    Today is not one of their days, and a good check has answered the trip as it is now since the last that was.
-    So a failed check, an edit, a new pick or a resumed trip doesn't wait for three days.
-    """
-    today = now.astimezone(UTC).date()
-    between = {trip_id: depart for trip_id, depart in spaced.items() if not due_on(depart, today)}
-    if not between:
-        return set()
-    changed = await session.execute(
-        select(Trip.id, Trip.updated_at, func.max(TripLeg.picked_at))
-        .outerjoin(TripLeg, TripLeg.trip_id == Trip.id)
-        .where(Trip.id.in_(between))
-        .group_by(Trip.id, Trip.updated_at)
-    )
-    since = {}
-    for trip_id, edited, picked in changed:
-        days = (today - timedelta(days=back) for back in range(1, FAR_EVERY_DAYS + 1))
-        last = next(day for day in days if due_on(between[trip_id], day))
-        since[trip_id] = max(
-            datetime.combine(last, time.min, UTC), as_utc(edited), *([as_utc(picked)] if picked is not None else [])
-        )
-    return set(between) - await failed_checks(session, between, since)
-
-
-async def failed_checks(
-    session: Any,
-    trip_ids: Iterable[uuid.UUID],
-    since: datetime | Mapping[uuid.UUID, datetime],
-    until: datetime | None = None,
-) -> set[uuid.UUID]:
-    """The trips whose newest check since ``since`` (and before ``until``) failed on a side, or that had none.
-
-    ``since`` is one time for all, or one for each trip.
-    """
-    wanted = set(trip_ids)
-    if not wanted:
-        return set()
-    start = since if isinstance(since, datetime) else min(since.values())
-    ranked = (
-        select(
-            PriceSnapshot.id,
-            PriceSnapshot.trip_id,
-            PriceSnapshot.created_at.label("created_at"),
-            PriceSnapshot.raw_data["errors"].label("errors"),
-            func.row_number()
-            .over(partition_by=PriceSnapshot.trip_id, order_by=PriceSnapshot.created_at.desc())
-            .label("rank"),
-        )
-        .where(
-            PriceSnapshot.trip_id.in_(wanted),
-            PriceSnapshot.created_at >= start,
-            *([PriceSnapshot.created_at < until] if until else []),
-        )
-        .subquery()
-    )
-    newest = [
-        (snapshot_id, trip_id, errors)
-        for snapshot_id, trip_id, errors, when in await session.execute(
-            select(ranked.c.id, ranked.c.trip_id, ranked.c.errors, ranked.c.created_at).where(ranked.c.rank == 1)
-        )
-        if isinstance(since, datetime) or as_utc(when) >= since[trip_id]
-    ]
-    failed_tickets = set(
-        (
-            await session.execute(
-                select(SnapshotTicketPrice.snapshot_id).where(
-                    SnapshotTicketPrice.snapshot_id.in_([row[0] for row in newest]),
-                    SnapshotTicketPrice.status == "failed",
-                )
-            )
-        ).scalars()
-    )
-    good = {
-        trip_id
-        for snapshot_id, trip_id, errors in newest
-        if snapshot_id not in failed_tickets
-        and not (isinstance(errors, dict) and any(error and error != NEEDS_TICKETS for error in errors.values()))
-    }
-    return wanted - good
 
 
 @activity.defn

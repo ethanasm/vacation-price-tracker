@@ -215,6 +215,14 @@ class Allowance:
 
 
 @dataclass(frozen=True)
+class Kept:
+    """Searches today's scheduled checks still need, which nothing else may use (``services.checks_due``)."""
+
+    app: int = 0
+    own: int = 0
+
+
+@dataclass(frozen=True)
 class Subject:
     """The user a metered call is billed to."""
 
@@ -226,6 +234,8 @@ class Subject:
     daily_check: bool = False
     #: What the user pays: ``trial``, ``paid`` or ``free``. Only logged.
     plan: str = "free"
+    #: What the scheduled checks still to run today need. Left empty for a scheduled check itself.
+    kept: Kept = Kept()
 
 
 _subject: ContextVar[Subject | None] = ContextVar("spend_subject", default=None)
@@ -276,10 +286,10 @@ def _require_subject(api: str) -> Subject:
 # --- Limits -----------------------------------------------------------------------
 
 
-def _user_usd_limit() -> Limit:
+def _user_usd_limit(kept: Kept = Kept()) -> Limit:
     return Limit(
         USER_USD,
-        cap=settings.user_daily_usd_cap_micros,
+        cap=max(0, settings.user_daily_usd_cap_micros - kept.own * usd(FLAT_CALL_PRICES[SEARCHAPI])),
         window=Window.DAY,
         scope=Scope.USER,
         unit=Unit.USD_MICROS,
@@ -309,8 +319,8 @@ def _groq_usd_limit() -> Limit:
     )
 
 
-def _paid_limits() -> tuple[Limit, Limit, Limit]:
-    return _user_usd_limit(), _global_usd_limit(), _groq_usd_limit()
+def _paid_limits(kept: Kept = Kept()) -> tuple[Limit, Limit, Limit]:
+    return _user_usd_limit(kept), _global_usd_limit(), _groq_usd_limit()
 
 
 def _governor(*limits: Limit) -> Governor:
@@ -766,7 +776,7 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
 
 
 async def _reserve_limits(api: str, subject: Subject, estimate_micros: int) -> PaidReservation:
-    governor = _governor(*_paid_limits())
+    governor = _governor(*_paid_limits(subject.kept))
     names = [] if subject.exempt else [USER_USD]
     names.append(GLOBAL_USD)
     if api == GROQ:
@@ -885,7 +895,7 @@ async def ensure_paid_budget(subject: Subject) -> None:
     in :func:`reserve_paid` is still what enforces the cap.
     """
     try:
-        report = await _governor(*_paid_limits()).status(_context(subject))
+        report = await _governor(*_paid_limits(subject.kept)).status(_context(subject))
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
     if report[GLOBAL_USD]["remaining"] <= 0:
@@ -949,13 +959,15 @@ async def global_paid_spend_today() -> int:
 async def searches_remaining(subject: Subject) -> int:
     """SearchApi searches left today: the app's own limit, or what the user's dollar cap still pays for.
 
+    Without those kept for today's scheduled checks, unless the subject is one of them.
+
     Raises:
         MeterUnavailable: Redis cannot answer.
     """
     try:
-        left = settings.searchapi_daily_searches - await global_budget_used(SEARCHAPI_SEARCHES)
+        left = settings.searchapi_daily_searches - subject.kept.app - await global_budget_used(SEARCHAPI_SEARCHES)
         if not subject.exempt:
-            report = await _governor(*_paid_limits()).status(_context(subject))
+            report = await _governor(*_paid_limits(subject.kept)).status(_context(subject))
             left = min(left, int(report[USER_USD]["remaining"]) // usd(FLAT_CALL_PRICES[SEARCHAPI]))
         plan_left = await _allowance_left(subject, SEARCHAPI)
         if plan_left is not None:
@@ -965,6 +977,12 @@ async def searches_remaining(subject: Subject) -> int:
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
     return max(0, left)
+
+
+async def plan_searches_left(subject: Subject) -> int | None:
+    """The searches the user's plan has left this period. None without a plan."""
+    left = await _allowance_left(subject, SEARCHAPI)
+    return None if left is None else left // usd(FLAT_CALL_PRICES[SEARCHAPI])
 
 
 async def ensure_allowance(subject: Subject, searches: int = plans.STANDARD.check_searches) -> None:

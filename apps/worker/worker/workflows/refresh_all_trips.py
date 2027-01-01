@@ -115,7 +115,8 @@ class RefreshAllTripsWorkflow:
         try:
             result = await workflow.execute_child_workflow(
                 PRICE_CHECK_WORKFLOW_NAME,
-                trip_id,
+                # The daily run starts this as a child. Alone, someone asked for it.
+                args=[trip_id, workflow.info().parent is None],
                 id=self._child_workflow_id(trip_id),
             )
             self._successful += 1

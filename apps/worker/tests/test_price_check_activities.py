@@ -72,6 +72,11 @@ class DummySessionManager:
 
 
 @pytest.fixture(autouse=True)
+def _nothing_kept(monkeypatch):
+    monkeypatch.setattr(pc, "kept_for_checks", AsyncMock(return_value=spend.Kept(app=5, own=2)))
+
+
+@pytest.fixture(autouse=True)
 def _legacy_ticket_fields(monkeypatch):
     """These tests' session doubles carry no legs; keep load_trip_details on the
     trip-level path. tests/test_ticket_pricing_activity.py covers the ticket fields
@@ -1498,3 +1503,21 @@ async def test_a_check_after_a_hotel_edit_within_60s_is_not_a_duplicate(worker_d
     assert same == first and edited != first
     [snapshot] = await _rows(worker_db, PriceSnapshot, id=uuid.UUID(edited))
     assert snapshot.raw_data["hotels"]["search"] == "three-nights"
+
+
+async def test_a_check_someone_asked_for_leaves_the_days_scheduled_ones_alone(monkeypatch):
+    """The app has 20 searches left and 15 are kept: enough for a scheduled check of 6, and not for a refresh."""
+    monkeypatch.setattr(pc.settings, "mock_prices", False)
+    monkeypatch.setattr(pc.settings, "searchapi_daily_searches", 20)
+    monkeypatch.setattr(spend, "global_budget_used", AsyncMock(return_value=0))
+    monkeypatch.setattr(pc, "trip_plan", lambda _trip: SimpleNamespace(searches=6))
+    noted = AsyncMock()
+    monkeypatch.setattr(pc, "note_skipped", noted)
+    trip = _trip_details() | {"user_id": "u", "kept_for_checks": {"app": 15, "own": 9}}
+    asked = await pc._owner_subject(trip | {"on_demand": True})
+    assert (asked.daily_check, asked.kept) == (False, spend.Kept(15, 9))
+    daily = await pc._owner_subject(trip)
+    assert (daily.daily_check, daily.kept) == (True, spend.Kept())
+    assert (await pc.admit_price_check_activity(trip))["admitted"] is True
+    assert (await pc.admit_price_check_activity(trip | {"on_demand": True}))["admitted"] is False
+    noted.assert_not_awaited()  # Only a scheduled check counts as skipped for the day.

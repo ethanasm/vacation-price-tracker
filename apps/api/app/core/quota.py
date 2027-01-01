@@ -165,9 +165,13 @@ async def incr_and_check_global_budget(
     amount: int,
     limit: int,
     *,
+    keep: int = 0,
     now: datetime | None = None,
 ) -> tuple[bool, int]:
     """Atomically add ``amount`` to the global per-UTC-day counter for ``metric``.
+
+    With ``keep``, the last ``keep`` of the limit are for someone else: an amount
+    that would use them is refused and given back.
 
     Returns ``(within_budget, total_after_increment)``. Fails open as
     ``(True, 0)`` when Redis is unavailable. Logs ``budget.breaker_tripped`` on
@@ -176,6 +180,16 @@ async def incr_and_check_global_budget(
     """
     budget = _budget_limit(metric, limit)
     result = await _governor(budget, now).meter(metric, amount)
+    if keep and result.total > limit - keep:
+        try:
+            await _backend.release(governor_keys.counter_key(budget, {}, _now(now)), amount)
+        except Exception as exc:
+            logger.warning(
+                "Could not give back a refused amount",
+                exc_info=exc,
+                extra={"event": "quota.release_failed", "resource": metric},
+            )
+        return False, result.total - amount
     if result.crossed:
         logger.warning(
             "Global budget breaker tripped: metric=%s total=%s limit=%s",

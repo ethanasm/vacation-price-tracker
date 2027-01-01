@@ -34,6 +34,7 @@ from app.routers.auth import UserResponse, get_current_user
 from app.routers.trips import clear_alert_marker, trip_detail_response
 from app.schemas.base import APIResponse
 from app.schemas.trip import LegGroupingUpdate, LegPickUpdate, TripDetailResponse
+from app.services import capacity
 from app.services.accounts import may_start_check
 from app.services.leg_boards import label_from_key
 from app.services.temporal import trigger_price_check_workflow
@@ -166,6 +167,7 @@ async def set_leg_grouping(
     if len(shape.legs) < 2:
         raise OneFlightTrip()
     before = {leg.id: leg.ticket_id for leg in shape.legs}
+    room = await capacity.measure(db, trip.user_id)
     try:
         after = await set_separate(db, trip, leg_id, payload.separate)
     except LookupError as exc:
@@ -174,4 +176,5 @@ async def set_leg_grouping(
         # Nothing moved: no alert reset and no price check.
         data, _ = await trip_detail_response(db, trip)
         return APIResponse(data=data)
+    await room.check()
     return await _respond(db, trip)

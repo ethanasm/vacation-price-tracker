@@ -68,7 +68,9 @@ def _has_multi_city(trip: TripDetails) -> bool:
 @workflow.defn
 class PriceCheckWorkflow:
     @workflow.run
-    async def run(self, trip_id: str) -> PriceCheckResult:
+    async def run(self, trip_id: str, asked: bool = False) -> PriceCheckResult:
+        """Check one trip. ``asked``: for someone refreshing every trip. Started alone, a check is always asked for."""
+        self._on_demand = asked or workflow.info().parent is None
         try:
             return await self._check(trip_id)
         except ActivityError as exc:
@@ -87,6 +89,7 @@ class PriceCheckWorkflow:
             start_to_close_timeout=timedelta(seconds=10),
             schedule_to_close_timeout=LOAD_TRIP_TIMEOUT,
         )
+        trip["on_demand"] = self._on_demand
 
         skipped = await _skip_for_budget(trip, trip_id)
         if skipped is not None:

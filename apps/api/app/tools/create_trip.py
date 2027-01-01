@@ -17,7 +17,8 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.schemas.mcp import ToolResult
 from app.schemas.trip import TripCreate
-from app.services import accounts
+from app.services import accounts, capacity
+from app.services.trip_legs import ensure_trip_legs
 from app.tools.base import BaseTool
 
 
@@ -226,19 +227,21 @@ class CreateTripTool(BaseTool):
             track_flights=trip_create.track_flights,
             track_hotels=trip_create.track_hotels,
         )
-        db.add(trip)
-        await db.flush()
-
-        if trip_create.track_flights and trip_create.flight_prefs:
-            db.add(TripFlightPrefs(trip_id=trip.id, **trip_create.flight_prefs.model_dump()))
-
-        if trip_create.track_hotels and trip_create.hotel_prefs:
-            db.add(TripHotelPrefs(trip_id=trip.id, **trip_create.hotel_prefs.model_dump()))
-
-        db.add(NotificationRule(trip_id=trip.id, **trip_create.notification_prefs.model_dump()))
-
         try:
+            room = await capacity.measure(db, user_uuid)
+            async with db.begin_nested():  # A refusal takes back only the trip: the chat goes on.
+                db.add(trip)
+                await db.flush()
+                if trip_create.track_flights and trip_create.flight_prefs:
+                    db.add(TripFlightPrefs(trip_id=trip.id, **trip_create.flight_prefs.model_dump()))
+                if trip_create.track_hotels and trip_create.hotel_prefs:
+                    db.add(TripHotelPrefs(trip_id=trip.id, **trip_create.hotel_prefs.model_dump()))
+                db.add(NotificationRule(trip_id=trip.id, **trip_create.notification_prefs.model_dump()))
+                await ensure_trip_legs(db, trip)
+                await room.check()
             await db.commit()
+        except TripLimitExceeded as exc:
+            return self.error(str(exc.detail))
         except IntegrityError:
             await db.rollback()
             return self.error("Trip could not be created due to a conflict")
