@@ -632,7 +632,7 @@ export const api = {
     /**
      * The flags a client reads to decide which screens to show.
      */
-    async get(): Promise<{ multi_city_trips: boolean }> {
+    async get(): Promise<{ multi_city_trips: boolean; trip_detail_v2: boolean }> {
       const response = await fetchWithAuth("/v1/features");
 
       if (!response.ok) {

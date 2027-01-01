@@ -493,6 +493,27 @@ def _build_skiplagged_itinerary(
     )
 
 
+_BREAKFAST_INCLUDED = frozenset({"free breakfast", "breakfast included"})
+_BREAKFAST_EXTRA = frozenset({"breakfast", "breakfast ($)"})
+
+
+def _breakfast(amenities: object) -> Literal["included", "extra"] | None:
+    """Whether the hotel lists breakfast as free, or as something it only sells."""
+    if not isinstance(amenities, list):
+        return None
+    names = {a.strip().lower() for a in amenities if isinstance(a, str)}
+    if names & _BREAKFAST_INCLUDED:
+        return "included"
+    return "extra" if names & _BREAKFAST_EXTRA else None
+
+
+def _review_rating(value: object) -> float | None:
+    """Guests' score out of 5, or None for anything else."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value <= 5:
+        return None
+    return round(float(value), 1)
+
+
 def _parse_hotel_offer(item: dict, index: int) -> HotelOffer | None:
     """Parse a single Skiplagged-shaped hotel offer from raw data.
 
@@ -526,6 +547,8 @@ def _parse_hotel_offer(item: dict, index: int) -> HotelOffer | None:
         name=item.get("name") or item.get("hotelName", f"Hotel {index + 1}"),
         price=price,
         rating=rating,
+        review_rating=_review_rating(item.get("review_rating")),
+        breakfast=_breakfast(item.get("amenities")),
         address=item.get("address") or item.get("location"),
         description=description,
     )

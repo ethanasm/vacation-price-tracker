@@ -1,0 +1,590 @@
+/**
+ * What the redesigned trip page says and draws: the price board, the itinerary
+ * rows and the comparison lists. Pure. The mobile app keeps a copy
+ * (apps/mobile/lib/trip-board.ts); keep the two in step.
+ */
+import { type AlertPrices, alertGap, type PriceAlert } from "./alert-line";
+import type { ApiHotelOffer as HotelOffer } from "./api";
+import { dayNumber } from "./chart-scale";
+import {
+  formatDuration,
+  formatFlightTime,
+  formatPrice,
+  formatShortDate,
+} from "./format";
+import {
+  arrivalDays,
+  carrierNames,
+  fareText,
+  itinerarySteps,
+  type LegOption,
+  type LegRowState,
+  legRowState,
+  optionCarriers,
+  shownOption,
+  type TripLegDetail,
+  type TripTicketOut,
+} from "./leg-board";
+
+// ---------------------------------------------------------------- history
+
+export interface PricePoint {
+  day: string;
+  label: string;
+  value: number;
+}
+
+/** How far back the board looks. */
+export const HISTORY_DAYS = 30;
+/** A typical price from fewer days than this would be a guess. */
+const TYPICAL_MIN_DAYS = 5;
+
+/** The days with a price, no older than `HISTORY_DAYS` before the newest. Oldest first, as given. */
+export function recentPoints<T extends { day: string; label: string }>(
+  rows: readonly T[],
+  priceOf: (row: T) => number | undefined,
+): PricePoint[] {
+  const points = rows.flatMap((row) => {
+    const value = priceOf(row);
+    return value !== undefined && value > 0
+      ? [{ day: row.day, label: row.label, value }]
+      : [];
+  });
+  const newest = points.at(-1);
+  return newest
+    ? points.filter(
+        (point) => dayNumber(newest.day) - dayNumber(point.day) <= HISTORY_DAYS,
+      )
+    : [];
+}
+
+export function lowestOf(points: readonly PricePoint[]): PricePoint | null {
+  let low: PricePoint | null = null;
+  for (const point of points)
+    if (low === null || point.value < low.value) low = point;
+  return low;
+}
+
+/** The middle price of the days checked, or null with too few of them. */
+export function typicalOf(points: readonly PricePoint[]): number | null {
+  if (points.length < TYPICAL_MIN_DAYS) return null;
+  const sorted = points.map((point) => point.value).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** The day before the newest one: what today's prices are compared with. */
+export function dayBefore(points: readonly PricePoint[]): PricePoint | null {
+  return points.at(-2) ?? null;
+}
+
+export interface PriceMove {
+  direction: "up" | "down" | "flat";
+  /** "↑ $60", or "Unchanged". */
+  text: string;
+  /** The same for a screen reader: "Up $60". */
+  spoken: string;
+}
+
+export function priceMove(
+  now: number | null,
+  before: number | null | undefined,
+): PriceMove | null {
+  if (now === null || before === null || before === undefined) return null;
+  const change = Math.round(now) - Math.round(before);
+  if (change === 0)
+    return { direction: "flat", text: "Unchanged", spoken: "Unchanged" };
+  const amount = formatPrice(Math.abs(change));
+  return change < 0
+    ? { direction: "down", text: `↓ ${amount}`, spoken: `Down ${amount}` }
+    : { direction: "up", text: `↑ ${amount}`, spoken: `Up ${amount}` };
+}
+
+/** How a price sits against the typical one: "$240 above typical". */
+export function typicalLine(
+  now: number | null,
+  typical: number | null,
+): string | null {
+  if (now === null || typical === null) return null;
+  const gap = Math.round(now - typical);
+  if (gap === 0) return "Today is the typical price.";
+  return `Today is ${formatPrice(Math.abs(gap))} ${gap > 0 ? "above" : "below"} typical.`;
+}
+
+// ---------------------------------------------------------------- chart
+
+export interface ChartShape {
+  line: string;
+  area: string;
+  dots: { x: number; y: number }[];
+  /** Where the target's dashed line goes, or null when it is too far off to draw. */
+  targetY: number | null;
+}
+
+/** The line through `points` in a `width` by `height` box, days at their true distance. */
+export function chartShape(
+  points: readonly PricePoint[],
+  target: number | null,
+  { width, height, pad = 8 }: { width: number; height: number; pad?: number },
+): ChartShape {
+  if (points.length === 0)
+    return { line: "", area: "", dots: [], targetY: null };
+  const values = points.map((point) => point.value);
+  let low = Math.min(...values);
+  let high = Math.max(...values);
+  const room = Math.max((high - low) * 1.5, high * 0.1);
+  const drawn =
+    target !== null && target >= low - room && target <= high + room
+      ? target
+      : null;
+  if (drawn !== null) {
+    low = Math.min(low, drawn);
+    high = Math.max(high, drawn);
+  }
+  const air = Math.max((high - low) * 0.15, 1);
+  const bottom = low - air;
+  const top = high + air;
+  const first = dayNumber(points[0].day);
+  const span = dayNumber(points[points.length - 1].day) - first;
+  const round = (n: number) => Math.round(n * 10) / 10;
+  const x = (day: string) =>
+    round(
+      span === 0
+        ? width - pad
+        : pad + ((dayNumber(day) - first) / span) * (width - 2 * pad),
+    );
+  const y = (value: number) =>
+    round(pad + ((top - value) / (top - bottom)) * (height - 2 * pad));
+  const dots = points.map((point) => ({ x: x(point.day), y: y(point.value) }));
+  const line = dots
+    .map((dot, i) => `${i ? "L" : "M"}${dot.x} ${dot.y}`)
+    .join(" ");
+  return {
+    line,
+    area: `${line} V${height} H${dots[0].x} Z`,
+    dots,
+    targetY: drawn === null ? null : y(drawn),
+  };
+}
+
+/** The point nearest `x`, for a finger or pointer on the chart. */
+export function nearestDot(dots: readonly { x: number }[], x: number): number {
+  let best = 0;
+  dots.forEach((dot, i) => {
+    if (Math.abs(dot.x - x) < Math.abs(dots[best].x - x)) best = i;
+  });
+  return best;
+}
+
+// ---------------------------------------------------------------- alert
+
+function targetOf(alert: PriceAlert | null | undefined): number | null {
+  const value = Number(alert?.threshold_value ?? 0);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** The board's alert line. Paused comes first: nothing is being watched then. */
+export function alertStatus(
+  alert: PriceAlert | null | undefined,
+  prices: AlertPrices,
+  paused: boolean,
+): string {
+  if (!alert) return "Set a price alert";
+  if (paused) return "Alert paused";
+  const target = targetOf(alert);
+  if (target === null) return "Alert on any drop";
+  const gap = alertGap(alert, prices);
+  if (!gap) return "Edit alert";
+  const lead =
+    alert.threshold_type === "flight_total"
+      ? "Flights "
+      : alert.threshold_type === "hotel_total"
+        ? "Hotel "
+        : "";
+  const price =
+    lead === "Flights "
+      ? prices.flight
+      : lead === "Hotel "
+        ? prices.hotel
+        : prices.total;
+  const off = Math.round(Math.abs((price ?? 0) - target));
+  if (off === 0)
+    return lead ? `${lead}at target` : "At target";
+  return `${lead}${formatPrice(off)} ${gap.reached ? "below" : "above"} ${formatPrice(target)} target`;
+}
+
+/** Under the tracked price in the breakdown: what the alert is doing with it. */
+export function alertFollows(
+  alert: PriceAlert | null | undefined,
+  prices: AlertPrices,
+  paused: boolean,
+): string {
+  if (!alert) return "No alert is set.";
+  if (paused) return "Your alert is paused.";
+  const side = {
+    trip_total: "total",
+    flight_total: "flight",
+    hotel_total: "hotel",
+  } as const;
+  if (prices[side[alert.threshold_type]] === null)
+    return "Your alert is waiting for a complete price.";
+  if (alert.threshold_type === "flight_total")
+    return "Your alert follows the flights' price.";
+  if (alert.threshold_type === "hotel_total")
+    return "Your alert follows the hotel's price.";
+  return "Your alert follows this price.";
+}
+
+// ---------------------------------------------------------------- words
+
+/** "UA194" as people read it, "UA 194"; a connection's flights joined by " + ". */
+export function flightName(label: string): string {
+  return label
+    .split(/\s*\+\s*/)
+    .map((flight) =>
+      flight.replace(/^([A-Z][A-Z0-9]|\d[A-Z])(\d{1,4})$/, "$1 $2"),
+    )
+    .join(" + ");
+}
+
+/** "Sep 18–26, 2027", "Sep 28 – Oct 4, 2027", or one day alone. */
+export function dateSpan(from: string, to: string | null | undefined): string {
+  const year = (day: string) => day.slice(0, 4);
+  if (!to) return `${formatShortDate(from)}, ${year(from)}`;
+  if (year(from) !== year(to))
+    return `${formatShortDate(from)}, ${year(from)} – ${formatShortDate(to)}, ${year(to)}`;
+  return `${daySpan(from, to)}, ${year(to)}`;
+}
+
+/** "Sep 18–26", or "Sep 28 – Oct 4". */
+export function daySpan(from: string, to: string): string {
+  if (from.slice(0, 7) === to.slice(0, 7))
+    return `${formatShortDate(from)}–${Number(to.slice(8, 10))}`;
+  return `${formatShortDate(from)} – ${formatShortDate(to)}`;
+}
+
+/** "Total for both travelers". */
+export function forTravelers(adults: number): string {
+  if (adults === 1) return "Total for 1 traveler";
+  return adults === 2
+    ? "Total for both travelers"
+    : `Total for all ${adults} travelers`;
+}
+
+export function stopsLine(
+  option: Pick<LegOption, "stops" | "stop_airports">,
+): string {
+  if (option.stops <= 0) return "Nonstop";
+  const where = (option.stop_airports ?? []).join(", ");
+  return `${option.stops} ${option.stops === 1 ? "stop" : "stops"}${where ? ` in ${where}` : ""}`;
+}
+
+/** "+1 day", or null when it lands the day it left. */
+export function landsLater(
+  option: Pick<LegOption, "departure_time" | "arrival_time">,
+): string | null {
+  const days = arrivalDays(option.departure_time, option.arrival_time);
+  return days === null
+    ? null
+    : `${days} ${days === "+1" || days === "-1" ? "day" : "days"}`;
+}
+
+/** "CDG → ORY" when a connection leaves from another airport than it landed at. */
+export function airportChange(
+  option: Pick<LegOption, "segments"> | undefined,
+): string | null {
+  for (const step of itinerarySteps(option)) {
+    if (step.kind === "layover" && step.changeTo)
+      return `${step.airport} → ${step.changeTo}`;
+  }
+  const segments = option?.segments ?? [];
+  for (let i = 1; i < segments.length; i += 1) {
+    const landed = segments[i - 1].arrival_airport;
+    const leaves = segments[i].departure_airport;
+    if (landed && leaves && landed !== leaves) return `${landed} → ${leaves}`;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- itinerary
+
+/** "Round-trip flights", "Flight", or "Ticket 2 · 2 flights" when there are several. */
+export function ticketTitle(
+  ticket: TripTicketOut,
+  index: number,
+  count: number,
+): string {
+  const flights = (ticket.leg_ids ?? []).length;
+  if (count > 1)
+    return `Ticket ${index + 1} · ${flights > 1 ? `${flights} flights` : "One way"}`;
+  if (ticket.kind === "round_trip") return "Round-trip flights";
+  return flights > 1 ? `${flights} flights, one ticket` : "Flight";
+}
+
+export interface LegView {
+  state: LegRowState;
+  from: string;
+  to: string;
+  /** The flight the row shows. Null when it names one that isn't there, or none. */
+  option: LegOption | null;
+  times: { departs: string; arrives: string; later: string | null } | null;
+  /** "United UA 194 · Nonstop · 10h 55m". */
+  facts: string | null;
+  /** In place of the flight: why there is none. */
+  problem: string | null;
+  /** In place of the flight, while its prices are on their way. */
+  waiting: string | null;
+  airportChange: string | null;
+  /** Compare, or pick one because the saved flight is gone. Null while there is nothing to choose from. */
+  action: string | null;
+  actionCount: number | null;
+  /** The ticket's seller, seats and the fare left out. */
+  fare: string | null;
+}
+
+/** "return" for the second flight of a round trip, "departure" for its first, else "flight". */
+function legRole(
+  leg: TripLegDetail,
+  ticket: TripTicketOut | undefined,
+): string {
+  if (ticket?.kind !== "round_trip") return "flight";
+  return (ticket.leg_ids ?? [])[1] === leg.id ? "return" : "departure";
+}
+
+export function legView(
+  leg: TripLegDetail,
+  ticket: TripTicketOut | undefined,
+  nameOf: (code: string) => string,
+): LegView {
+  const state = legRowState(leg, ticket, false);
+  const options = leg.board?.options ?? [];
+  const gone = state === "pick_not_listed" || state === "not_on_one_ticket";
+  const waiting =
+    state === "stale_return"
+      ? "Checking other flights on this ticket…"
+      : state === "pending"
+        ? "Not priced yet"
+        : state === "pricing" && options.length === 0
+          ? "Checking this flight's price…"
+          : null;
+  const option = gone || waiting ? null : (shownOption(leg) ?? null);
+  const saved = flightName(leg.picked_label ?? leg.picked_key ?? "");
+  let problem: string | null = null;
+  if (state === "pick_not_listed") problem = `${saved} unavailable`;
+  else if (state === "not_on_one_ticket")
+    problem = `${saved} isn't sold on one ticket with your other flights`;
+  else if (!option && !waiting)
+    problem = saved ? `${saved} has no price today` : "No price today";
+  const airline = option ? carrierNames(optionCarriers(option), nameOf) : null;
+  const segments = option?.segments ?? [];
+  const canChoose = options.length > 0 && state !== "stale_return";
+  const choose = gone || !option;
+  return {
+    state,
+    from: segments[0]?.departure_airport ?? leg.origin,
+    to: segments.at(-1)?.arrival_airport ?? leg.destination,
+    option,
+    times:
+      option?.departure_time && option.arrival_time
+        ? {
+            departs: formatFlightTime(option.departure_time),
+            arrives: formatFlightTime(option.arrival_time),
+            later: landsLater(option),
+          }
+        : null,
+    facts: option
+      ? [
+          [airline, flightName(option.label)].filter(Boolean).join(" "),
+          stopsLine(option),
+          option.duration_minutes
+            ? formatDuration(option.duration_minutes)
+            : null,
+          leg.picked_key ? null : "Cheapest",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null,
+    problem,
+    waiting,
+    airportChange: airportChange(option ?? undefined),
+    action: canChoose
+      ? choose
+        ? `Choose ${legRole(leg, ticket)}`
+        : "Compare"
+      : null,
+    actionCount: canChoose && !choose ? options.length : null,
+    fare: fareText(ticket, formatPrice),
+  };
+}
+
+/** "★ 4.7 · Altstadt", with the hotel's stars when nobody has scored it. */
+export function hotelFacts(
+  hotel: Pick<HotelOffer, "rating" | "review_rating" | "address">,
+): string {
+  const score =
+    hotel.review_rating != null
+      ? `★ ${hotel.review_rating.toFixed(1)}`
+      : hotel.rating
+        ? `${hotel.rating}-star hotel`
+        : null;
+  return [score, hotel.address].filter(Boolean).join(" · ");
+}
+
+export function breakfastLine(hotel: Pick<HotelOffer, "breakfast">): string {
+  if (hotel.breakfast === "included") return "Breakfast included";
+  return hotel.breakfast === "extra"
+    ? "Breakfast costs extra"
+    : "Breakfast not listed";
+}
+
+/** The price lists name no cancellation terms; the sellers do, in the Book step. */
+export const CANCELLATION_UNKNOWN =
+  "Cancellation terms aren't in the price list. Each seller's show when you book.";
+
+// ---------------------------------------------------------------- comparing
+
+export type FlightSort = "price" | "departure" | "duration";
+export type HotelSort = "price" | "rating";
+
+/** What narrows a comparison list. Kept on the page only: never saved, never tracked. */
+export interface Narrowing {
+  query: string;
+  chips: readonly string[];
+}
+
+export const NO_NARROWING: Narrowing = { query: "", chips: [] };
+
+export function isNarrowed({ query, chips }: Narrowing): boolean {
+  return query.trim() !== "" || chips.length > 0;
+}
+
+export function toggleChip(chips: readonly string[], chip: string): string[] {
+  return chips.includes(chip)
+    ? chips.filter((other) => other !== chip)
+    : [...chips, chip];
+}
+
+export const NONSTOP = "nonstop";
+const AIRLINE = "airline:";
+/** More would push the list off a phone's screen. */
+const MAX_AIRLINE_CHIPS = 3;
+
+export interface ChipChoice {
+  id: string;
+  label: string;
+}
+
+/** Nonstop, then the airlines with the most flights. Only what would leave something out. */
+export function flightChips(
+  options: readonly LegOption[],
+  nameOf: (code: string) => string,
+): ChipChoice[] {
+  const nonstop = options.filter((option) => option.stops === 0).length;
+  const counts = new Map<string, number>();
+  for (const option of options) {
+    const name = carrierNames(optionCarriers(option), nameOf);
+    if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const airlines =
+    counts.size > 1
+      ? [...counts].sort((a, b) => b[1] - a[1]).slice(0, MAX_AIRLINE_CHIPS)
+      : [];
+  return [
+    ...(nonstop > 0 && nonstop < options.length
+      ? [{ id: NONSTOP, label: "Nonstop only" }]
+      : []),
+    ...airlines.map(([name]) => ({ id: `${AIRLINE}${name}`, label: name })),
+  ];
+}
+
+/** Sorts a flight of unknown length after the rest. */
+const LAST = 1_000_000;
+/** The same for one of unknown departure: "~" comes after every digit. */
+const leaves = (option: LegOption) => option.departure_time ?? "~";
+
+export function narrowFlights(
+  options: readonly LegOption[],
+  { query, chips }: Narrowing,
+  sort: FlightSort,
+  priceOf: (option: LegOption) => number,
+  nameOf: (code: string) => string,
+): LegOption[] {
+  const words = query.trim().toLowerCase();
+  const airlines = chips
+    .filter((chip) => chip.startsWith(AIRLINE))
+    .map((chip) => chip.slice(AIRLINE.length));
+  const kept = options.filter((option) => {
+    if (chips.includes(NONSTOP) && option.stops !== 0) return false;
+    const name = carrierNames(optionCarriers(option), nameOf) ?? "";
+    if (airlines.length > 0 && !airlines.includes(name)) return false;
+    const text = [
+      name,
+      option.label,
+      flightName(option.label),
+      ...(option.stop_airports ?? []),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return text.includes(words);
+  });
+  const by: Record<FlightSort, (a: LegOption, b: LegOption) => number> = {
+    price: (a, b) => priceOf(a) - priceOf(b),
+    departure: (a, b) =>
+      leaves(a) === leaves(b) ? 0 : leaves(a) < leaves(b) ? -1 : 1,
+    duration: (a, b) =>
+      (a.duration_minutes ?? LAST) - (b.duration_minutes ?? LAST),
+  };
+  return kept.sort(by[sort]);
+}
+
+const HOTEL_CHIPS: (ChipChoice & { fits: (hotel: HotelOffer) => boolean })[] = [
+  {
+    id: "breakfast",
+    label: "Breakfast included",
+    fits: (hotel) => hotel.breakfast === "included",
+  },
+  {
+    id: "rated",
+    label: "4.5+ rating",
+    fits: (hotel) => (hotel.review_rating ?? 0) >= 4.5,
+  },
+  {
+    id: "stars",
+    label: "4 stars or more",
+    fits: (hotel) => (hotel.rating ?? 0) >= 4,
+  },
+];
+
+/** The filters this list can answer: one that nothing fits, or everything does, isn't shown. */
+export function hotelChips(hotels: readonly HotelOffer[]): ChipChoice[] {
+  return HOTEL_CHIPS.filter(({ fits }) => {
+    const count = hotels.filter(fits).length;
+    return count > 0 && count < hotels.length;
+  }).map(({ id, label }) => ({ id, label }));
+}
+
+export function narrowHotels(
+  hotels: readonly HotelOffer[],
+  { query, chips }: Narrowing,
+  sort: HotelSort,
+): HotelOffer[] {
+  const words = query.trim().toLowerCase();
+  const wanted = HOTEL_CHIPS.filter(({ id }) => chips.includes(id));
+  const kept = hotels.filter(
+    (hotel) =>
+      wanted.every(({ fits }) => fits(hotel)) &&
+      `${hotel.name} ${hotel.address ?? ""}`.toLowerCase().includes(words),
+  );
+  const score = (hotel: HotelOffer) => hotel.review_rating ?? -1;
+  return kept.sort((a, b) =>
+    sort === "rating" ? score(b) - score(a) : Number(a.price) - Number(b.price),
+  );
+}
+
+/** Why "Track cheapest" waits while a list is narrowed: it would pick from flights that aren't on screen. */
+export function cheapestWaits(
+  total: number,
+  kind: "flights" | "hotels",
+): string {
+  return `Clear filters to track the cheapest of all ${total} ${kind}. Or select one below.`;
+}

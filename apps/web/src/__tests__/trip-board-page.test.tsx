@@ -1,0 +1,500 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Suspense } from "react";
+
+jest.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { ai_sharing_allowed: true }, setAiSharing: jest.fn() }),
+}));
+jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("@/components/ui/theme-toggle", () => ({ ThemeToggle: () => null }));
+const mockSse = { priceUpdates: [], muteTripToasts: jest.fn() };
+jest.mock("@/lib/sse-provider", () => ({ useSSEContextOptional: () => mockSse }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+const mockFeatures = {
+  multiCityTrips: true,
+  tripDetailV2: true,
+  chat: true,
+  manualRefresh: true,
+  ready: true,
+  refresh: jest.fn().mockResolvedValue(undefined),
+};
+jest.mock("@/context/FeaturesContext", () => ({ useFeatures: () => mockFeatures }));
+jest.mock("@/lib/api", () => {
+  class ApiError extends Error {
+    constructor(
+      public status: number,
+      message: string,
+      public detail = message,
+    ) {
+      super(message);
+    }
+  }
+  const trips = Object.fromEntries(
+    ["getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "refresh", "getRefreshStatus"].map(
+      (name) => [name, jest.fn()],
+    ),
+  );
+  return { ApiError, api: { trips } };
+});
+
+import TripDetailPage from "@/app/trips/[tripId]/page";
+import { ApiError, api } from "@/lib/api";
+import { toast } from "sonner";
+
+const calls = api.trips as unknown as Record<string, jest.Mock>;
+
+const flight = (code: string, day: string, price: string, over = {}) => ({
+  key: code,
+  label: code,
+  price,
+  price_kind: "from",
+  departure_time: `${day}T09:15:00`,
+  arrival_time: `${day}T16:50:00`,
+  duration_minutes: 455,
+  stops: 0,
+  stop_airports: [],
+  carriers: [code.slice(0, 2)],
+  segments: [],
+  ...over,
+});
+const connection = flight("LH99", "2027-09-26", "1780", {
+  label: "LH99 + LH454",
+  stops: 1,
+  stop_airports: ["FRA"],
+  segments: [
+    { flight_number: "LH99", departure_airport: "MUC", arrival_airport: "FRA", departure_time: "2027-09-26T07:15:00", arrival_time: "2027-09-26T08:20:00" },
+    { flight_number: "LH454", departure_airport: "FRA", arrival_airport: "SFO", departure_time: "2027-09-26T10:05:00", arrival_time: "2027-09-26T12:40:00" },
+  ],
+});
+const hotel = (name: string, price: string, score: number, breakfast: string) => ({
+  id: name,
+  name,
+  price,
+  rating: 4,
+  review_rating: score,
+  breakfast,
+  address: "Altstadt",
+  stable_key: `h2:${name}`,
+});
+const HOTELS = [hotel("Hof", "1850", 4.7, "included"), hotel("Motel One", "1420", 4.4, "extra")];
+
+const check = (day: string, flights: number | null, stay: number | null, key = "k1") => ({
+  id: day,
+  created_at: `2027-07-${day}T13:00:00Z`,
+  flight_price: flights === null ? null : String(flights),
+  hotel_price: stay === null ? null : String(stay),
+  total_price: flights === null || stay === null ? null : String(flights + stay),
+  flight_basis_key: key,
+  flight_offers: [],
+  hotel_offers: HOTELS,
+});
+
+const leg = (id: string, position: number, from: string, to: string, day: string, key: string | null, options: unknown[]) => ({
+  id,
+  position,
+  origin: from,
+  destination: to,
+  depart_date: day,
+  ticket_id: "t1",
+  picked_key: key,
+  picked_label: key,
+  board: { created_at: "2027-07-15T13:00:00Z", stale: false, assumes_label: position ? "UA194" : null, options },
+});
+
+function detail(over: Record<string, unknown> = {}, ticket: Record<string, unknown> = {}, history = [check("15", 1820, 1850), check("12", 1860, 1750)]) {
+  return {
+    trip: {
+      id: "t1",
+      name: "Munich",
+      origin_airport: "SFO",
+      destination_code: "MUC",
+      depart_date: "2027-09-18",
+      return_date: "2027-09-26",
+      status: "active",
+      is_round_trip: true,
+      adults: 2,
+      track_flights: true,
+      track_hotels: true,
+      current_flight_price: "1820",
+      current_hotel_price: "1850",
+      total_price: "3670",
+      last_refreshed: "2027-07-15T13:00:00Z",
+      purchases: [],
+      alert: { threshold_type: "trip_total", threshold_value: "3600" },
+      picked_hotel: { key: "h2:Hof", name: "Hof" },
+      flight_prefs: { airlines: [], stops_mode: "any", max_stops: null, cabin: "economy" },
+      hotel_prefs: { rooms: 1, adults_per_room: 2, city: "Munich", check_in: "2027-09-19", check_out: "2027-09-26" },
+      notification_prefs: { threshold_type: "trip_total", threshold_value: "3600", notify_without_threshold: false, email_enabled: true },
+      excluded_offers: [],
+      flight_basis_key: "k1",
+      flight_series_since: "2027-06-15T13:00:00Z",
+      receipt: null,
+      tickets: [
+        {
+          id: "t1",
+          position: 0,
+          kind: "round_trip",
+          leg_ids: ["l1", "l2"],
+          price: "1820",
+          provider: "searchapi",
+          priced_at: "2027-07-15T13:00:00Z",
+          status: "ok",
+          fare: { seller: "United", name: "Economy", seat: "free", basic: false, sold_by_airline: true },
+          ...ticket,
+        },
+      ],
+      legs: [
+        leg("l1", 0, "SFO", "MUC", "2027-09-18", "UA194", [flight("UA194", "2027-09-18", "1820"), flight("KL606", "2027-09-18", "1640", { stops: 1, stop_airports: ["AMS"] })]),
+        leg("l2", 1, "MUC", "SFO", "2027-09-26", "UA195", [flight("UA195", "2027-09-26", "1820"), connection]),
+      ],
+      ...over,
+    },
+    price_history: history,
+  };
+}
+
+const open = async (data = detail()) => {
+  calls.getDetails.mockResolvedValue({ data });
+  const params = Promise.resolve({ tripId: "t1" });
+  await act(async () => {
+    render(
+      <Suspense>
+        <TripDetailPage params={params} />
+      </Suspense>,
+    );
+  });
+  await screen.findByTestId("trip-board");
+};
+const press = (name: string | RegExp, within_: HTMLElement = document.body) =>
+  fireEvent.click(within(within_).getByRole("button", { name }));
+const total = () => screen.getByTestId("trip-total").querySelector(".sr-only")?.textContent;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  Element.prototype.scrollIntoView = jest.fn();
+  window.history.replaceState(null, "");
+});
+
+describe("the redesigned trip page", () => {
+  it("shows one tracked price, its change and the itinerary it is for", async () => {
+    await open();
+    expect(total()).toBe("$3,670");
+    const board = screen.getByTestId("price-board");
+    expect(board).toHaveTextContent("↑ $60");
+    expect(board).toHaveTextContent("since Jul 12");
+    expect(board).toHaveTextContent("30-day low $3,610");
+    expect(board).toHaveTextContent("$70 above $3,600 target");
+    const list = screen.getByTestId("itinerary");
+    expect(list).toHaveTextContent("Round-trip flights$1,820↓ $40");
+    expect(list).toHaveTextContent("Hotel$1,850↑ $100");
+    expect(list).toHaveTextContent("United UA 194 · Nonstop · 7h 35m");
+    expect(list).toHaveTextContent("Sep 19–26 · 7 nights · ≈$264/night");
+  });
+
+  it("stays on the old page while the switch is off", async () => {
+    mockFeatures.tripDetailV2 = false;
+    try {
+      calls.getDetails.mockResolvedValue({ data: detail() });
+      await act(async () => {
+        render(
+          <Suspense>
+            <TripDetailPage params={Promise.resolve({ tripId: "t1" })} />
+          </Suspense>,
+        );
+      });
+      expect((await screen.findAllByText("Munich")).length).toBeGreaterThan(0);
+      expect(screen.queryByTestId("trip-board")).not.toBeInTheDocument();
+    } finally {
+      mockFeatures.tripDetailV2 = true;
+    }
+  });
+
+  it("opens a row for the fare, and a hotel for its stay", async () => {
+    await open();
+    fireEvent.click(screen.getByTestId("row-l1"));
+    expect(screen.getByTestId("fare-l1")).toHaveTextContent("United Economy, seat selection included");
+    fireEvent.click(screen.getByRole("button", { name: /^Hof/, expanded: false }));
+    expect(screen.getByText("Breakfast included")).toBeInTheDocument();
+  });
+
+  it("picks a flight from the list, then gives focus back to the row", async () => {
+    await open();
+    press(/Compare 2 ?, MUC/);
+    const list = screen.getByTestId("compare-picker");
+    expect(list).toHaveTextContent("With UA 194");
+    press(/Show connection details/, list);
+    expect(list).toHaveTextContent("1h 45m");
+    calls.pickFlight.mockResolvedValue(
+      detail({ current_flight_price: "1720", total_price: "3570", flight_basis_key: "k2" }, { price: "1720" }, [check("15", 1720, 1850, "k2")]),
+    );
+    await act(async () => fireEvent.click(within(list).getAllByRole("button", { name: /LH 99 \+ LH 454/ })[0]));
+    expect(calls.pickFlight).toHaveBeenCalledWith("t1", "l2", "LH99");
+    await waitFor(() => expect(total()).toBe("$3,570"));
+    expect(screen.queryByTestId("compare-picker")).not.toBeInTheDocument();
+    expect(screen.getByTestId("price-board")).toHaveTextContent("$30 below $3,600 target");
+  });
+
+  it("won't track the cheapest from a filtered list, and says why", async () => {
+    await open();
+    press(/Compare 2 ?, SFO/);
+    const list = screen.getByTestId("compare-picker");
+    press("Jump to pick", list);
+    expect(document.activeElement).toHaveAttribute("aria-pressed", "true");
+    press("Nonstop only", list);
+    press("Track cheapest", list);
+    expect(calls.pickFlight).not.toHaveBeenCalled();
+    expect(screen.getByTestId("narrowed")).toHaveTextContent("1 of 2 shown. Clear filters to track the cheapest");
+    fireEvent.change(within(list).getByRole("searchbox"), { target: { value: "zzz" } });
+    expect(list).toHaveTextContent("No flights match your filters");
+    press("Clear all filters", list);
+    fireEvent.change(within(list).getByRole("combobox"), { target: { value: "duration" } });
+    calls.pickFlight.mockResolvedValue(detail());
+    await act(async () => press("Track cheapest", list));
+    expect(calls.pickFlight).toHaveBeenCalledWith("t1", "l1", null);
+  });
+
+  it("compares hotels", async () => {
+    await open();
+    press(/Compare 2 ?, hotels/);
+    const list = screen.getByTestId("compare-picker");
+    expect(list).toHaveTextContent("Tracking Hof ($1,850)");
+    press("Breakfast included", list);
+    expect(list).not.toHaveTextContent("Motel One");
+    press("Clear filters", list);
+    fireEvent.change(within(list).getByRole("combobox"), { target: { value: "rating" } });
+    calls.pickHotel.mockResolvedValue(detail({ picked_hotel: { key: "h2:Motel One", name: "Motel One" }, current_hotel_price: "1420", total_price: "3240" }));
+    await act(async () => press(/Motel One/, list));
+    expect(calls.pickHotel).toHaveBeenCalledWith("t1", "h2:Motel One");
+  });
+
+  it("keeps one history entry for an open list, and takes it away on closing", async () => {
+    await open();
+    press(/Compare 2 ?, SFO/);
+    expect(window.history.state).toEqual({ vptCompare: "l1" });
+    const back = jest.spyOn(window.history, "back");
+    press("Back");
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("compare-picker")).not.toBeInTheDocument();
+    await waitFor(() => expect(window.history.state).toBeNull());
+    // The browser's own Back closes it too.
+    press(/Compare 2 ?, hotels/);
+    await act(async () => {
+      window.history.back();
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(screen.queryByTestId("compare-picker")).not.toBeInTheDocument();
+    back.mockRestore();
+  });
+
+  it("keeps the option being read on screen when the tablet turns", async () => {
+    await open();
+    press(/Compare 2 ?, SFO/);
+    const list = screen.getByTestId("compare-picker");
+    press("Jump to pick", list);
+    const scroll = Element.prototype.scrollIntoView as jest.Mock;
+    scroll.mockClear();
+    const width = window.innerWidth;
+    await act(async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width - 300 });
+      fireEvent(window, new Event("resize"));
+      await new Promise((done) => requestAnimationFrame(done));
+    });
+    expect(scroll).toHaveBeenCalledWith({ block: "center" });
+    expect(scroll.mock.contexts[0]).toHaveAttribute("data-option", "UA194");
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  });
+
+  it("names a flight that is gone, and what the alert is waiting for", async () => {
+    const gone = detail({ total_price: null, current_flight_price: null }, { status: "pick_not_found", price: null }, [check("15", null, 1850)]);
+    gone.trip.legs[1] = leg("l2", 1, "MUC", "SFO", "2027-09-26", "BA949 + BA285", [connection]);
+    await open(gone);
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("No total");
+    expect(screen.getByTestId("itinerary")).toHaveTextContent("BA 949 + BA 285 unavailable");
+    expect(screen.getByRole("button", { name: /Choose return/ })).toBeInTheDocument();
+    press(/Breakdown/);
+    const bill = screen.getByRole("dialog");
+    expect(bill).toHaveTextContent("Your alert is waiting for a complete price.");
+    expect(bill).not.toHaveTextContent("—");
+  });
+
+  it("offers another try when a fare couldn't be checked", async () => {
+    await open(detail({ total_price: null, current_flight_price: null }, { status: "failed", price: null }, [check("15", null, 1850)]));
+    calls.refresh.mockResolvedValue({ refresh_group_id: "g" });
+    calls.getRefreshStatus.mockResolvedValue({ status: "completed" });
+    await act(async () => press("Try again"));
+    expect(calls.refresh).toHaveBeenCalledWith("t1");
+  });
+
+  it("splits a ticket from the row's details", async () => {
+    await open();
+    fireEvent.click(screen.getByTestId("row-l2"));
+    calls.setLegGrouping.mockResolvedValue(detail());
+    await act(async () => press("Book this flight separately"));
+    expect(calls.setLegGrouping).toHaveBeenCalledWith("t1", "l2", true);
+  });
+
+  it("edits the alert without losing what is typed when a price lands", async () => {
+    await open();
+    press(/edit price alert/);
+    const field = screen.getByLabelText("Alert me at or below");
+    fireEvent.change(field, { target: { value: "0" } });
+    press("Save alert");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a price above $0");
+    fireEvent.change(field, { target: { value: "3550" } });
+    expect(field).toHaveValue("3550");
+    calls.update.mockResolvedValue({ data: detail().trip });
+    await act(async () => press("Save alert"));
+    expect(calls.update).toHaveBeenCalledWith(
+      "t1",
+      expect.objectContaining({ notification_prefs: expect.objectContaining({ threshold_value: 3550 }) }),
+    );
+  });
+
+  it.each(["Alert on any drop instead", "Turn off"])("has the alert choice: %s", async (choice) => {
+    await open();
+    press(/edit price alert/);
+    calls.update.mockResolvedValue({ data: detail().trip });
+    await act(async () => press(choice));
+    expect(calls.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads one check at a time in the history", async () => {
+    await open();
+    press(/Price history/);
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,670");
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,610");
+    const graph = screen.getByRole("dialog").querySelector("svg[viewBox='0 0 335 140']") as SVGElement;
+    graph.getBoundingClientRect = () => ({ left: 0, width: 335 }) as DOMRect;
+    fireEvent(graph, new MouseEvent("pointerdown", { bubbles: true, clientX: 330 }));
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,670");
+  });
+
+  it("adds up the breakdown, with added costs kept apart", async () => {
+    await open(
+      detail({
+        receipt: { sides: [], extra_costs: [{ id: "e", label: "Airport train", amount: "80" }], tracked_total: "3670", paid_total: "0", extra_costs_total: "80", estimated_total: "3750" },
+      }),
+    );
+    press(/Breakdown/);
+    expect(screen.getByTestId("bill-total")).toHaveTextContent("Tracked price$3,670");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Airport train$80Estimated total$3,750");
+  });
+
+  describe("the trip menu", () => {
+    const menu = async (entry: string, data = detail()) => {
+      await open(data);
+      press("Trip actions");
+      await act(async () => press(entry, screen.getByRole("dialog")));
+    };
+
+    it("renames the trip", async () => {
+      await menu("Rename trip");
+      fireEvent.change(screen.getByLabelText("Trip name"), { target: { value: " Bavaria " } });
+      calls.update.mockResolvedValue({});
+      await act(async () => press("Save name"));
+      expect(calls.update).toHaveBeenCalledWith("t1", { name: "Bavaria" });
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bavaria");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("keeps the name being typed when it can't be saved", async () => {
+      await menu("Rename trip");
+      calls.update.mockRejectedValue(new ApiError(422, "No", "That name is taken"));
+      await act(async () => press("Save name"));
+      expect(toast.error).toHaveBeenCalledWith("That name is taken");
+      expect(screen.getByLabelText("Trip name")).toBeInTheDocument();
+      calls.update.mockRejectedValue(new Error("offline"));
+      await act(async () => press("Save name"));
+      expect(toast.error).toHaveBeenLastCalledWith("Couldn't save that. Try again");
+    });
+
+    it("pauses, and resumes a paused trip", async () => {
+      calls.updateStatus.mockResolvedValue({ data: { ...detail().trip, status: "paused" } });
+      await menu("Pause tracking");
+      expect(calls.updateStatus).toHaveBeenCalledWith("t1", "paused");
+    });
+
+    it("asks before deleting", async () => {
+      await menu("Delete trip");
+      expect(calls.delete).not.toHaveBeenCalled();
+      calls.delete.mockResolvedValue({});
+      await act(async () => press("Delete trip", screen.getByRole("dialog")));
+      expect(calls.delete).toHaveBeenCalledWith("t1");
+    });
+
+    it("leads to editing and to the price checks", async () => {
+      await menu("Edit trip");
+      expect(mockPush).toHaveBeenCalledWith("/trips/t1/edit");
+      press("Trip actions");
+      press("Check schedule & refresh", screen.getByRole("dialog"));
+      expect(screen.getByRole("dialog")).toHaveTextContent("Price checks");
+    });
+  });
+
+  it("says paused first", async () => {
+    await open(detail({ status: "paused" }));
+    expect(screen.getByTestId("price-board")).toHaveTextContent("Paused · Flights + hotel");
+    expect(screen.getByTestId("price-board")).toHaveTextContent("Alert paused");
+  });
+
+  it("prices a trip that tracks only a hotel", async () => {
+    await open(
+      detail({ track_flights: false, legs: [], tickets: [], current_flight_price: null, total_price: "1850", alert: null }, {}, [check("15", null, 1850), check("12", null, 1750)]),
+    );
+    expect(total()).toBe("$1,850");
+    expect(screen.getByTestId("itinerary")).not.toHaveTextContent("flights");
+    expect(screen.getByTestId("price-board")).toHaveTextContent("Set a price alert");
+  });
+
+  it("waits for a first price in place of the board", async () => {
+    await open(detail({ total_price: null, current_flight_price: null, current_hotel_price: null, last_refreshed: null, picked_hotel: null, legs: [leg("l1", 0, "SFO", "MUC", "2027-09-18", null, [])] }, { status: "pending", price: null }, []));
+    expect(screen.queryByTestId("price-board")).not.toBeInTheDocument();
+  });
+
+  it("opens booking and the record of a purchase from the menu, and the chat", async () => {
+    await open();
+    press("Trip actions");
+    const entries = within(screen.getByRole("dialog")).getAllByRole("button").map((entry) => entry.textContent);
+    expect(entries).toEqual(expect.arrayContaining([expect.stringMatching(/Book/), expect.stringMatching(/bought/i)]));
+    press(/bought/i, screen.getByRole("dialog"));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Mark flights as bought");
+  });
+
+  it("tracks the cheapest of each until something is picked, and tells when a trip has stopped", async () => {
+    const free = detail({ picked_hotel: null, status: "error", adults: 1, return_date: null });
+    free.trip.legs = free.trip.legs.map((one) => ({ ...one, picked_key: null, picked_label: null }));
+    await open(free);
+    expect(screen.getByTestId("trip-board")).toHaveTextContent("Tracking stopped after an error.");
+    expect(screen.getByTestId("trip-board")).toHaveTextContent("1 adult");
+    press(/Compare 2 ?, SFO/);
+    expect(screen.getByTestId("compare-picker")).toHaveTextContent("Tracking the cheapest: KL KL 606".replace("KL KL", "KLM KL"));
+    expect(within(screen.getByTestId("compare-picker")).queryByRole("button", { name: "Track cheapest" })).not.toBeInTheDocument();
+    press("Back");
+    press(/Compare 2 ?, hotels/);
+    expect(screen.getByTestId("compare-picker")).toHaveTextContent("Tracking the cheapest: Motel One");
+  });
+
+  it("says when the saved hotel wasn't listed, and lets go of it", async () => {
+    await open(detail({ picked_hotel: { key: "h2:Gone", name: "Gone Inn" }, current_hotel_price: null, total_price: null }));
+    expect(screen.getByTestId("trip-board")).toHaveTextContent("Gone Inn");
+    expect(screen.getByTestId("trip-total")).toHaveTextContent("No total");
+    press(/hotels/);
+    expect(screen.getByTestId("compare-picker")).toHaveTextContent("Gone Inn");
+  });
+
+  it("keeps a bought side as a record and tracks the other", async () => {
+    await open(
+      detail({
+        track_flights: false,
+        total_price: "1850",
+        current_flight_price: null,
+        purchases: [{ id: "p1", kind: "flight", price: "1790", purchased_on: "2027-07-14", summary: "UA 194 and UA 195", confirmation: null, created_at: "2027-07-14T10:00:00Z" }],
+      }),
+    );
+    expect(total()).toBe("$1,850");
+    press(/Breakdown/);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Flights you bought$1,790");
+  });
+});

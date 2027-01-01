@@ -125,6 +125,7 @@ import { BOOK_COPY } from "@/lib/booking";
 import { BookDialog } from "@/components/trip/book-dialog";
 import { MarkBoughtDialog, type MarkBoughtRequest } from "@/components/aurora/mark-bought-dialog";
 import { PurchaseRecord } from "@/components/aurora/purchase-record";
+import { TripBoard } from "@/components/trip-detail/trip-board";
 import { SignBand } from "@/components/shell/sign-band";
 import menu from "@/components/shell/menu.module.css";
 import TripDetailLoading from "./loading";
@@ -1427,6 +1428,18 @@ export default function TripDetailPage({
     return true;
   };
 
+  const handleRename = async (name: string): Promise<boolean> => {
+    try {
+      await api.trips.update(tripId, { name });
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Couldn't save that. Try again");
+      return false;
+    }
+    setTrip((prev) => (prev ? { ...prev, name } : prev));
+    toast.success("Trip renamed");
+    return true;
+  };
+
   const handleDelete = async () => {
     if (!tripId) return;
     setIsDeleting(true);
@@ -1703,6 +1716,11 @@ export default function TripDetailPage({
             bothSides: trackFlights && trackHotels,
           }),
     [priceHistory, selection.selectedFlightId, seriesKey, trackFlights, trackHotels]
+  );
+  // The hotel's own days: its price stands whatever flights a check was for.
+  const hotelDays = useMemo(
+    () => aggregateDailyPriceHistory(priceHistory.map((check) => ({ ...check, flight_price: null, total_price: null }))),
+    [priceHistory]
   );
   const routePoints = useMemo(
     () => routeHistoryPoints(routeInsights, trackedChartData[0]?.day ?? null),
@@ -2013,6 +2031,107 @@ export default function TripDetailPage({
   const slimRoute =
     onTicketPath || isMultiCity ? routeChain(trip.legs ?? []).join(" → ") : `${trip.origin_airport} → ${trip.destination_code}`;
 
+  const firstCheck = (
+    <FirstCheck
+      trip={trip}
+      history={priceHistory}
+      trackFlights={trackFlights}
+      checking={isRefreshing || isRechecking(trip, checkedIds)}
+      lastCheckAt={lastCheckAt}
+      onRetry={handleRefresh}
+    />
+  );
+  const tripChat = (
+    <TripChat
+      tripId={tripId}
+      question={question}
+      onAsked={clearQuestion}
+      onBusyChange={setChatBusy}
+      onClose={() => setChatOpen(false)}
+      onTripChanged={refetchTrip}
+      onTripDeleted={handleBack}
+    />
+  );
+  const dialogs = (
+    <>
+      <BookDialog
+        tripId={tripId}
+        kind={bookKind}
+        onClose={() => setBookKind(null)}
+        onBooked={(kind, paid) => {
+          setBookKind(null);
+          openMarkBought(kind, paid);
+        }}
+      />
+      <MarkBoughtDialog
+        request={markRequest}
+        isSubmitting={isMarking}
+        onCancel={() => setMarkRequest(null)}
+        onSubmit={handleMarkBought}
+      />
+    </>
+  );
+
+  // The redesign prices flights by ticket, so the old combinations list keeps the old page.
+  if (features.tripDetailV2 && !flightsPaused && (onTicketPath || !trackFlights)) {
+    const records = purchases.length > 0 ? <div className={styles.stack}>{purchases.map(record)}</div> : null;
+    let instead: React.ReactNode;
+    if (allBooked) {
+      instead = (
+        <section className={styles.stack} data-testid="all-booked">
+          <p className={styles.allBookedLine}>{everythingBookedLine(purchases)}</p>
+          {records}
+        </section>
+      );
+    } else if (awaitingFirstPrice) {
+      instead = firstCheck;
+    }
+    return (
+      <TripBoard
+        trip={pendingPick ? withPick(trip, pendingPick.legId, pendingPick.key) : trip}
+        sides={{ trackFlights, trackHotels }}
+        prices={{ total: effectiveTotalPrice, flight: effectiveFlightPrice, hotel: effectiveHotelPrice }}
+        old={lastPicksPrice}
+        checking={checking}
+        days={trackedChartData}
+        hotelDays={hotelDays}
+        hotels={latestOffers.hotels}
+        hotel={selectedHotel}
+        pickedHotel={pickedHotel}
+        hotelChecking={showHotelChecking}
+        hotelNote={hotelNote}
+        nights={nights}
+        target={alertPrice(trip, chartViews[0], { trackFlights, trackHotels })}
+        busyLegId={busyLegId}
+        busy={{
+          hotel: isPickingHotel,
+          refresh: isRefreshing,
+          status: isUpdatingStatus,
+          remove: isRemovingOffer,
+          delete: isDeleting,
+        }}
+        splitNote={splitNote}
+        records={records}
+        instead={instead}
+        canBook={canBook}
+        chat={showsChat ? { open: isChatOpen, toggle: setChatOpen, panel: tripChat } : null}
+        onPick={handlePick}
+        onGrouping={handleGrouping}
+        onPickHotel={(hotel) => void handlePickHotel(hotel)}
+        onRemoveHotel={(key) => void handleRemoveOffer("hotel", key)}
+        onSaveAlert={saveAlert}
+        onRefresh={() => void handleRefresh()}
+        onTracking={(on) => void handleStatusToggle(on)}
+        onRename={handleRename}
+        onDelete={() => void handleDelete()}
+        onBook={setBookKind}
+        onMarkBought={openMarkBought}
+      >
+        {dialogs}
+      </TripBoard>
+    );
+  }
+
   return (
     <>
       <SignBand
@@ -2067,21 +2186,7 @@ export default function TripDetailPage({
       {/* data-scroll: the whole page scrolls, band included, at every width (see .main). */}
       <div className={`${styles.page} ${showsChat && isChatOpen ? styles.withChat : ""}`} data-scroll="page">
         <div className={styles.content}>
-        <BookDialog
-          tripId={tripId}
-          kind={bookKind}
-          onClose={() => setBookKind(null)}
-          onBooked={(kind, paid) => {
-            setBookKind(null);
-            openMarkBought(kind, paid);
-          }}
-        />
-        <MarkBoughtDialog
-          request={markRequest}
-          isSubmitting={isMarking}
-          onCancel={() => setMarkRequest(null)}
-          onSubmit={handleMarkBought}
-        />
+        {dialogs}
 
         {allBooked ? (
           // Every side bought or never tracked: the records, no prices.
@@ -2097,14 +2202,7 @@ export default function TripDetailPage({
             </section>
           </div>
         ) : awaitingFirstPrice ? (
-          <FirstCheck
-            trip={trip}
-            history={priceHistory}
-            trackFlights={trackFlights}
-            checking={isRefreshing || isRechecking(trip, checkedIds)}
-            lastCheckAt={lastCheckAt}
-            onRetry={handleRefresh}
-          />
+          firstCheck
         ) : (
           <div className={styles.trip}>
             {/* The picked pair's total leads the page. */}
@@ -2284,15 +2382,7 @@ export default function TripDetailPage({
         {/* Mounted while hidden, to keep the conversation. Below expanded it is a drawer. */}
         {showsChat && (
           <div className={styles.chatCell} style={{ display: isChatOpen ? undefined : "none" }}>
-            <TripChat
-              tripId={tripId}
-              question={question}
-              onAsked={clearQuestion}
-              onBusyChange={setChatBusy}
-              onClose={() => setChatOpen(false)}
-              onTripChanged={refetchTrip}
-              onTripDeleted={handleBack}
-            />
+            {tripChat}
           </div>
         )}
       </div>
