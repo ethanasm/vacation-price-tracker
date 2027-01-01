@@ -129,6 +129,26 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
     return user_ids
 
 
+async def trips_to_check(session: Any) -> list[Trip]:
+    """Every trip the daily check covers: active, something left to track, and an owner whose plan covers it."""
+    rows = (
+        await session.execute(
+            select(Trip, User)
+            .join(User, User.id == Trip.user_id)
+            .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
+        )
+    ).all()
+    accounts = await load_accounts(session, [user for _, user in rows])
+    uncovered = await uncovered_trips(session, accounts.values())
+    return [
+        trip
+        for trip, user in rows
+        if may_use_app(email=user.email, approved=user.approved)
+        and accounts[user.id].may_check
+        and trip.id not in uncovered
+    ]
+
+
 @activity.defn
 async def get_trips_to_retry() -> list[str]:
     """Trips of admitted users whose newest check since midnight UTC failed on a side, or that had none.
@@ -146,22 +166,7 @@ async def get_trips_to_retry() -> list[str]:
         return []
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     async with AsyncSessionLocal() as session:
-        rows = (
-            await session.execute(
-                select(Trip.id, User)
-                .join(User, User.id == Trip.user_id)
-                .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
-            )
-        ).all()
-        accounts = await load_accounts(session, [user for _, user in rows])
-        uncovered = await uncovered_trips(session, accounts.values())
-        trip_ids = [
-            trip_id
-            for trip_id, user in rows
-            if may_use_app(email=user.email, approved=user.approved)
-            and accounts[user.id].may_check
-            and trip_id not in uncovered
-        ]
+        trip_ids = [trip.id for trip in await trips_to_check(session)]
         failed = await failed_checks(session, trip_ids, midnight)
         retry = [str(trip_id) for trip_id in trip_ids if trip_id in failed]
     logger.info(
@@ -172,8 +177,10 @@ async def get_trips_to_retry() -> list[str]:
     return retry
 
 
-async def failed_checks(session: Any, trip_ids: Iterable[uuid.UUID], since: datetime) -> set[uuid.UUID]:
-    """The trips whose newest check since ``since`` failed on a side, or that had none."""
+async def failed_checks(
+    session: Any, trip_ids: Iterable[uuid.UUID], since: datetime, until: datetime | None = None
+) -> set[uuid.UUID]:
+    """The trips whose newest check since ``since`` (and before ``until``) failed on a side, or that had none."""
     wanted = set(trip_ids)
     ranked = (
         select(
@@ -184,7 +191,11 @@ async def failed_checks(session: Any, trip_ids: Iterable[uuid.UUID], since: date
             .over(partition_by=PriceSnapshot.trip_id, order_by=PriceSnapshot.created_at.desc())
             .label("rank"),
         )
-        .where(PriceSnapshot.trip_id.in_(wanted), PriceSnapshot.created_at >= since)
+        .where(
+            PriceSnapshot.trip_id.in_(wanted),
+            PriceSnapshot.created_at >= since,
+            *([PriceSnapshot.created_at < until] if until else []),
+        )
         .subquery()
     )
     newest = (

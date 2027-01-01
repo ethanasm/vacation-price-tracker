@@ -333,6 +333,7 @@ async def test_usage_counts_utc_calendar_days(postgres, events, monkeypatch):
     clock = MagicMock(wraps=datetime)
     clock.now.return_value = datetime(2026, 12, 29, 23, 30, tzinfo=UTC)
     monkeypatch.setattr(usage, "datetime", clock)
+    monkeypatch.setattr(usage.settings, "revision", "abc1234def")
     postgres.answers[usage.USERS_SQL] = [{"total": 9, "new_1d": 1, "new_7d": 2}]
     postgres.answers[usage.PLANS_SQL] = [{"paying": 2, "trialing": 1}]
     postgres.answers[usage.ACTIVE_SQL] = [{"active_1d": 3, "active_7d": 4, "active_30d": 5}]
@@ -351,6 +352,7 @@ async def test_usage_counts_utc_calendar_days(postgres, events, monkeypatch):
             "active_30d": 5,
             "paying": 2,
             "trialing": 1,
+            "revision": "abc1234",
         }
     ]
     assert events("feature.usage") == [{"feature": name, "total": 7} for name in usage.FEATURES_SQL]

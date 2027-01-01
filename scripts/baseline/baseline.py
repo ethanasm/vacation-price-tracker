@@ -588,6 +588,7 @@ async def main(options: argparse.Namespace) -> None:
     search_limit = options.live
     if not LIVE:
         searchapi.BASE_URL = f"{stub_url}/search"
+        searchapi.ACCOUNT_URL = f"{stub_url}/me"
     email.RESEND_API_URL = f"{stub_url}/emails"
     expo_push.EXPO_PUSH_URL = f"{stub_url}/push"
     os.environ["GROQ_BASE_URL"] = stub_url

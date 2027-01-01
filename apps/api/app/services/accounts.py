@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import math
 import uuid
+from calendar import monthrange
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -76,6 +77,29 @@ class Account:
 def _month(now: datetime) -> tuple[datetime, datetime]:
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     return start, (start + timedelta(days=32)).replace(day=1)
+
+
+def _months_on(start: datetime, months: int) -> datetime:
+    """The same day and time ``months`` later, or that month's last day when it has no such day."""
+    year, month = divmod(start.month - 1 + months, 12)
+    year, month = start.year + year, month + 1
+    return start.replace(year=year, month=month, day=min(start.day, monthrange(year, month)[1]))
+
+
+def usage_window(start: datetime, until: datetime, now: datetime) -> tuple[datetime, datetime]:
+    """The stretch of a paid period one allowance covers: all of a month or a trial, and one month of anything longer.
+
+    Counted from the first day each time, so January 31 gives February 28 and then March 31.
+    """
+    if until <= _months_on(start, 1) + timedelta(hours=plans.UNCONFIRMED_HOURS):
+        return start, until
+    month = (now.year - start.year) * 12 + now.month - start.month
+    while month > 0 and _months_on(start, month) > now:
+        month -= 1
+    month = max(0, month)
+    # The hours a late renewal is waited for belong to the last month, and never start another.
+    end = _months_on(start, month + 1)
+    return _months_on(start, month), until if until - end <= timedelta(hours=plans.UNCONFIRMED_HOURS) else end
 
 
 def _test_purchase(subscription: Subscription) -> bool:
@@ -158,7 +182,7 @@ def account_of(user: User, subscription: Subscription | None, *, on: bool, now: 
     # A free account that starts a trial keeps the larger limits it has.
     if subscription is not None and until is not None and now < until and not (never_pays and subscription.is_trial):
         state, plan = ("trial", plans.TRIAL) if subscription.is_trial else ("subscribed", plans.STANDARD)
-        period = as_utc(subscription.period_started_at), until
+        period = usage_window(as_utc(subscription.period_started_at), until, now)
         if _test_purchase(subscription):
             # Apple renews these every few minutes, or every day on TestFlight. Each renewal must not be a new allowance.
             period = _month(now)

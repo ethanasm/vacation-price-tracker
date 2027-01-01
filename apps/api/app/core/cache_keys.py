@@ -91,6 +91,11 @@ class CacheKeys:
         return f"flights:tokens:{search}:{flights}"
 
     @staticmethod
+    def searchapi_reading() -> str:
+        """SearchApi's own count and ours when the two were last compared."""
+        return "searchapi:reading"
+
+    @staticmethod
     def allowance(user_id: str, period: str, api: str) -> str:
         """What a user's plan has paid for since ``period`` began, in USD millionths."""
         return f"spend:allowance:{user_id}:{period}:{api}"

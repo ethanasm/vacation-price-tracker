@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
+from app.core.config import settings
 from app.metrics import query
 from app.metrics.log import Readings, emit
 
@@ -85,7 +86,7 @@ async def sample(readings: Readings) -> None:
     fields = await readings.aread("users", _users) | await readings.aread("active_users", _active)
     fields |= await readings.aread("plans", _plans)
     if fields:
-        emit("users.stats", fields)
+        emit("users.stats", {**fields, "revision": settings.revision[:7]})
     for feature, sql in FEATURES_SQL.items():
 
         async def _feature(sql: str = sql) -> dict[str, Any]:

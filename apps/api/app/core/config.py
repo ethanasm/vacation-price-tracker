@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     groq_api_key: str
     groq_model: str = "openai/gpt-oss-120b"
 
+    # The commit this build is of. Set when CI builds the image.
+    revision: str = ""
+
     # Made-up prices instead of paid searches, for development and tests.
     mock_prices: bool = False
 

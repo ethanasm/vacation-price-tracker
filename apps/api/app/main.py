@@ -108,6 +108,7 @@ async def lifespan(app: FastAPI):
     await init_temporal_client()
 
     metrics = start_metrics("vpt-api", database=True)
+    logger.info("API starting", extra={"event": "api.start", "revision": settings.revision[:7]})
 
     yield
 
@@ -270,4 +271,6 @@ async def readiness_check(session: AsyncSession = Depends(get_db)):
         status_code = 503
 
     status_label = "ready" if status_code == 200 else "degraded"
-    return JSONResponse({"status": status_label, "checks": checks}, status_code=status_code)
+    return JSONResponse(
+        {"status": status_label, "checks": checks, "revision": settings.revision[:7]}, status_code=status_code
+    )

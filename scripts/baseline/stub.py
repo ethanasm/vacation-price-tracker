@@ -188,6 +188,13 @@ def chat_answer(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def stub_app(provider: Provider) -> FastAPI:
     app = FastAPI()
 
+    @app.get("/me")
+    async def account() -> dict[str, Any]:
+        return {
+            "account": {"current_month_usage": len(provider.requests), "monthly_allowance": 10_000},
+            "subscription": {"period_start": "2026-12-29T22:21:28Z", "period_end": "2027-01-29T22:21:28Z"},
+        }
+
     @app.get("/search")
     async def search(request: Request) -> dict[str, Any]:
         params = dict(request.query_params)

@@ -45,6 +45,9 @@ GROQ_SPEND = "groq_spend_usd"
 GROQ_SPEND_DAY = "groq_spend_usd_day"
 EMAILS_DAY = "resend_emails_day"
 EMAILS_MONTH = "resend_emails_month"
+#: This app's searches a UTC day, and the month's as SearchApi itself counts them.
+SEARCHES = "searchapi_searches"
+SEARCHES_MONTH = "searchapi_searches_month"
 
 
 @dataclass(frozen=True)
@@ -66,7 +69,8 @@ LIMITS: dict[str, LimitSpec] = {
     GROQ_SPEND_DAY: LimitSpec(divisor=1_000_000),
     EMAILS_DAY: LimitSpec(),
     EMAILS_MONTH: LimitSpec(window="month"),
-    "searchapi_searches": LimitSpec(),
+    SEARCHES: LimitSpec(),
+    SEARCHES_MONTH: LimitSpec(window="month", scope="account"),
 }
 
 
@@ -180,7 +184,12 @@ async def _report(field: str, used: int, cap: int, period: str) -> None:
     step = used * 100 // cap // STEP_PCT
     if await _store.first(period, f"{field}:step:{step}"):
         logger.info("Limit use: %s at %s%%", fields["limit"], fields["pct"], extra={"event": "limit.usage", **fields})
+    await _warn(field, used, cap, period)
+
+
+async def _warn(field: str, used: int, cap: int, period: str) -> None:
     if used * 100 >= cap * WARN_PCT and await _store.first(period, f"{field}:warned"):
+        fields = _fields(field, used, cap, period)
         logger.warning(
             "Limit nearly used up: %s at %s%%",
             fields["limit"],
@@ -225,6 +234,26 @@ async def observe(name: str, used: int, cap: int, *, model: str | None = None, n
         field = f"{name}|{model}" if model else name
         await _store.raise_to(period, field, used)
         await _report(field, used, cap, period)
+    except Exception as exc:
+        _log_failure(name, exc)
+
+
+async def first_today(line: str, now: datetime) -> bool:
+    """Whether a once-a-day ``line`` has not been logged this UTC day yet. Marks it logged."""
+    return await _store.first(_period("day", now), line)
+
+
+async def report_daily(name: str, used: int, cap: int, period: str, now: datetime) -> None:
+    """Log a total the provider counts over a period of its own, once a day, and warn once a period. Never raises."""
+    if cap <= 0:
+        return
+    try:
+        if await first_today(f"{name}:daily", now):
+            fields = _fields(name, used, cap, period)
+            logger.info(
+                "Limit use: %s at %s%%", fields["limit"], fields["pct"], extra={"event": "limit.usage", **fields}
+            )
+        await _warn(name, used, cap, period)
     except Exception as exc:
         _log_failure(name, exc)
 
