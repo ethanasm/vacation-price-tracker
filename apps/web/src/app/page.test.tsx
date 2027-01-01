@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToString } from "react-dom/server";
 import HomePage from "./page";
+import { cameFromIphone } from "../lib/arrival";
 
 const mockRedirectTo = jest.fn();
 
@@ -31,6 +32,12 @@ describe("HomePage (sign-in)", () => {
         "Track the flights and hotel for a trip together. Every morning the price is checked, and you hear when it drops.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("notes that a Pinpoints link from the iPhone app led here", () => {
+    globalThis.history.replaceState(null, "", "/?from=pinpoints_ios");
+    render(<HomePage />);
+    expect(cameFromIphone()).toBe(true);
   });
 
   it("shows the example trip and says that it is one", () => {

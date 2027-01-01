@@ -9,7 +9,7 @@ const FROM_IPHONE = "pinpoints_ios";
 /** Our own links use `from` too (`from=billing`), and say nothing about where someone came from. */
 const SOURCES = new Set([FROM_IPHONE, "pinpoints"]);
 
-/** For a browser that refuses storage: holds until the page is left. */
+/** What this page load said, the newest word there is. All there is in a browser that refuses storage. */
 let noted: string | null = null;
 
 export function arrivalIn(search: URLSearchParams): string | null {
@@ -29,9 +29,10 @@ export function noteArrival(): void {
 }
 
 export function cameFromIphone(): boolean {
+  if (noted) return noted === FROM_IPHONE;
   try {
-    return (sessionStorage.getItem(KEY) ?? noted) === FROM_IPHONE;
+    return sessionStorage.getItem(KEY) === FROM_IPHONE;
   } catch {
-    return noted === FROM_IPHONE;
+    return false;
   }
 }

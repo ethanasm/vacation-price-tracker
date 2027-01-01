@@ -140,6 +140,16 @@ function isProtectedRoute(pathname: string): boolean {
 }
 
 /**
+ * Another page's address, still saying whether a Pinpoints link led here. That page notes it for its tab.
+ */
+function withArrival(pathname: string, request: NextRequest): URL {
+  const url = new URL(pathname, request.url);
+  const from = arrivalIn(request.nextUrl.searchParams);
+  if (from) url.searchParams.set("from", from);
+  return url;
+}
+
+/**
  * Middleware that protects routes requiring authentication and sends
  * signed-in users who land on the marketing page straight to the app.
  */
@@ -157,7 +167,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.next();
     }
     if (await hasLiveSession(request)) {
-      return NextResponse.redirect(new URL("/trips", request.url));
+      return NextResponse.redirect(withArrival("/trips", request));
     }
     return NextResponse.next();
   }
@@ -179,11 +189,7 @@ export async function middleware(request: NextRequest) {
 
   if (!(await hasLiveSession(request))) {
     // Redirect to home page
-    const homeUrl = new URL("/", request.url);
-    // The landing page notes where the visitor came from, before sign-in.
-    const from = arrivalIn(request.nextUrl.searchParams);
-    if (from) homeUrl.searchParams.set("from", from);
-    return NextResponse.redirect(homeUrl);
+    return NextResponse.redirect(withArrival("/", request));
   }
 
   // Session is live, allow access

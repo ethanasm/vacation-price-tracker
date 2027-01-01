@@ -468,4 +468,11 @@ describe("where someone came from", () => {
     await middleware(createMockRequest(link) as NextRequest);
     expect(mockRedirect.mock.calls.map(([url]) => String(url))).toEqual([landing]);
   });
+
+  it.each(["pinpoints_ios", "pinpoints"])("goes with a signed-in visitor to the trips: %s", async (from) => {
+    mockRedirect.mockClear();
+    const token = buildToken({ type: "access", exp: Math.floor(Date.now() / 1000) + 3600 });
+    await middleware(createMockRequest(`/?from=${from}`, { access_token_cookie: token }) as NextRequest);
+    expect(mockRedirect.mock.calls.map(([url]) => String(url))).toEqual([`http://localhost:3000/trips?from=${from}`]);
+  });
 });

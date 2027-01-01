@@ -5,6 +5,7 @@ import SubscribedPage from "../app/trips/subscribed/page";
 import { SubscribeScreen } from "../components/billing/subscribe-screen";
 import { SubscriptionPanel } from "../components/billing/subscription-panel";
 import { ApiError, api } from "../lib/api";
+import { noteArrival } from "../lib/arrival";
 import { redirectTo } from "../lib/navigation";
 import { thankYou, type Plan } from "../lib/plan";
 import { forgetThanks } from "../lib/thanks";
@@ -30,6 +31,11 @@ const mockAuth = {
   refreshUser: jest.fn().mockResolvedValue(true),
 };
 jest.mock("../context/AuthContext", () => ({ useAuth: () => mockAuth }));
+
+const arriveBy = (link: string) => {
+  window.history.replaceState(null, "", link);
+  noteArrival();
+};
 
 const PLAN: Plan = {
   subscriptions_enabled: true,
@@ -352,10 +358,11 @@ describe("SubscriptionPanel", () => {
 
   describe("after a link from the iPhone app", () => {
     beforeEach(() => {
-      sessionStorage.setItem("vpt-arrival", "pinpoints_ios");
+      arriveBy("/trips/new?from=pinpoints_ios");
     });
     afterEach(() => {
-      sessionStorage.clear();
+      arriveBy("/?from=pinpoints");
+      window.history.replaceState(null, "", "/");
     });
 
     it("offers no website checkout and still lets a payer in", async () => {
@@ -364,6 +371,16 @@ describe("SubscriptionPanel", () => {
       expect(await screen.findByRole("heading", { name: "Subscribe in the Vacation Price Tracker iPhone app" })).toBeInTheDocument();
       expect(screen.queryByText(/4\.99|Stripe/)).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
+    });
+
+    it("knows it from the address when a locked account opens the link", async () => {
+      arriveBy("/?from=pinpoints");
+      window.history.replaceState(null, "", "/trips/new?from=pinpoints_ios");
+      mockPath = "/trips/new";
+      plan.mockResolvedValue(PLAN);
+      render(<DashboardLayout>the trips</DashboardLayout>);
+      expect(await screen.findByText("Subscribe in the Vacation Price Tracker iPhone app")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /free trial|pay/i })).not.toBeInTheDocument();
     });
 
     it("offers none in Settings either", () => {

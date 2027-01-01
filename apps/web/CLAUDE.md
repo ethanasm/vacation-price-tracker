@@ -112,7 +112,7 @@ sends people back). Any 403 `subscription-required` locks the open page at once
 
 A link from the Pinpoints iPhone app (`?from=pinpoints_ios`) turns the website's offer into "Subscribe in the Vacation
 Price Tracker iPhone app" for as long as that tab is open. `lib/arrival.ts` keeps it in the tab's `sessionStorage`,
-which survives the Google and Apple pages; the middleware only carries `from` to the landing page. Never a cookie:
+which survives the Google and Apple pages; the middleware only carries `from` through its redirects. Never a cookie:
 tabs share those, so one link would change another's offer. `from=pinpoints` ends it; our own `from=billing`
 doesn't. `notSold` in `lib/plan.ts` decides. Subscribers and failed payments see no change.
 

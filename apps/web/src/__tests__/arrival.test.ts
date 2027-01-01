@@ -17,6 +17,10 @@ describe("where this tab came from", () => {
     open("/trips");
     open("/trips/settings?from=billing");
     expect(cameFromIphone()).toBe(true);
+    // Back from signing in, the page loads afresh.
+    jest.isolateModules(() => {
+      expect(jest.requireActual<typeof import("../lib/arrival")>("../lib/arrival").cameFromIphone()).toBe(true);
+    });
   });
 
   it("is the website again after a link from there", () => {
