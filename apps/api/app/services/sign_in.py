@@ -146,18 +146,18 @@ async def sign_in(db: AsyncSession, identity: Identity) -> User:
 
 async def _keep_proof(db: AsyncSession, user: User, identity: Identity) -> None:
     """Remember the address this sign-in proved, or forget the one that its provider no longer vouches for."""
-    proven = identity.proven_email
     # Apple may leave the address out for someone who has signed in before: no news.
-    if not identity.email or (proven is None and user.verified_by != identity.provider):
+    if not identity.email:
         return
-    by = identity.provider if proven else None
-    if (user.verified_email, user.verified_by) == (proven, by):
-        return
+    proven = identity.proven_email
     if proven:
-        # Whoever proved it before has lost it since.
-        others = update(User).where(User.verified_email == proven, User.id != user.id)
-        await db.execute(others.values(verified_email=None, verified_by=None))
-    user.verified_email, user.verified_by = proven, by
+        # Whoever proved it before has lost it since. On every sign-in, so two at once don't both keep it for good.
+        for column in (User.google_email, User.apple_email):
+            await db.execute(update(User).where(column == proven, User.id != user.id).values({column: None}))
+    if identity.provider == "google":
+        user.google_email = proven
+    else:
+        user.apple_email = proven
     await db.commit()
     await db.refresh(user)
 

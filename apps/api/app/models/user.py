@@ -17,10 +17,10 @@ class User(SQLModel, table=True):
     apple_sub: str | None = Field(default=None, unique=True, index=True, max_length=255)
     #: Apple's refresh tokens, encrypted (app.core.apple_auth). Deleting the account revokes them.
     apple_tokens: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
-    #: The address that Google or Apple vouched for at the latest sign-in, lowercased, and which of the two did.
-    #: Empty until then, and for an address that proves nothing (``Identity.proven_email``).
-    verified_email: str | None = Field(default=None, max_length=255)
-    verified_by: str | None = Field(default=None, max_length=16)
+    #: The address that each of them vouched for at its latest sign-in, lowercased. Empty until then,
+    #: and for an address that proves nothing (``Identity.proven_email``).
+    google_email: str | None = Field(default=None, max_length=255)
+    apple_email: str | None = Field(default=None, max_length=255)
     email_notifications_enabled: bool = Field(
         sa_column=Column(Boolean, server_default=text("true"), nullable=False),
         default=True,

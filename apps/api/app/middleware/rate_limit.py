@@ -21,6 +21,7 @@ from app.core.errors import (
     RateLimitExceeded,
     problem_details_response,
 )
+from app.core.pinpoints import is_pinpoints
 from app.core.quota import (
     _seconds_to_utc_midnight,
     check_and_incr_daily_quota,
@@ -32,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 # Paths exempt from rate limiting (health checks, SSE streams, etc.)
 EXEMPT_PATHS = {"/health", "/ready", "/docs", "/redoc", "/openapi.json", "/v1/sse/updates"}
+
+ENTITLEMENT_PATH = "/v1/internal/entitlement"
 
 # Chat endpoints have stricter rate limits (10/min per user)
 CHAT_PATHS = {"/v1/chat/messages", "/v1/chat"}
@@ -362,6 +365,9 @@ async def rate_limit_middleware(request: Request, call_next) -> Response:
     """Rate limiting middleware using sliding window counter."""
     # Skip rate limiting for exempt paths
     if request.url.path in EXEMPT_PATHS:
+        return await call_next(request)
+    # Pinpoints' server asks for everybody from addresses that other people's servers may share.
+    if request.url.path == ENTITLEMENT_PATH and is_pinpoints(request.headers.get("Authorization")):
         return await call_next(request)
 
     # Get identifier for rate limiting

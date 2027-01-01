@@ -3,7 +3,6 @@
 Under ``/v1`` because the public address sends only that to the API.
 """
 
-import hmac
 import logging
 from dataclasses import asdict
 
@@ -11,8 +10,8 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.errors import AuthenticationRequired, NotFoundError
+from app.core.pinpoints import is_pinpoints, link_on
 from app.db.deps import get_db
 from app.services import bundle
 
@@ -34,9 +33,9 @@ class EntitlementResponse(BaseModel):
 
 
 def require_pinpoints(authorization: str = Header(default="")) -> None:
-    if not bundle.bundle_on():
+    if not link_on():
         raise NotFoundError("Not found.")
-    if not hmac.compare_digest(authorization.encode(), f"Bearer {settings.pinpoints_token}".encode()):
+    if not is_pinpoints(authorization):
         logger.warning("Entitlement question refused", extra={"event": "bundle.entitlement.refused"})
         raise AuthenticationRequired("invalid_token")
 

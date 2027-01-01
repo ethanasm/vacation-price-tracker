@@ -188,7 +188,7 @@ class Settings(BaseSettings):
     # Emails (comma-separated) of our own test accounts that do pay: only marks their sign-ins in the logs.
     test_account_emails: str = ""
     # Pinpoints Pro comes with a VPT subscription (services/bundle.py). Off until both are set, 32
-    # characters or more: what Pinpoints' server signs in with, and what both hash addresses with.
+    # characters or more and different: what Pinpoints' server signs in with, and what both hash addresses with.
     pinpoints_token: str = ""
     pinpoints_email_secret: str = ""
     # What the whole app may spend on Groq per UTC day, exempt users included.

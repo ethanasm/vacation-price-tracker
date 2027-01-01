@@ -1,4 +1,4 @@
-"""The address Google or Apple last vouched for at sign-in, for the link with Pinpoints.
+"""The address that Google and Apple each last vouched for at sign-in, for the link with Pinpoints.
 
 New empty columns that the code from before doesn't know, so it runs on this schema too.
 
@@ -20,11 +20,11 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '5s'")
-    op.add_column("users", sa.Column("verified_email", sa.String(255), nullable=True))
-    op.add_column("users", sa.Column("verified_by", sa.String(16), nullable=True))
+    op.add_column("users", sa.Column("google_email", sa.String(255), nullable=True))
+    op.add_column("users", sa.Column("apple_email", sa.String(255), nullable=True))
 
 
 def downgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '5s'")
-    op.drop_column("users", "verified_by")
-    op.drop_column("users", "verified_email")
+    op.drop_column("users", "apple_email")
+    op.drop_column("users", "google_email")

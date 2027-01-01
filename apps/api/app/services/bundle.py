@@ -11,14 +11,13 @@ import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.admission import may_use_app
 from app.core.config import settings
 from app.models.user import User
 from app.services.accounts import as_utc, load_account
-
-MIN_SECRET_LENGTH = 32
 
 
 @dataclass(frozen=True)
@@ -31,13 +30,12 @@ class Entitlement:
     checked_at: int
 
 
-def bundle_on() -> bool:
-    secrets = (settings.pinpoints_token, settings.pinpoints_email_secret)
-    return min(len(secret) for secret in secrets) >= MIN_SECRET_LENGTH
-
-
 def email_hash(email: str) -> str:
     return hmac.new(settings.pinpoints_email_secret.encode(), email.strip().lower().encode(), hashlib.sha256).hexdigest()
+
+
+def _proved(user: User, wanted: str) -> bool:
+    return any(email and hmac.compare_digest(email_hash(email), wanted) for email in (user.google_email, user.apple_email))
 
 
 async def entitlement(session: AsyncSession, wanted: str) -> Entitlement:
@@ -50,14 +48,14 @@ async def entitlement(session: AsyncSession, wanted: str) -> Entitlement:
     checked_at = int(now.timestamp())
     nothing = Entitlement(False, None, False, checked_at)
     # Hashed on each question, so that changing the secret needs no rewrite. MAX_USERS keeps the list short.
-    rows = await session.execute(select(User.id, User.verified_email).where(User.verified_email.is_not(None), User.approved))
-    user_id = next((id_ for id_, email in rows if hmac.compare_digest(email_hash(email), wanted)), None)
-    if user_id is None:
+    users = (await session.execute(select(User).where(or_(User.google_email.is_not(None), User.apple_email.is_not(None))))).scalars()
+    user = next((user for user in users if _proved(user, wanted)), None)
+    if user is None or not may_use_app(email=user.email, approved=user.approved):
         return nothing
-    account = await load_account(session, user_id)
+    account = await load_account(session, user.id)
     bought = account.subscription
     if account.state not in ("trial", "subscribed") or bought is None or account.until is None:
         return nothing
     if bought.sandbox and settings.is_production:
         return nothing
-    return Entitlement(True, int(account.until.timestamp()), now >= as_utc(bought.expires_at), checked_at)
+    return Entitlement(True, int(account.until.timestamp()), account.until > as_utc(bought.expires_at), checked_at)
