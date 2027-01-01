@@ -108,7 +108,8 @@ def removed_digest(exclusions: Exclusions) -> str:
     """A hash of a trip's removed offers and picked hotel (not its purchases), naming its price memo."""
     parts: dict[str, object] = {"flights": sorted(exclusions.flights), "hotels": sorted(exclusions.hotels)}
     if exclusions.picked_hotel is not None:
-        parts["picked_hotel"] = exclusions.picked_hotel.key
+        # Until 2027-01-01 a namesake could be the price under the same key.
+        parts["picked_hotel"] = [exclusions.picked_hotel.key, "by property"]
     return _digest(parts)
 
 
@@ -171,7 +172,7 @@ def _decode(value: object) -> tuple[Decimal | None, Decimal | None, Signature] |
 
 
 def _removed_only(exclusions: Exclusions) -> Exclusions:
-    return Exclusions(flights=exclusions.flights, hotels=exclusions.hotels, picked_hotel=exclusions.picked_hotel)
+    return dataclasses.replace(exclusions, bought=())
 
 
 async def side_points(

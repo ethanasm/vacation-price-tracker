@@ -89,9 +89,9 @@ export function flightStableKey(flight: FlightOffer): string {
     .join('+');
 }
 
-/** Stable hotel key: the normalized hotel name. Mirrors the web app. */
+/** Stable hotel key: the server's, which tells two hotels of one name apart, or else the normalized name. Mirrors the web app. */
 export function hotelStableKey(hotel: HotelOffer): string {
-  return (hotel.name ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+  return hotel.stable_key || (hotel.name ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
 /**

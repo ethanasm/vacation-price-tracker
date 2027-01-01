@@ -199,7 +199,7 @@ async def test_a_named_hotel_is_the_only_one_asked_about():
     found = await compare(ask(hotel=wish), google.source)
     assert google.kinds()["hotel_calendar"] == 1 and "hotel_list" not in google.kinds()
     assert {stay[0] for stay in google.stays} == {"H1"}
-    assert [w.hotel.key for w in found.weeks] == ["h1:hotel h1"] * 3
+    assert [w.hotel.key for w in found.weeks] == ["h2:H1"] * 3
 
 
 async def test_an_unknown_price_stays_unknown_and_no_flights_says_so():

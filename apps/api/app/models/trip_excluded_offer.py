@@ -9,7 +9,7 @@ from sqlmodel import DateTime, Field, SQLModel
 class TripExcludedOffer(SQLModel, table=True):
     """A flight combination or hotel the user removed from a trip's tracking.
 
-    ``offer_key`` is the stable, versioned key (``f1:...`` / ``h1:...``) the
+    ``offer_key`` is the stable, versioned key (``f1:...`` / ``h1:...`` or ``h2:...``) the
     offer is matched by at read time; ``label`` is a human-readable summary so
     the "Removed from tracking" list renders without re-fetching the offer.
     ``kind`` is a plain VARCHAR ("flight" / "hotel"), never a native enum.

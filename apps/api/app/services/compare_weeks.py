@@ -41,7 +41,7 @@ from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavai
 from app.schemas.hotel_search import HotelSearchResult
 from app.services.compare_dates import Stay, Window
 from app.services.fare_rules import Fare, FareRule
-from app.services.offers import hotel_name_key
+from app.services.hotel_identity import hotel_name_key, property_key
 from app.services.searchapi_pricing import PricedTicket, price_ticket
 
 logger = logging.getLogger(__name__)
@@ -502,7 +502,7 @@ class _Run:
                 return HotelStay(
                     token=hotel.token,
                     name=hotel.name,
-                    key=hotel_name_key(hotel.name),
+                    key=property_key(hotel.token),
                     check_in=check_in,
                     check_out=check_out,
                     nights=(check_out - check_in) // timedelta(days=1),

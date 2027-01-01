@@ -38,8 +38,8 @@ async def test_load_exclusions_groups_by_trip_and_kind(test_session):
 
     result = await load_exclusions(test_session, [trip_a, trip_b, trip_none])
 
-    assert result[trip_a] == Exclusions(flights=frozenset({"f1:a", "f1:b"}), hotels=frozenset({"h1:x"}))
-    assert result[trip_b] == Exclusions(hotels=frozenset({"h1:y"}))
+    assert result[trip_a] == Exclusions(flights=frozenset({"f1:a", "f1:b"}), hotels=frozenset({"h1:x"}), hotel_names=frozenset({"h1:h1:x"}))
+    assert result[trip_b] == Exclusions(hotels=frozenset({"h1:y"}), hotel_names=frozenset({"h1:h1:y"}))
     assert trip_none not in result
 
     single = await load_trip_exclusions(test_session, trip_a)

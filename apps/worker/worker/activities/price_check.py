@@ -39,9 +39,9 @@ from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.accounts import allowance_of, load_account, uncovered_trips
 from app.services.checks_due import kept_for_checks
+from app.services.hotel_identity import property_key, readable
 from app.services.hotel_search import hotel_search_key
 from app.services.insights import one_ticket_insights, recorded_hotel_search
-from app.services.offers import hotel_name_key
 from app.services.ticket_fares import FARE_SETTINGS
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, is_plain, load_live, stay_dates
 from sqlalchemy import delete, func, tuple_
@@ -565,7 +565,7 @@ def _cheapest_and_pick[Hotel: HotelSearchHotel](
     ones on some days and without them on others, it would seem to move.
     """
     picked = hotel_prefs.get("picked_hotel_key")
-    beyond = [hotel for hotel in hotels[limit:] if picked and hotel_name_key(hotel.name) == picked]
+    beyond = [hotel for hotel in hotels[limit:] if picked and property_key(hotel.id) == picked]
     return [*hotels[:limit], *beyond[:1]]
 
 
@@ -599,6 +599,12 @@ async def _searchapi_hotels(
             extra={"event": "activity.fetch_hotels.failed", "trip_id": trip["trip_id"]},
         )
         raise
+    if unread := sum(not readable(hotel.id) for hotel in found.hotels):
+        logger.warning(
+            "SearchApi's hotel tokens changed: %d can't be read, so a picked hotel may go missing",
+            unread,
+            extra={"event": "hotels.token_unreadable", "count": unread, "of": len(found.hotels), "alert": "action"},
+        )
     hotels = _cheapest_and_pick(found.hotels, SEARCHAPI_MAX_HOTELS, hotel_prefs)
     named_rooms: dict[str, list[HotelRoom]] = {}
     if hotel_prefs.get("preferred_room_types") or hotel_prefs.get("preferred_views"):

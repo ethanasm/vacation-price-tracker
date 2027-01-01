@@ -95,6 +95,11 @@ the SQLite test DB.
   trip by it. A check that does not list it has no hotel price and **no total**:
   never the cheapest hotel in its place. Ignored while hotels aren't tracked;
   cleared when that hotel is removed or the hotel's city changes.
+- **A hotel is its property, not its name** (`services/hotel_identity.py`). `stable_key` is `h2:` and the number
+  inside SearchApi's `property_token`; the token itself changes between searches. Two hotels can share a
+  name, so never match one by name. `h1:` (the name) is left for older sources and made-up prices. A pick
+  saved by name has no price: at start the API gives it the one property its checks listed under that name,
+  and with two it waits for a new pick.
 - The worker prices the picked hotel wherever it ranks (`_cheapest_and_pick`), and
   an any-drop alert compares with the last check that lists it. Changing the pick
   drops alerts still waiting for the digest.

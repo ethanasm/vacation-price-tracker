@@ -15,10 +15,12 @@ import logging
 import re
 from collections.abc import Callable
 from datetime import date
+from functools import partial
 from typing import Literal
 
 from app.core.airlines import airline_display_name
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment, HotelOffer
+from app.services.hotel_identity import SEARCHAPI, hotel_name_key, property_key
 from app.services.offer_prices import coerce_positive_price as _coerce_positive_price
 from app.services.offer_prices import extract_price as _extract_price
 from app.services.offer_prices import is_nightly_only_hotel as _is_nightly_only_hotel
@@ -583,14 +585,9 @@ def flight_offer_key(offer: FlightOffer) -> str | None:
     return f"f1:{outbound}|{inbound}"
 
 
-def hotel_name_key(name: str) -> str | None:
-    """``h1:`` + the hotel name lowercased, trimmed and whitespace-collapsed."""
-    plain = " ".join(name.split()).lower()
-    return f"h1:{plain}" if plain else None
-
-
-def hotel_offer_key(offer: HotelOffer) -> str | None:
-    return hotel_name_key(offer.name)
+def hotel_offer_key(offer: HotelOffer, provider: object = None) -> str | None:
+    """The property for a hotel from SearchApi (``h2:``), the name for any other (``h1:``)."""
+    return property_key(offer.id) if provider == SEARCHAPI else hotel_name_key(offer.name)
 
 
 def _leg_label(itinerary: FlightItinerary | None) -> str:
@@ -682,7 +679,9 @@ def _keyed_hotel_offer(item: object, index: int) -> HotelOffer | None:
         return None
     if offer is not None:
         has_name = isinstance(item, dict) and _has_hotel_name(item)
-        offer.stable_key = _safe_key(hotel_offer_key, offer, "hotel", index) if has_name else None
+        provider = item.get("provider") if isinstance(item, dict) and item.get("id") else None
+        key_of = partial(hotel_offer_key, provider=provider)
+        offer.stable_key = _safe_key(key_of, offer, "hotel", index) if has_name else None
     return offer
 
 

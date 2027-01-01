@@ -33,6 +33,7 @@ from app.services.offers import parse_snapshot_offers
 __all__ = [
     "coerce_positive_price",
     "extract_price",
+    "filter_hotels",
     "filter_offers",
     "hotel_stay_price",
     "is_nightly_only_hotel",
@@ -53,6 +54,11 @@ def filter_offers[T: _KeyedOffer](offers: list[T], excluded: frozenset[str]) -> 
     if not excluded:
         return list(offers)
     return [offer for offer in offers if offer.stable_key is None or offer.stable_key not in excluded]
+
+
+def filter_hotels(offers: list[HotelOffer], exclusions: Exclusions) -> list[HotelOffer]:
+    """The hotels not removed from tracking."""
+    return [offer for offer in offers if not exclusions.removes_hotel(offer.stable_key, offer.name)]
 
 
 def snapshot_hotel_items(snapshot: PriceSnapshot) -> list:
@@ -115,7 +121,8 @@ def snapshot_prices(
 
     A picked hotel is the hotel side's price in every snapshot. One that does not
     list it has no hotel price and no total: the cheapest hotel, or the flights
-    alone, would read as a move in the price of what the user picked.
+    alone, would read as a move in the price of what the user picked. Nor does a
+    namesake stand in for it (``services/hotel_identity.py``).
 
     A side the user bought is absent: its price is None, whatever the snapshot
     holds, and the total is the sum of the sides that remain (None when none
@@ -131,12 +138,13 @@ def snapshot_prices(
         if _touches(flight_offers, exclusions.flights):
             flight = _min_to_cents(o.price for o in filter_offers(flight_offers, exclusions.flights))
             recomputed = True
-        if _touches(hotel_offers, exclusions.hotels):
-            hotel = _min_to_cents(o.price for o in filter_offers(hotel_offers, exclusions.hotels))
+        kept = filter_hotels(hotel_offers, exclusions)
+        if len(kept) < len(hotel_offers):
+            hotel = _min_to_cents(o.price for o in kept)
             recomputed = True
         if exclusions.picked_hotel is not None and exclusions.bought_kind("hotel") is None:
-            key = exclusions.picked_hotel.key
-            hotel = _min_to_cents(o.price for o in hotel_offers if o.stable_key == key)
+            pick = exclusions.picked_hotel
+            hotel = _min_to_cents(o.price for o in hotel_offers if pick.matches(o.stable_key))
             unlisted = hotel is None
             recomputed = True
     if exclusions.bought_kind("flight") is not None:
