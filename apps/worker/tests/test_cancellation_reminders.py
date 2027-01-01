@@ -200,6 +200,18 @@ async def test_a_push_never_answered_about_stops_after_three(worker_db, booked, 
     assert (row.status.value, row.reason, row.push_sent_at) == ("sent", "push_unanswered", None)
 
 
+async def test_the_email_is_still_tried_after_giving_up_on_the_push(worker_db, booked, email, push):
+    email.side_effect = EmailSendError("down", status_code=500)
+    push.side_effect = ExpoPushUnanswered("slow")
+    assert [await _run() for _ in range(5)] == [{"due": 1, "partial": 1}] * 5
+    assert (email.await_count, push.await_count) == (5, 3)
+    assert (await _states(worker_db))[72] == ("pending", "email_failed, push_unanswered")
+    email.side_effect = None
+    assert await _run() == {"due": 1, "sent": 1}
+    assert await _run() == {"due": 0}
+    assert (email.await_count, push.await_count) == (6, 3)
+
+
 async def test_when_nothing_gets_through_it_is_tried_until_the_deadline(worker_db, booked, clock, email, push, caplog):
     clock.now = CUTOFF - timedelta(hours=24)
     email.side_effect, push.side_effect = EmailSendError("down", 500), ExpoPushError("down")

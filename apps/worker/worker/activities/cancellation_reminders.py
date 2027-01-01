@@ -7,8 +7,8 @@ after the claim. No price is looked up.
 
 Missing one can cost the user a hotel night, so a reminder that reached nobody is tried
 until the deadline. Each open channel is tracked on its own: one that failed while the other
-got through, and a push Expo never answered about, get ``_PARTIAL_TRIES`` runs. A send cut off
-in the middle is sent again. Resend drops a second email by its key; Expo has no such key, so
+got through, and a push Expo never answered about, get ``_PARTIAL_TRIES`` runs. Giving up on the
+push doesn't give up on the email. A send cut off in the middle is sent again. Resend drops a second email by its key; Expo has no such key, so
 a phone can get a reminder more than once.
 """
 
@@ -56,7 +56,7 @@ _CLAIM_LASTS = timedelta(minutes=2)
 #: Sent this long after it was due, a reminder counts as late.
 _LATE = timedelta(minutes=15)
 
-#: How many runs may leave one channel without an answer before the reminder is closed as sent.
+#: How many runs may end with one channel through and the other not, or with a push Expo never answered about.
 _PARTIAL_TRIES = 3
 
 _NO_CHANNEL = "no_channel"
@@ -141,23 +141,26 @@ async def _remind(reminder_id: uuid.UUID) -> str:
 
     emailed_at, pushed_at = reminder.emailed_at, reminder.pushed_at
     left: list[str] = []
-    unanswered = False
+    push = None
     if reminder.email is not None and emailed_at is None:
         if await _send_email(reminder):
             emailed_at = datetime.now(UTC)
         else:
             left.append("email_failed")
     if reminder.devices and pushed_at is None:
-        push = await _send_push(reminder)
+        given_up = reminder.partial_tries >= _PARTIAL_TRIES
+        push = _Push.UNANSWERED if given_up else await _send_push(reminder)
         if push is _Push.TAKEN:
             pushed_at = datetime.now(UTC)
         else:
-            unanswered = push is _Push.UNANSWERED
             left.append(f"push_{push.value}")
 
     got_through = bool(emailed_at or pushed_at)
-    tries = reminder.partial_tries + (got_through or unanswered)
-    done = (got_through and not left) or ((got_through or unanswered) and tries >= _PARTIAL_TRIES)
+    unanswered = push is _Push.UNANSWERED
+    tries = min(reminder.partial_tries + (got_through or unanswered), _PARTIAL_TRIES)
+    # A push that may have arrived is enough only when there is no email to keep trying.
+    enough = got_through or (unanswered and reminder.email is None)
+    done = enough and (not left or tries == _PARTIAL_TRIES)
     values = {
         "email_sent_at": emailed_at,
         "push_sent_at": pushed_at,
