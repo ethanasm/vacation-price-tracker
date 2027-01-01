@@ -163,6 +163,12 @@ def _refresh_token_key(user_id: uuid.UUID, payload: dict) -> str:
     return CacheKeys.refresh_token(str(user_id), payload.get(JWTClaims.JWT_ID))
 
 
+def _own_token_key(user_id: uuid.UUID, refresh_token: str) -> str:
+    """The Redis key of a refresh token this server made."""
+    payload = jwt.decode(refresh_token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+    return _refresh_token_key(user_id, payload)
+
+
 def _grace_key(user_id: uuid.UUID, payload: dict) -> str:
     return CacheKeys.refresh_token_grace(str(user_id), payload.get(JWTClaims.JWT_ID))
 
@@ -199,7 +205,7 @@ async def _rotate(user_id: uuid.UUID, payload: dict, presented_token: str) -> st
     nothing and the replacement is dropped, or the sign-out sees the replacement and ends it.
     """
     replacement = create_refresh_token(data=_build_jwt_data(user_id))
-    replacement_key = _refresh_token_key(user_id, jwt.decode(replacement, options={"verify_signature": False}))
+    replacement_key = _own_token_key(user_id, replacement)
     await _store_refresh_token(user_id, replacement)
     if not await _write_rotation_grace(user_id, payload, presented_token, replacement):
         await redis_client.delete(replacement_key)
@@ -558,8 +564,7 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)):
             revoked = [_grace_key(user_id, payload)]
             replacement = await _grace_replacement(user_id, payload, refresh_token_value)
             if replacement:
-                replaced = jwt.decode(replacement, options={"verify_signature": False})
-                revoked.append(_refresh_token_key(user_id, replaced))
+                revoked.append(_own_token_key(user_id, replacement))
             await redis_client.delete(*revoked)
             result = await db.execute(select(User).where(User.id == user_id))
             user = result.scalars().first()
