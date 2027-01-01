@@ -1,11 +1,47 @@
 """Tests for the Expo push-send activity. The DB and Expo HTTP are both faked."""
 
+import asyncio
+import dataclasses
 import uuid
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+from temporalio.testing import ActivityEnvironment
 from worker.activities import notifications as notif
+
+
+class _ClaimRedis:
+    """The Redis calls a push claim makes."""
+
+    def __init__(self):
+        self.store = {}
+        self.down = False
+
+    async def set(self, key, value, *, nx, ex):
+        if self.down:
+            raise RedisConnectionError("redis is gone")
+        if nx and key in self.store:
+            return None
+        assert ex == 24 * 60 * 60
+        self.store[key] = value
+        return True
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def delete(self, key):
+        if self.down:
+            raise RedisConnectionError("redis is gone")
+        self.store.pop(key, None)
+
+
+@pytest.fixture(autouse=True)
+def claims(monkeypatch):
+    redis = _ClaimRedis()
+    monkeypatch.setattr(notif, "redis_client", redis)
+    return redis
 
 
 class _FakeSession:
@@ -344,6 +380,54 @@ async def test_a_failed_prune_does_not_fail_the_activity(session_factory, monkey
 
     with patch.object(notif.ExpoPushClient, "send", send_then_lose_the_database):
         assert await notif.send_push_notification_activity(str(snapshot_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_two_checks_of_one_snapshot_push_once(session_factory):
+    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
+    send_mock = AsyncMock(return_value=[{"status": "ok"}])
+    with patch.object(notif.ExpoPushClient, "send", send_mock):
+        sent = [await notif.send_push_notification_activity(str(snapshot_id)) for _ in range(2)]
+    assert sent == [1, 0]
+    send_mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_cut_short_push_is_sent_by_its_own_retry_only(session_factory, monkeypatch):
+    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
+    send_mock = AsyncMock(side_effect=[asyncio.CancelledError(), [{"status": "ok"}]])
+
+    async def run(workflow_run_id):
+        env = ActivityEnvironment()
+        env.info = dataclasses.replace(env.info, workflow_run_id=workflow_run_id)
+        return await env.run(notif.send_push_notification_activity, str(snapshot_id))
+
+    with patch.object(notif.ExpoPushClient, "send", send_mock):
+        with pytest.raises(asyncio.CancelledError):
+            await run("first")
+        assert await run("second") == 0
+        assert await run("first") == 1
+    assert send_mock.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_failed_push_can_be_sent_by_the_next_check(session_factory):
+    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
+    send_mock = AsyncMock(side_effect=[notif.ExpoPushError("503"), [{"status": "ok"}]])
+    with patch.object(notif.ExpoPushClient, "send", send_mock):
+        sent = [await notif.send_push_notification_activity(str(snapshot_id)) for _ in range(2)]
+    assert sent == [0, 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("answer", "expected"), [([{"status": "ok"}], 1), (notif.ExpoPushError("503"), 0)])
+async def test_a_push_goes_out_without_redis(session_factory, claims, answer, expected):
+    claims.down = True
+    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
+    send_mock = AsyncMock(side_effect=[answer])
+    with patch.object(notif.ExpoPushClient, "send", send_mock):
+        assert await notif.send_push_notification_activity(str(snapshot_id)) == expected
+    send_mock.assert_awaited_once()
 
 
 @pytest.mark.parametrize("price", ["1000", "999.80"])
