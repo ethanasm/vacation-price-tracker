@@ -589,6 +589,7 @@ async def _searchapi_hotels(
             min_stars=hotel_prefs.get("min_star_rating"),
             max_pages=plan.hotel_pages,
             sort="price",
+            picked=hotel_prefs.get("picked_hotel_key"),
         )
     except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
@@ -1082,7 +1083,14 @@ def _filter_hotels(hotels: list[dict[str, Any]], prefs: dict[str, Any]) -> list[
 
     min_star_rating = prefs.get("min_star_rating")
     if isinstance(min_star_rating, int) and min_star_rating > 0:
-        filtered = [hotel for hotel in filtered if _hotel_meets_min_stars(hotel, min_star_rating)]
+        # Asked for by itself, the picked hotel comes without its stars. The traveler chose it, so it stays.
+        picked = prefs.get("picked_hotel_key")
+        filtered = [
+            hotel
+            for hotel in filtered
+            if _hotel_meets_min_stars(hotel, min_star_rating)
+            or (picked and hotel.get("star_rating") is None and property_key(str(hotel.get("id") or "")) == picked)
+        ]
 
     return filtered
 

@@ -142,9 +142,14 @@ def hotels_answer(provider: Provider, params: dict[str, str]) -> dict[str, Any]:
     nights = (date.fromisoformat(params["check_out_date"]) - date.fromisoformat(params["check_in_date"])).days
     stay = STAYS[nights] + provider.stay_change
     if params["engine"] == "google_hotels_property":
-        total = {"extracted_price": stay + dict(HOTELS)[params["property_token"]]}
+        name = params["property_token"]
+        if name in provider.missing_hotels | provider.undated_hotels:
+            return {"property": {"type": "hotel", "property_token": name, "name": name}}
+        total = {"extracted_price": stay + dict(HOTELS)[name]}
         offer = {"source": "Booking.com", "link": "https://hotel.example/book", "num_guests": 2, "total_price": total}
-        return {"property": {"name": params["property_token"], "all_offers": [offer]}}
+        return {
+            "property": {"type": "hotel", "property_token": name, "name": name, "total_price": total, "all_offers": [offer]}
+        }
     rows = []
     # One hotel a page, so a check that reads three pages asks three times.
     page = int(params.get("next_page_token", 0))

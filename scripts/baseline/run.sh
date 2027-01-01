@@ -31,7 +31,7 @@ trap cleanup EXIT
 
 [ "$(id -u)" = 0 ] && chown postgres "$work"
 chmod 755 "$work"
-as_pg "$pg_bin/initdb" -D "$work/pg" -U postgres -A trust >/dev/null
+as_pg "$pg_bin/initdb" -D "$work/pg" -U postgres -A trust -E UTF8 --no-locale >/dev/null
 # Postgres dates the rows, so its clock has to be the run's clock. baseline.py moves it in this file.
 echo "+0" > "$work/clock"
 chmod 644 "$work/clock"

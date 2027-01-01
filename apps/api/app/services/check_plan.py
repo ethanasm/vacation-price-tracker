@@ -67,7 +67,7 @@ def plan_check(shape: CheckShape) -> CheckPlan:
     """An exempt owner's check looks as far as it can; anyone else's fits ``check_searches``.
 
     What a check cannot do without comes first: every flight list, the seller
-    lookups, and every page of hotels when one is picked, or it could go unlisted.
+    lookups, and every page of hotels when one is picked: the last is spent on the hotel itself if it is unlisted.
     What is left goes to the route's price level, then to more rooms or hotels.
     Nothing here follows the flight picks, so a pick never changes how many
     hotels are compared.

@@ -388,6 +388,43 @@ async def test_a_failed_later_hotel_page_keeps_the_first_and_says_so(wire):
         await SearchApiClient().search_hotels(**HOTEL_ARGS)
 
 
+# The Holiday Inn Munich - South, as SearchApi named it on 2027-01-01.
+PICKED_TOKEN, PICKED = "ChgInujXld-oyobwARoLL2cvMXRkY2ZienAQAQ", "h2:1.17297527124201436190"
+PICKED_PAGE = {"type": "hotel", "property_token": PICKED_TOKEN, "name": "Holiday Inn", "total_price": {"extracted_price": 410}}
+
+
+async def test_a_picked_hotel_no_page_lists_is_asked_for_in_place_of_the_last_page(wire):
+    page = {**load("hotels"), "pagination": {"next_page_token": "more"}}
+    sent = wire(page, page, {"property": PICKED_PAGE})
+    result = await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, sort="price", picked=PICKED)
+    assert [h.price_total for h in result.hotels if h.id == PICKED_TOKEN] == [Decimal(410)]
+    assert len(sent.requests) == 3 and sent.params["property_token"] == "CgsInujXld-oyobwARAB"
+    assert (sent.params["check_in_date"], sent.params["check_out_date"]) == ("2027-06-10", "2027-06-20")
+
+
+@pytest.mark.parametrize(
+    "answer", [{"property": {**PICKED_PAGE, "total_price": None}}, {"property": {**PICKED_PAGE, "property_token": "other"}}, {}]
+)
+async def test_a_picked_hotel_without_a_price_for_the_stay_stays_out(wire, answer):
+    wire({**load("hotels"), "pagination": {}}, answer)
+    result = await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, picked=PICKED)
+    assert result.hotels and result.error is None and "Holiday Inn" not in {h.name for h in result.hotels}
+
+
+async def test_a_picked_hotel_that_is_listed_costs_no_search_of_its_own(wire):
+    page = load("hotels")
+    listed = {**page, "properties": [*page["properties"], PICKED_PAGE], "pagination": {"next_page_token": "more"}}
+    sent = wire(listed, page, {**page, "pagination": {}})
+    await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, picked=PICKED)
+    assert [r.url.params["engine"] for r in sent.requests] == ["google_hotels"] * 3
+
+
+async def test_a_failed_question_about_the_picked_hotel_keeps_the_list_and_says_so(wire):
+    wire({**load("hotels"), "pagination": {}}, (429, {}))
+    result = await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, picked=PICKED)
+    assert result.hotels and result.error
+
+
 async def test_rooms_come_with_stay_totals_cheapest_first(wire):
     sent = wire(load("rooms"))
     rooms = await SearchApiClient().list_rooms(hotel_id="hotel-1", checkin="2027-06-10", checkout="2027-06-17")
