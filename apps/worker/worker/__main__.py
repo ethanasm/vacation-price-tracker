@@ -69,7 +69,12 @@ async def main() -> None:
     await ensure_recheck_schedule(client)
     await ensure_chat_records_schedule(client)
     logging.getLogger(__name__).info(
-        "Worker starting", extra={"event": "worker.start", "task_queue": settings.temporal_task_queue}
+        "Worker starting",
+        extra={
+            "event": "worker.start",
+            "task_queue": settings.temporal_task_queue,
+            "revision": settings.revision[:7],
+        },
     )
     metrics = start_metrics("vpt-worker")
     await _run_until_stopped(_worker(client))

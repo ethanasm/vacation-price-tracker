@@ -232,3 +232,27 @@ async def test_every_groq_answer_is_read_through_the_real_sdk(status, limit_stor
 
     day = f"{datetime.now(UTC):%Y-%m-%d}"
     assert (await limit_store.totals(day))[f"groq_requests|{MODEL}"] == (12, 100)
+
+
+@pytest.mark.asyncio
+async def test_a_providers_own_month_is_logged_once_a_day_and_warned_about_once(caplog, monkeypatch):
+    async def report(used, day):
+        await limits.report_daily(limits.SEARCHES_MONTH, used, 10_000, "2026-12-29/2027-01-29", NOON.replace(day=day))
+
+    await report(7_900, 29)
+    await report(8_000, 29)
+    await report(8_100, 30)
+    lines = _lines(caplog, "limit.usage")
+    assert [(line.used, line.scope, line.period) for line in lines] == [
+        (7_900, "account", "2026-12-29/2027-01-29"),
+        (8_100, "account", "2026-12-29/2027-01-29"),
+    ]
+    [warning] = _lines(caplog, "limit.warning")
+    assert (warning.used, warning.cap) == (8_000, 10_000)
+
+    # No limit to compare with, and a store that is down.
+    await limits.report_daily(limits.SEARCHES_MONTH, 5, 0, "p", NOON)
+    monkeypatch.setattr(limits._store, "first", AsyncMock(side_effect=RuntimeError("down")))
+    await limits.report_daily(limits.SEARCHES_MONTH, 9, 10, "p", NOON)
+    assert _lines(caplog, "limit.usage")[-1].used == 9  # Said twice rather than not at all.
+    assert len(_lines(caplog, "limit.usage_failed")) == 2

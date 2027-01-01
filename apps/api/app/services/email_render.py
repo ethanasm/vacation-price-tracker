@@ -89,6 +89,8 @@ class CheckResult(TypedDict):
     #: What to log instead of ``summary`` when the summary names users. The
     #: email goes to admins only; logs should carry ids, not addresses.
     log_summary: NotRequired[str]
+    #: How soon someone should look, for the log line: "urgent" or "action".
+    alert: NotRequired[str]
 
 
 class FlagState(TypedDict):

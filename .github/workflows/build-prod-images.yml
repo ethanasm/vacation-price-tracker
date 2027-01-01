@@ -75,7 +75,9 @@ jobs:
           file: ${{ matrix.dockerfile }}
           target: production
           push: true
-          build-args: ${{ matrix.build_args }}
+          build-args: |
+            REVISION=${{ github.sha }}
+            ${{ matrix.build_args }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Push a single image manifest per tag (no provenance/SBOM attestation

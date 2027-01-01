@@ -13,7 +13,7 @@ from app.core import plans, spend
 from app.core.config import settings
 from app.core.constants import SEARCHAPI, JWTClaims, TripStatus
 from app.core.errors import AllowanceUsedUp, MeterUnavailable, SubscriptionRequired, TripLimitExceeded
-from app.core.schedules import check_to_come, daily_runs_before, times
+from app.core.schedules import check_to_come, daily_runs_before, last_daily_run, times
 from app.core.security import create_access_token
 from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription, UsedTrial
@@ -789,3 +789,71 @@ async def test_without_a_subscription_only_paying_and_leaving_work(client, test_
     assert client.get("/v1/account/plan").json()["state"] == "new"
     assert client.get("/v1/auth/me").status_code == 200
     assert client.get("/v1/book/unknown").status_code != 403
+
+
+# --- Usage windows -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("start", "until", "now", "window"),
+    [
+        # A month is one window, whatever its length, and the wait for a late renewal is part of it.
+        ("2027-01-10", "2027-02-10", "2027-02-09", ("2027-01-10", "2027-02-10")),
+        ("2027-01-31", "2027-02-28", "2027-02-10", ("2027-01-31", "2027-02-28")),
+        ("2027-01-10", "2027-02-11", "2027-02-10", ("2027-01-10", "2027-02-11")),
+        # Bought on the 31st, with the wait for a late renewal or without.
+        ("2027-02-28", "2027-03-31", "2027-03-29", ("2027-02-28", "2027-03-31")),
+        ("2027-04-30", "2027-06-01", "2027-05-31", ("2027-04-30", "2027-06-01")),
+        # So is a trial.
+        ("2027-01-10", "2027-01-24", "2027-01-20", ("2027-01-10", "2027-01-24")),
+        # A year is twelve, each counted from the first day.
+        ("2027-01-31", "2028-01-31", "2027-02-27", ("2027-01-31", "2027-02-28")),
+        ("2027-01-31", "2028-01-31", "2027-02-28", ("2027-02-28", "2027-03-31")),
+        ("2027-01-31", "2028-01-31", "2027-03-31", ("2027-03-31", "2027-04-30")),
+        ("2027-12-31", "2028-12-31", "2028-02-29", ("2028-02-29", "2028-03-31")),
+        ("2027-01-31", "2028-01-31", "2028-01-30", ("2027-12-31", "2028-01-31")),
+        # The wait after a year belongs to its last month and starts no new allowance.
+        ("2027-01-31", "2028-02-01", "2028-01-31", ("2028-01-31", "2028-02-01")),
+        # A renewal reported a little early.
+        ("2027-02-10", "2028-02-10", "2027-02-09", ("2027-02-10", "2027-03-10")),
+    ],
+)
+def test_usage_windows(start, until, now, window):
+    def day(text):
+        return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+    assert accounts.usage_window(day(start), day(until), day(now)) == tuple(day(text) for text in window)
+
+
+@pytest.mark.asyncio
+async def test_a_longer_plan_has_a_new_allowance_each_month(test_session):
+    user = await _user(test_session)
+    await _switch_on(test_session)
+    test_session.add(
+        Subscription(
+            user_id=user.id,
+            store="app_store",
+            product_id="yearly",
+            is_trial=False,
+            period_started_at=NOW - timedelta(days=100),
+            expires_at=NOW + timedelta(days=265),
+            last_event_at=NOW,
+        )
+    )
+    await test_session.commit()
+    account = await accounts.load_account(test_session, user.id)
+    start, end = account.period
+    assert start <= NOW < end
+    assert end - start <= timedelta(days=31)
+    assert account.until > end
+
+
+def test_the_newest_daily_run(monkeypatch):
+    monkeypatch.setattr(settings, "price_check_timezone", "America/Los_Angeles")
+    monkeypatch.setattr(settings, "daily_refresh_cron", "0 5 * * *")
+    today = datetime(2027, 1, 2, 13, tzinfo=UTC)
+    assert last_daily_run(today) == today
+    assert last_daily_run(today + timedelta(hours=14)) == today
+    assert last_daily_run(today - timedelta(seconds=1)) == today - timedelta(days=1)
+    monkeypatch.setattr(settings, "daily_refresh_cron", "*/5 * * * *")
+    assert last_daily_run(today) == today - timedelta(days=1)

@@ -15,6 +15,7 @@ from app.models.user import User
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
+from worker.activities import daily_checks
 from worker.activities import health_check as hc
 
 NOW = datetime.now(UTC)
@@ -82,6 +83,8 @@ async def configured(monkeypatch):
 
     monkeypatch.setattr(hc, "AsyncSessionLocal", factory)
     monkeypatch.setattr(hc, "redis_client", _FakeRedis())
+    monkeypatch.setattr(daily_checks, "AsyncSessionLocal", factory)
+    monkeypatch.setattr(daily_checks, "account_use", AsyncMock(return_value=None))
     # Baseline: nothing spent today on any backstop.
     monkeypatch.setattr(hc, "global_budget_used", AsyncMock(return_value=0))
     # Baseline: Temporal up with a clean last refresh, so individual tests isolate
@@ -757,3 +760,20 @@ async def test_the_digest_includes_the_groq_limit(configured, monkeypatch):
     await hc.run_health_check_activity()
 
     assert "Groq spend, whole app" in fake.calls[0]["html"]
+
+
+@pytest.mark.asyncio
+async def test_daily_check_lines_say_how_soon_to_look(configured, monkeypatch, caplog):
+    """A check that needs someone carries the mark in its log line, and one that breaks doesn't stop the rest."""
+    monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
+    urgent = {"name": "price_checks", "status": "fail", "summary": "No price", "detail": None, "alert": "urgent"}
+    monkeypatch.setattr(hc, "check_price_checks", AsyncMock(return_value=urgent))
+    monkeypatch.setattr(hc, "check_searchapi_account", AsyncMock(side_effect=RuntimeError("down")))
+    await _seed(configured)
+
+    result = await hc.run_health_check_activity()
+
+    assert result["status"] == "fail"
+    lines = {record.event: record for record in caplog.records if getattr(record, "event", "").startswith("health.")}
+    assert lines["health.check.price_checks.fail"].alert == "urgent"
+    assert "health.check.searchapi_account.error" in lines

@@ -457,3 +457,30 @@ async def test_hotel_sellers_cheapest_first_one_line_each(monkeypatch):
     ]
     assert (found[1].free_cancellation_until, found[1].guests) == ("Jun 15", 2)
     assert (asked["property_token"], asked["adults"]) == ("H", "2")
+
+
+# --- The account's own count ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_accounts_own_count_is_read_without_a_search(wire):
+    sent = wire(
+        {
+            "account": {"current_month_usage": 519, "monthly_allowance": 10_000, "remaining_searches": 9481},
+            "subscription": {"period_start": "2026-12-29T22:21:28Z", "period_end": "2027-01-29T22:21:28Z"},
+        }
+    )
+    use = await searchapi.account_use()
+    assert (use.used, use.allowed) == (519, 10_000)
+    assert (use.starts.isoformat(), use.ends.isoformat()) == ("2026-12-29T22:21:28+00:00", "2027-01-29T22:21:28+00:00")
+    assert sent.requests[0].url.path == "/api/v1/me"
+    assert sent.charged == 0
+
+
+@pytest.mark.asyncio
+async def test_the_accounts_own_count_fails_loudly_and_needs_a_key(wire, monkeypatch):
+    wire((500, "down"))
+    with pytest.raises(httpx.HTTPStatusError):
+        await searchapi.account_use()
+    monkeypatch.setattr(settings, "searchapi_key", "")
+    assert await searchapi.account_use() is None

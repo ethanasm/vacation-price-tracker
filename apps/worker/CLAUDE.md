@@ -81,7 +81,12 @@ yesterday's paid spend (`spend_yesterday`: total, top 5 users, who hit the
 daily cap; always `ok`, and its logged summary carries counts instead of the
 addresses the email shows), last refresh-run outcome (`fail` when there were
 trips to price and none was, even though every user's refresh "completed"), and Axiom error volume
-(`unknown` when `AXIOM_QUERY_TOKEN` unset). Subject: `[VPT health] OK|FAIL|WARN|UNKNOWN`.
+(`unknown` when `AXIOM_QUERY_TOKEN` unset). Two more are in `activities/daily_checks.py`:
+`price_checks` logs `checks.daily` once a day (trips due, checked, failed, late, skipped for a search
+limit, missed two days running, and searches planned and used), and `searchapi_account` reads
+SearchApi's own count of the month, which costs no search, and warns when it and ours grew apart
+since the last look (`searchapi.account.counted`). A check that needs someone carries
+`alert: urgent` or `alert: action` in its log line. Subject: `[VPT health] OK|FAIL|WARN|UNKNOWN`.
 
 ### PriceCheckWorkflow
 Single trip, saga-style (Temporal handles retries/compensation).

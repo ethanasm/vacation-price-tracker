@@ -33,6 +33,12 @@ def check_to_come(now: datetime) -> bool:
     return any(now < run for run in times(settings.daily_refresh_cron, now))
 
 
+def last_daily_run(now: datetime) -> datetime:
+    """When the newest daily price check was due to start. A day ago when the schedule is not a daily one."""
+    days = (times(settings.daily_refresh_cron, now - timedelta(days=back)) for back in (0, 1))
+    return max((run for runs in days for run in runs if run <= now), default=now - timedelta(days=1))
+
+
 def daily_runs_before(end: datetime, now: datetime) -> int:
     """How many daily price checks run after ``now`` and before ``end``."""
     run = (times(settings.daily_refresh_cron, now) or [now.replace(hour=0, minute=0, second=0, microsecond=0)])[0]

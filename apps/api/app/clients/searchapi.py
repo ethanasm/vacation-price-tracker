@@ -40,6 +40,8 @@ logger = logging.getLogger(__name__)
 
 PROVIDER_NAME = spend.SEARCHAPI
 BASE_URL = "https://www.searchapi.io/api/v1/search"
+#: What the account has used. Free: it is not a search.
+ACCOUNT_URL = "https://www.searchapi.io/api/v1/me"
 
 # The slowest answer in testing took 43 s.
 REQUEST_TIMEOUT_SECONDS = 60.0
@@ -458,6 +460,33 @@ def _step(params: Mapping[str, str]) -> str:
     if "booking_token" in params:
         return "sellers"
     return "next_flights" if "departure_token" in params else "first_list"
+
+
+@dataclass(frozen=True)
+class AccountUse:
+    """The account's searches this billing month, as SearchApi counts them."""
+
+    used: int
+    allowed: int
+    starts: datetime
+    ends: datetime
+
+
+async def account_use() -> AccountUse | None:
+    """What SearchApi says the account has used. None without a key. Raises on a failed or unreadable answer."""
+    if not settings.searchapi_key or settings.mock_prices:
+        return None
+    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
+        response = await client.get(ACCOUNT_URL, headers={"Authorization": f"Bearer {settings.searchapi_key}"})
+    response.raise_for_status()
+    data = response.json()
+    account, period = data["account"], data["subscription"]
+    return AccountUse(
+        used=int(account["current_month_usage"]),
+        allowed=int(account["monthly_allowance"]),
+        starts=datetime.fromisoformat(period["period_start"]),
+        ends=datetime.fromisoformat(period["period_end"]),
+    )
 
 
 class SearchApiClient:

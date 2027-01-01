@@ -11,7 +11,7 @@ showbook's skip semantics); DB/infra checks run without Axiom.
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from app.clients.axiom_query import query_count
@@ -33,6 +33,8 @@ from sqlalchemy import func, text
 from sqlmodel import select
 from temporalio import activity
 from temporalio.client import Client
+
+from worker.activities.daily_checks import check_price_checks, check_searchapi_account
 
 logger = logging.getLogger(__name__)
 
@@ -418,6 +420,13 @@ async def _check_backup() -> CheckResult:
     return _result("backup", "ok", "The database was backed up in the last 24h")
 
 
+async def _run_daily_check(name: str, check: Awaitable[CheckResult]) -> CheckResult:
+    try:
+        return await check
+    except Exception as exc:
+        return _errored(name, "unknown", f"Could not be read: {exc}", exc)
+
+
 async def _connect_temporal() -> Client | None:
     try:
         return await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
@@ -467,6 +476,8 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             _refresh_run_check(temporal_client, refresh_summary),
             _check_error_volume(),
             _check_backup(),
+            _run_daily_check("price_checks", check_price_checks(refresh_summary is not None, now)),
+            _run_daily_check("searchapi_account", check_searchapi_account(now)),
         )
     )
     checks.insert(2, _check_temporal(temporal_client))
@@ -489,6 +500,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             extra={
                 "event": f"health.check.{check['name']}.{check['status']}",
                 "status": check["status"],
+                **({"alert": check["alert"]} if "alert" in check else {}),
             },
         )
 

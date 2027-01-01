@@ -49,4 +49,8 @@ WORKDIR /app/apps/worker
 RUN adduser --disabled-password --gecos "" appuser && chown -R appuser:appuser /app
 USER appuser
 
+# Last, so a new commit reuses every layer above.
+ARG REVISION=""
+ENV REVISION=$REVISION
+
 CMD ["python", "-m", "worker"]

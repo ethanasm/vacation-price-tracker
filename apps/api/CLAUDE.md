@@ -109,7 +109,8 @@ the SQLite test DB.
 
 - A global exception handler returns **RFC 7807 Problem Details** JSON.
 - `/health` is a liveness ping; `/ready` checks database, Redis, and Temporal and
-  returns 503 if any dependency is down (used by the prod compose healthcheck).
+  returns 503 if any dependency is down (used by the prod compose healthcheck), and the
+  `revision` that is running (set when CI builds the image).
   The same handler also answers at `/v1/ready`: the public tunnel only routes
   `/v1/*` to the API, so that is the path the outside uptime check
   (`.github/workflows/uptime.yml`) probes.
@@ -303,7 +304,8 @@ account is `free` with the limits from before.
   the plan allows this period. `reserve_paid` takes each call from it first. What the
   coming daily checks need is kept back: each covered trip's own `plan_check`
   (`services/check_plan.py`) for every day until the period or the trip ends, and
-  `RETRIES_KEPT` on top. It is worked out on each request, so edits count at once. Only a subject with `daily_check` may use
+  `RETRIES_KEPT` on top. It is worked out on each request, so edits count at once. A
+  plan longer than a month gets one allowance a month, counted from its first day (`usage_window`). Only a subject with `daily_check` may use
   it. Use `billing_subject`, not `spend.subject_for`, in anything that can reach a paid
   API: it raises `SubscriptionRequired` (403) for a locked account.
 - `GET /v1/account/plan` is what the clients show.
@@ -476,7 +478,8 @@ next, and its daily SearchApi searches (`SEARCHAPI_DAILY_SEARCHES`).
   app's own counts (`scope: app`) against `GROQ_MONTHLY_USD_LIMIT`,
   `RESEND_DAILY_EMAIL_LIMIT` and `RESEND_MONTHLY_EMAIL_LIMIT`. `groq_spend_usd_day` is the app's own daily
   Groq limit, counting finished calls. `searchapi_searches` is the app's daily
-  search limit. A `scope: app` warning sees this app's share only, so add
+  search limit. `searchapi_searches_month` is SearchApi's own count (`scope: account`) over its own
+  billing month, read by the daily health check. A `scope: app` warning sees this app's share only, so add
   the apps' `limit.usage` lines up for the account's total. Counts live in Redis
   under `limits:*` for 35 days.
 - **Adding a paid API.** Give it a price in `FLAT_CALL_PRICES` (or

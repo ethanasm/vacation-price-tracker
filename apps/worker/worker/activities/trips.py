@@ -172,8 +172,10 @@ async def get_trips_to_retry() -> list[str]:
     return retry
 
 
-async def failed_checks(session: Any, trip_ids: Iterable[uuid.UUID], since: datetime) -> set[uuid.UUID]:
-    """The trips whose newest check since ``since`` failed on a side, or that had none."""
+async def failed_checks(
+    session: Any, trip_ids: Iterable[uuid.UUID], since: datetime, until: datetime | None = None
+) -> set[uuid.UUID]:
+    """The trips whose newest check since ``since`` (and before ``until``) failed on a side, or that had none."""
     wanted = set(trip_ids)
     ranked = (
         select(
@@ -184,7 +186,11 @@ async def failed_checks(session: Any, trip_ids: Iterable[uuid.UUID], since: date
             .over(partition_by=PriceSnapshot.trip_id, order_by=PriceSnapshot.created_at.desc())
             .label("rank"),
         )
-        .where(PriceSnapshot.trip_id.in_(wanted), PriceSnapshot.created_at >= since)
+        .where(
+            PriceSnapshot.trip_id.in_(wanted),
+            PriceSnapshot.created_at >= since,
+            *([PriceSnapshot.created_at < until] if until else []),
+        )
         .subquery()
     )
     newest = (

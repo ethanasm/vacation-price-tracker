@@ -52,4 +52,8 @@ USER appuser
 
 EXPOSE 8000
 
+# Last, so a new commit reuses every layer above.
+ARG REVISION=""
+ENV REVISION=$REVISION
+
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

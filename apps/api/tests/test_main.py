@@ -130,6 +130,7 @@ class TestReadinessEndpoint:
         assert response.json() == {
             "status": "ready",
             "checks": {"database": "ok", "redis": "ok", "temporal": "ok"},
+            "revision": "",
         }
 
     def test_readiness_check_is_reachable_under_v1(self, client: TestClient, mock_redis):
