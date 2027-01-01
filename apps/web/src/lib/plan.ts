@@ -48,7 +48,7 @@ const SIGNS: Record<Plan["currency"], string> = {
 
 /** The website only: Apple sells in more countries than we do. */
 export const NOT_SOLD_HERE = "Not sold on our website in your country yet";
-const SOLD_IN_APP = "Subscribe in the iPhone app";
+const SOLD_IN_APP = "Subscribe in the Vacation Price Tracker iPhone app";
 
 /** Why the website offers this person no subscription, or null when it does. */
 export function notSold(plan: Pick<Plan, "checkout_open" | "sold_here">): string | null {

@@ -361,15 +361,24 @@ describe("SubscriptionPanel", () => {
     it("offers no website checkout and still lets a payer in", async () => {
       plan.mockResolvedValue(PLAN);
       render(<SubscribeScreen />);
-      expect(await screen.findByRole("heading", { name: "Subscribe in the iPhone app" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Subscribe in the Vacation Price Tracker iPhone app" })).toBeInTheDocument();
       expect(screen.queryByText(/4\.99|Stripe/)).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
     });
 
     it("offers none in Settings either", () => {
       render(<SubscriptionPanel plan={PLAN} />);
-      expect(screen.getByText(/Subscribe in the iPhone app/)).toBeInTheDocument();
+      expect(screen.getByText(/Subscribe in the Vacation Price Tracker iPhone app/)).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "See the price" })).not.toBeInTheDocument();
+    });
+
+    it("changes nothing for a failed payment or a running subscription", async () => {
+      plan.mockResolvedValue({ ...PLAN, state: "ended", payment_failed: true, store: "stripe" });
+      const screen1 = render(<SubscribeScreen />);
+      expect(await screen.findByRole("button", { name: "Fix payment" })).toBeInTheDocument();
+      screen1.unmount();
+      render(<SubscriptionPanel plan={{ ...PLAN, state: "subscribed", store: "stripe", subscriptions: [WEB] }} />);
+      expect(screen.queryByText(/iPhone app/)).not.toBeInTheDocument();
     });
   });
 

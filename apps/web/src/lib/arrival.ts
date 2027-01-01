@@ -1,5 +1,5 @@
 /**
- * Someone sent here by the Pinpoints iPhone app can't pay on the website: that subscription is bought with Apple.
+ * Someone sent here by the Pinpoints iPhone app can't pay on the website: on an iPhone, VPT is sold in its own app.
  * The link says so (`from=pinpoints_ios`), and the middleware keeps it in a cookie through sign-in and redirects.
  * It only decides what is offered, never what someone may open.
  */

@@ -148,8 +148,8 @@ export async function middleware(request: NextRequest) {
   const from = request.nextUrl.searchParams.get("from");
   if (from === FROM_IPHONE) {
     response.cookies.set(ARRIVAL_COOKIE, FROM_IPHONE, { maxAge: ARRIVAL_SECONDS, path: "/", sameSite: "lax" });
-  } else if (from) {
-    // The same person, now from the Pinpoints website.
+  } else if (from === "pinpoints") {
+    // The same person, now from the Pinpoints website. Our own links use `from` too (`from=billing`).
     response.cookies.delete(ARRIVAL_COOKIE);
   }
   return response;

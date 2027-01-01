@@ -474,6 +474,7 @@ describe("where someone came from", () => {
 
   it("forgets it for a link from the website, and leaves it alone otherwise", async () => {
     await middleware(createMockRequest("/trips") as NextRequest);
+    await middleware(createMockRequest("/trips/settings?from=billing") as NextRequest);
     expect(mockCookies.delete).not.toHaveBeenCalled();
     await middleware(createMockRequest("/trips/new?from=pinpoints") as NextRequest);
     expect(mockCookies.delete).toHaveBeenCalledWith("vpt_arrival");
