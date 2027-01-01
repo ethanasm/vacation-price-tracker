@@ -67,7 +67,7 @@ function Digit({ size, children }: { size: number; children: string }): React.JS
 }
 
 /** The price on split flaps. After a change only the digits that differ turn over. */
-function Flaps({ text, size }: { text: string; size: number }): React.JSX.Element {
+export function Flaps({ text, size }: { text: string; size: number }): React.JSX.Element {
   const { tokens } = useTheme();
   const moves = useMotionAllowed();
   const [shown, setShown] = React.useState({ text, before: text });
@@ -123,6 +123,11 @@ function Spark({
     <View style={{ width: '100%', aspectRatio: SPARK.width / SPARK.height }}>
       <Svg width="100%" height="100%" viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}>
         <Wash d={shape.area} strength={0.24} />
+        {detailed
+          ? [7, 89, 171, 253, 335].map((x) => (
+              <Line key={x} x1={x} x2={x} y1={0} y2={SPARK.height} stroke={c.boardLine} strokeWidth={0.8} />
+            ))
+          : null}
         {shape.targetY !== null ? (
           <>
             <Line

@@ -378,6 +378,12 @@
   stroke-dasharray: 8 9;
 }
 
+.sparkGrid {
+  display: none;
+  stroke: var(--wf-board-line);
+  stroke-width: 0.8;
+}
+
 .sparkNow {
   fill: var(--wf-sign);
 }
@@ -1798,6 +1804,7 @@
     stroke-dasharray: 4 5;
   }
 
+  .sparkGrid,
   .sparkLabel,
   .axis .period {
     display: block;

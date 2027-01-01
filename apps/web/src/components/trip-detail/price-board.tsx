@@ -12,7 +12,7 @@ import {
 import styles from "./trip-detail.module.css";
 
 /** The price on split flaps. After a change only the digits that differ turn over. */
-function Flaps({ text }: Readonly<{ text: string }>) {
+export function Flaps({ text }: Readonly<{ text: string }>) {
   const [shown, setShown] = useState({ text, before: text });
   if (shown.text !== text) setShown({ text, before: shown.text });
   const characters = [...text];
@@ -73,6 +73,7 @@ function Spark({
       viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}
       aria-hidden="true"
     >
+      <path className={styles.sparkGrid} d={`M7 0V${SPARK.height}M89 0V${SPARK.height}M171 0V${SPARK.height}M253 0V${SPARK.height}M335 0V${SPARK.height}`} />
       <Wash d={shape.area} />
       {shape.targetY !== null && (
         <>

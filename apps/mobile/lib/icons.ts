@@ -25,7 +25,7 @@ export { default as Bed } from 'lucide-react-native/icons/bed';
 export { default as BedDouble } from 'lucide-react-native/icons/bed-double';
 export { default as Bell } from 'lucide-react-native/icons/bell';
 export { default as BellOff } from 'lucide-react-native/icons/bell-off';
-export { default as CalendarDays } from 'lucide-react-native/icons/calendar-days';
+export { default as Calendar } from 'lucide-react-native/icons/calendar';
 export { default as CalendarX } from 'lucide-react-native/icons/calendar-x';
 export { default as Check } from 'lucide-react-native/icons/check';
 export { default as ChevronDown } from 'lucide-react-native/icons/chevron-down';

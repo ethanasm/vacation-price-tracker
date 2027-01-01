@@ -1,16 +1,12 @@
 "use client";
 
 import {
-  ArrowLeft,
   CalendarDays,
   ChevronDown,
   Clock,
   Ellipsis,
-  MessageSquare,
-  Plane,
   Users,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type ReactNode,
@@ -19,7 +15,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { type AlertPrefs, alertPrices } from "@/lib/alert-line";
 import type {
   ApiHotelOffer,
@@ -42,6 +37,7 @@ import {
   ticketTitle,
   typicalOf,
 } from "@/lib/trip-board";
+import { BoardBand, BoardTabs } from "./board-band";
 import { FlightPicker, HotelPicker } from "./compare-picker";
 import { FlightGroups, HotelGroup } from "./itinerary";
 import { PriceBoard } from "./price-board";
@@ -367,36 +363,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
 
   return (
     <div className={styles.page} data-scroll="page" data-testid="trip-board">
-      <header className={styles.band}>
-        <div className={styles.bandInner}>
-          <Link href="/trips" className={styles.brand}>
-            <span className={styles.brandTile} aria-hidden="true">
-              <Plane size={19} />
-            </span>
-            Vacation Price Tracker
-          </Link>
-          <nav className={styles.nav} aria-label="Main">
-            <Link href="/trips" className={styles.navLink}>
-              <ArrowLeft size={18} aria-hidden="true" />
-              Trips
-            </Link>
-            {chat && (
-              <button
-                type="button"
-                className={styles.navLink}
-                aria-expanded={chat.open}
-                onClick={() => chat.toggle(!chat.open)}
-              >
-                <MessageSquare size={18} aria-hidden="true" />
-                Chat
-              </button>
-            )}
-            <span className={styles.theme}>
-              <ThemeToggle />
-            </span>
-          </nav>
-        </div>
-      </header>
+      <BoardBand chat={chat} />
       {props.children}
 
       <div className={styles.shell}>
@@ -519,27 +486,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
         )}
       </div>
 
-      <nav className={styles.tabs} aria-label="Trips and chat">
-        <Link
-          href="/trips"
-          className={`${styles.tab} ${chat?.open ? "" : styles.tabOn}`}
-          aria-current={chat?.open ? undefined : "page"}
-        >
-          <Plane size={20} aria-hidden="true" />
-          Trips
-        </Link>
-        {chat && (
-          <button
-            type="button"
-            className={`${styles.tab} ${chat.open ? styles.tabOn : ""}`}
-            aria-expanded={chat.open}
-            onClick={() => chat.toggle(!chat.open)}
-          >
-            <MessageSquare size={19} aria-hidden="true" />
-            Chat
-          </button>
-        )}
-      </nav>
+      <BoardTabs chat={chat} />
       {chat && (
         <div
           className={styles.chat}

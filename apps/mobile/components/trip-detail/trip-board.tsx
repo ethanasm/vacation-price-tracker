@@ -1,18 +1,13 @@
 import React from 'react';
 import { AccessibilityInfo, Alert, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
-  CalendarDays,
+  Calendar,
   ChevronDown,
   Clock,
   Ellipsis,
-  MessageSquare,
-  Plane,
-  Settings,
   Users,
   type LucideIcon,
 } from '@/lib/icons';
@@ -44,6 +39,7 @@ import {
   typicalOf,
 } from '@/lib/trip-board';
 import { invalidateTrip, invalidateTripLists } from '@/lib/trip-queries';
+import { BoardBand, BoardTabs } from './board-band';
 import { FlightPicker, HotelPicker } from './compare-picker';
 import { MODAL_CLOSE_MS, useFocusTargets } from './focus';
 import { FlightGroups, HotelGroup, Pair, Rule } from './itinerary';
@@ -149,14 +145,13 @@ function useTripActions(tripId: string, onRenamed: () => void) {
 export function TripBoard(props: TripBoardProps): React.JSX.Element {
   const { trip, sides, prices, old, hotels, hotel, pickedHotel, nights, busyLegId, busy, instead } = props;
   const router = useRouter();
-  const { tokens, scheme } = useTheme();
+  const { tokens } = useTheme();
   const c = tokens.color;
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const layout = useBoardLayout();
   const { by, shape, pad } = layout;
   const phone = shape === 'phone';
-  const onScreen = useIsFocused();
   const { focus, returnTo } = useFocusTargets();
 
   // The sheet's name outlives its closing, so its words stay while it fades.
@@ -432,41 +427,9 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   );
 
   const edge = { paddingLeft: pad + insets.left, paddingRight: pad + insets.right };
-  const tile = by(30, 37, 37, 37);
   return (
     <View testID="trip-board" style={[styles.fill, { backgroundColor: c.page }]}>
-      {/* The band goes dark with the scheme here, so the clock on it turns light. */}
-      {onScreen && scheme === 'dark' ? <StatusBar style="light" /> : null}
-      <View style={{ paddingTop: insets.top, backgroundColor: c.band }}>
-        <View style={[styles.stripe, { backgroundColor: c.sign }]} />
-        <View style={[styles.band, edge, { minHeight: by(52, 56, 56, 68) }]}>
-          <View style={[styles.inline, styles.shrink, { gap: 10 }]}>
-            <View style={[styles.tile, { width: tile, height: tile, backgroundColor: c.bandTile }]}>
-              <Plane size={19} color={c.bandTileInk} />
-            </View>
-            <T size={by(16.2, 18.4, 18.4, 18.4)} weight={800} c="bandInk" line={1.17} style={styles.shrink} maxFontSizeMultiplier={1.35}>
-              Vacation Price Tracker
-            </T>
-          </View>
-          <View style={styles.inline}>
-            {phone ? null : (
-              <>
-                <BandLink icon={ArrowLeft} label="Trips" testID="board-trips" onPress={toTrips} />
-                <BandLink icon={MessageSquare} label="Chat" testID="board-chat" onPress={toChat} />
-              </>
-            )}
-            <Pressable
-              testID="settings-cog"
-              accessibilityRole="button"
-              accessibilityLabel="Settings"
-              onPress={() => router.push('/settings')}
-              style={styles.iconButton}
-            >
-              <Settings size={20} color={c.bandInk} />
-            </Pressable>
-          </View>
-        </View>
-      </View>
+      <BoardBand onTrips={toTrips} onChat={toChat} />
 
       <KeyboardScrollView
         ref={scroll}
@@ -495,7 +458,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
               {trip.name}
             </T>
             <View style={styles.when}>
-              <When icon={CalendarDays}>{dates}</When>
+              <When icon={Calendar}>{dates}</When>
               <When icon={Users}>{people}</When>
             </View>
           </View>
@@ -536,17 +499,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         )}
       </KeyboardScrollView>
 
-      {phone ? (
-        <View
-          style={[
-            styles.tabs,
-            { borderTopColor: c.soft, backgroundColor: c.surface, paddingBottom: Math.max(4, insets.bottom) },
-          ]}
-        >
-          <Tab icon={Plane} label="Trips" on onPress={toTrips} />
-          <Tab icon={MessageSquare} label="Chat" onPress={toChat} />
-        </View>
-      ) : null}
+      <BoardTabs onTrips={toTrips} onChat={toChat} />
 
       {openLeg && openTicket && !instead ? (
         <FlightPicker
@@ -662,28 +615,6 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   );
 }
 
-function BandLink({
-  icon: Icon,
-  label,
-  testID,
-  onPress,
-}: {
-  icon: LucideIcon;
-  label: string;
-  testID: string;
-  onPress: () => void;
-}): React.JSX.Element {
-  const c = useTheme().tokens.color;
-  return (
-    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.link}>
-      <Icon size={18} color={c.bandInk} />
-      <T size={16} weight={700} c="bandInk" maxFontSizeMultiplier={1.35}>
-        {label}
-      </T>
-    </Pressable>
-  );
-}
-
 function When({ icon: Icon, children }: { icon: LucideIcon; children: string }): React.JSX.Element {
   const c = useTheme().tokens.color;
   const { by } = useBoardLayout();
@@ -732,57 +663,12 @@ function Notice({
   );
 }
 
-function Tab({
-  icon: Icon,
-  label,
-  on = false,
-  onPress,
-}: {
-  icon: LucideIcon;
-  label: string;
-  on?: boolean;
-  onPress: () => void;
-}): React.JSX.Element {
-  const c = useTheme().tokens.color;
-  const color = on ? c.ink : c.muted;
-  return (
-    <Pressable
-      testID={`board-tab-${label.toLowerCase()}`}
-      accessibilityRole="tab"
-      accessibilityLabel={label}
-      accessibilityState={{ selected: on }}
-      onPress={onPress}
-      style={styles.tab}
-    >
-      {on ? <View style={[styles.tabMark, { backgroundColor: c.sign }]} /> : null}
-      <Icon size={20} color={color} />
-      <T size={15} weight={800} c={on ? 'ink' : 'muted'} maxFontSizeMultiplier={1.6}>
-        {label}
-      </T>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   flex: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
   inline: { flexDirection: 'row', alignItems: 'center' },
   underline: { textDecorationLine: 'underline' },
-  stripe: { position: 'absolute', top: 0, left: 0, right: 0, height: 4 },
-  band: {
-    width: '100%',
-    maxWidth: PAGE_MAX_WIDTH,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    columnGap: 12,
-    paddingVertical: 4,
-  },
-  tile: { alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
-  link: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 10 },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   shell: { width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center' },
   title: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   titleText: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
@@ -811,7 +697,4 @@ const styles = StyleSheet.create({
   },
   noticeButton: { minHeight: 44, justifyContent: 'center' },
   foot: { alignItems: 'center', borderTopWidth: 1 },
-  tabs: { flexDirection: 'row', justifyContent: 'center', gap: 10, paddingTop: 4, paddingHorizontal: 14, borderTopWidth: 1 },
-  tab: { flex: 1, maxWidth: 190, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  tabMark: { position: 'absolute', top: -4, left: 0, right: 0, height: 4 },
 });

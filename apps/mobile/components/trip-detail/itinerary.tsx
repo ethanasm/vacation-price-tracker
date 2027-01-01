@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ArrowRight, BedDouble, ChevronDown, ChevronRight, ChevronUp, type LucideIcon, Plane } from '@/lib/icons';
+import { ArrowRight, Bed, ChevronDown, ChevronRight, ChevronUp, type LucideIcon, Plane } from '@/lib/icons';
 import { airlineName, durationLabel, type HotelOffer } from '@/lib/aurora';
 import {
   carrierNames,
@@ -530,7 +530,7 @@ export function HotelGroup(props: HotelGroupProps): React.JSX.Element {
   const facts = hotel ? [hotelFacts(hotel), picked ? null : 'Cheapest'].filter(Boolean).join(' · ') : null;
   const key = hotel?.stable_key;
   return (
-    <Group title="Hotel" icon={BedDouble} price={price} waiting={checking} move={move} since={since}>
+    <Group title="Hotel" icon={Bed} price={price} waiting={checking} move={move} since={since}>
       <Row
         id="hotel"
         name="hotels"
