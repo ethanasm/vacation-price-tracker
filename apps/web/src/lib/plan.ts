@@ -4,6 +4,7 @@
  * it directly. Kept in step with apps/mobile/lib/plan.ts, except that Apple's trial
  * offer leads with the price there, and only the website opens Stripe's page (STRIPE_FIX).
  */
+import { cameFromIphone } from "./arrival";
 import type { components } from "./api/types";
 
 export type Plan = components["schemas"]["PlanResponse"];
@@ -47,6 +48,14 @@ const SIGNS: Record<Plan["currency"], string> = {
 
 /** The website only: Apple sells in more countries than we do. */
 export const NOT_SOLD_HERE = "Not sold on our website in your country yet";
+const SOLD_IN_APP = "Subscribe in the iPhone app";
+
+/** Why the website offers this person no subscription, or null when it does. */
+export function notSold(plan: Pick<Plan, "checkout_open" | "sold_here">): string | null {
+  if (!plan.checkout_open) return null;
+  if (cameFromIphone()) return SOLD_IN_APP;
+  return plan.sold_here ? null : NOT_SOLD_HERE;
+}
 
 /** "$4.99", "€5.99", "24.99 zł", "1,990 Ft" */
 export function money(amount: number, currency: Plan["currency"]): string {

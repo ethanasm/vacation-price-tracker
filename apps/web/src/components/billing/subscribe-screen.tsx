@@ -9,7 +9,7 @@ import { usePageRestored } from "../../hooks/use-page-restored";
 import { usePlan } from "../../hooks/use-plan";
 import { ApiError, api } from "../../lib/api";
 import { redirectTo } from "../../lib/navigation";
-import { APPLE_SUBSCRIPTIONS_URL, NOT_SOLD_HERE, offer, STRIPE_FIX, type Offer, type Plan } from "../../lib/plan";
+import { APPLE_SUBSCRIPTIONS_URL, notSold, offer, STRIPE_FIX, type Offer, type Plan } from "../../lib/plan";
 import { expectThanks, forgetThanks } from "../../lib/thanks";
 import { SignBand } from "../shell/sign-band";
 import { Button } from "../ui/button";
@@ -56,10 +56,10 @@ function WebsiteFix() {
 }
 
 /** Where the website doesn't sell. */
-function NotSoldHere({ plan }: Readonly<{ plan: Plan }>) {
+function NotSoldHere({ plan, why }: Readonly<{ plan: Plan; why: string }>) {
   return (
     <Panel>
-      <h2 className="text-2xl font-extrabold">{NOT_SOLD_HERE}</h2>
+      <h2 className="text-2xl font-extrabold">{why}</h2>
       <p className="mt-2">
         If you have a subscription already, it works everywhere.
         {plan.state === "ended" ? " Your trips and their price history are saved." : null}
@@ -126,8 +126,9 @@ function Checkout({ text, currency, onRefused }: Readonly<{ text: Offer; currenc
 
 function OfferPanel({ plan, onRefused }: Readonly<{ plan: Plan; onRefused: () => void }>) {
   const fix = plan.payment_failed && plan.store === "app_store" ? <AppleFix /> : <WebsiteFix />;
-  if (plan.checkout_open && !plan.sold_here && !plan.payment_failed) {
-    return <NotSoldHere plan={plan} />;
+  const why = notSold(plan);
+  if (why && !plan.payment_failed) {
+    return <NotSoldHere plan={plan} why={why} />;
   }
   const text = offer(plan, Date.now());
   let action = <p className="mt-3 font-bold">Subscriptions aren&apos;t open yet. Please come back soon.</p>;
