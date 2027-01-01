@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as Google from 'expo-auth-session/providers/google';
@@ -15,7 +15,8 @@ import {
   requestGoogleIdToken,
 } from './exchange';
 import { googleAndroidRedirectUri } from './google-redirect';
-import { requestSessionRefresh } from './refresh';
+import { requestSessionRefresh, revokeSession } from './refresh';
+import { noteSignedOut, wasSignedOut } from './signed-out-note';
 import { buildE2ESession } from './e2e';
 import { saveSession, loadSession, clearSession } from './storage';
 import { logClientEvent } from '@/lib/telemetry';
@@ -44,6 +45,9 @@ export interface AuthContextValue {
   signInForReview: (username: string, password: string) => Promise<void>;
   clearError: () => void;
   signOut: () => Promise<void>;
+  /** Signed out, but the phone couldn't erase the saved sign-in. Tried again each time the app opens. */
+  signOutPending: boolean;
+  finishSignOut: () => Promise<void>;
   refresh: () => Promise<boolean>;
 }
 
@@ -60,6 +64,8 @@ const AuthContext = React.createContext<AuthContextValue>({
   signInForReview: async () => undefined,
   clearError: () => undefined,
   signOut: async () => undefined,
+  signOutPending: false,
+  finishSignOut: async () => undefined,
   refresh: async () => false,
 });
 
@@ -106,6 +112,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     return done;
   }, []);
 
+  // True from signing out until the saved session is erased.
+  const erasingRef = React.useRef(false);
+  const [signOutPending, setSignOutPending] = React.useState(false);
+  const setErasing = React.useCallback((erasing: boolean) => {
+    erasingRef.current = erasing;
+    noteSignedOut(erasing);
+  }, []);
+  // Signed out here, but the server hasn't confirmed it. Asked again with each try to erase.
+  const unrevokedRef = React.useRef<SessionData | null>(null);
+  const revoke = React.useCallback(async () => {
+    const ended = unrevokedRef.current;
+    if (!ended) return;
+    const revoked = await revokeSession({ apiUrl: API_URL, session: ended });
+    if (revoked && unrevokedRef.current === ended) unrevokedRef.current = null;
+  }, []);
+  const finishSignOut = React.useCallback(
+    () => {
+      void revoke();
+      return store(async () => {
+        // Erased since, or replaced by the next sign-in.
+        if (!erasingRef.current) return;
+        // Secure storage doesn't exist on web, so nothing was saved there.
+        const erased = Platform.OS === 'web' || (await clearSession(SecureStore, Platform.OS === 'ios'));
+        if (erased) {
+          setErasing(false);
+        } else {
+          logClientEvent('auth.sign_out_incomplete', {
+            message: 'The saved session could not be erased from secure storage',
+            level: 'warn',
+          });
+        }
+        setSignOutPending(!erased);
+      });
+    },
+    [revoke, setErasing, store],
+  );
+  React.useEffect(() => {
+    if (!signOutPending) return;
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void finishSignOut();
+    });
+    return () => appState.remove();
+  }, [signOutPending, finishSignOut]);
+
   const [, response, promptAsync] = Google.useIdTokenAuthRequest({
     iosClientId: GOOGLE_OAUTH_CLIENT_ID_IOS ?? PLACEHOLDER_CLIENT_ID,
     androidClientId: GOOGLE_OAUTH_CLIENT_ID_ANDROID ?? PLACEHOLDER_CLIENT_ID,
@@ -127,6 +177,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     let cancelled = false;
     void (async () => {
       try {
+        if (wasSignedOut()) {
+          erasingRef.current = true;
+          unrevokedRef.current = await loadSession(SecureStore).catch(() => null);
+          await finishSignOut();
+          return;
+        }
         const session = await loadSession(SecureStore);
         if (cancelled || !session) return;
         setSession(session);
@@ -139,20 +195,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     return () => {
       cancelled = true;
     };
-  }, [setSession]);
+  }, [setSession, finishSignOut]);
+
+  const save = React.useCallback(
+    (session: SessionData) =>
+      store(async () => {
+        await saveSession(SecureStore, session);
+        setErasing(false);
+        setSignOutPending(false);
+      }),
+    [setErasing, store],
+  );
 
   const persist = React.useCallback(async (session: SessionData) => {
     // Best-effort, matching the refresh path below: a storage failure (e.g.
     // SecureStore is unavailable on the web e2e harness) must not fail
     // sign-in — the session just won't survive an app restart.
-    await store(() => saveSession(SecureStore, session)).catch(() => {
+    await save(session).catch(async () => {
       logClientEvent('auth.persist_failed', {
         message: 'Session could not be persisted to secure storage',
         level: 'warn',
       });
+      // Half of it may be saved, over the last account's. Leave neither.
+      await store(async () => setErasing(true));
+      await finishSignOut();
     });
     setSession(session);
-  }, [setSession, store]);
+  }, [setSession, save, store, setErasing, finishSignOut]);
 
   // Android has no Apple sheet, and an install from before this version has no
   // native module: isAvailableAsync answers false for both.
@@ -265,10 +334,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const clearError = React.useCallback(() => setError(null), []);
 
   const signOut = React.useCallback(async () => {
+    unrevokedRef.current = sessionRef.current ?? unrevokedRef.current;
     setSession(null);
     setError(null);
-    await store(() => clearSession(SecureStore)).catch(() => undefined);
-  }, [setSession, store]);
+    // Noted at once in case the app closes, and again after any save still under way.
+    setErasing(true);
+    void store(async () => setErasing(true));
+    await finishSignOut();
+  }, [setSession, setErasing, store, finishSignOut]);
 
   // Refresh wired into the api client (Task 4). POSTs the refresh token in the
   // JSON body ({ refresh_token }); the endpoint (P5 /v1/auth/refresh) detects
@@ -290,9 +363,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     }
     const next = { accessToken: result.accessToken, refreshToken: result.refreshToken, user: current.user };
     setSession(next);
-    await store(() => saveSession(SecureStore, next)).catch(() => undefined);
+    await save(next).catch(() => undefined);
     return true;
-  }, [setSession, signOut, store]);
+  }, [setSession, signOut, save]);
 
   const value = React.useMemo<AuthContextValue>(
     () => ({
@@ -308,6 +381,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       signInForReview,
       clearError,
       signOut,
+      signOutPending,
+      finishSignOut,
       refresh,
     }),
     [
@@ -323,6 +398,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       signInForReview,
       clearError,
       signOut,
+      signOutPending,
+      finishSignOut,
       refresh,
     ],
   );

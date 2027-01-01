@@ -163,13 +163,19 @@ def _refresh_token_key(user_id: uuid.UUID, payload: dict) -> str:
     return CacheKeys.refresh_token(str(user_id), payload.get(JWTClaims.JWT_ID))
 
 
+def _own_token_key(user_id: uuid.UUID, refresh_token: str) -> str:
+    """The Redis key of a refresh token this server made."""
+    payload = jwt.decode(refresh_token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+    return _refresh_token_key(user_id, payload)
+
+
 def _grace_key(user_id: uuid.UUID, payload: dict) -> str:
     return CacheKeys.refresh_token_grace(str(user_id), payload.get(JWTClaims.JWT_ID))
 
 
 async def _write_rotation_grace(
     user_id: uuid.UUID, payload: dict, presented_token: str, replacement_token: str
-) -> None:
+) -> bool:
     """Remember presented→replacement briefly after a rotation.
 
     Refresh tokens are single-use: rotation deletes the presented token before
@@ -178,12 +184,36 @@ async def _write_rotation_grace(
     credential is a token the server no longer recognizes. The grace record
     lets a retry of the retired token recover the same replacement instead of
     being permanently signed out.
+
+    False when another refresh of the same token got here first: its replacement counts.
     """
-    await redis_client.set(
+    written = await redis_client.set(
         _grace_key(user_id, payload),
         json.dumps({"presented": presented_token, "replacement": replacement_token}),
         ex=CacheTTL.REFRESH_TOKEN_GRACE,
+        nx=True,
     )
+    return bool(written)
+
+
+async def _rotate(user_id: uuid.UUID, payload: dict, presented_token: str) -> str | None:
+    """Replaces a live refresh token with a new one, or None when the session ended meanwhile.
+
+    The order matters, because a sign-out or a second refresh can run in between. The
+    replacement is stored and noted before the presented token is deleted, and ``logout``
+    deletes the presented token before it reads the note. So either this delete finds
+    nothing and the replacement is dropped, or the sign-out sees the replacement and ends it.
+    """
+    replacement = create_refresh_token(data=_build_jwt_data(user_id))
+    replacement_key = _own_token_key(user_id, replacement)
+    await _store_refresh_token(user_id, replacement)
+    if not await _write_rotation_grace(user_id, payload, presented_token, replacement):
+        await redis_client.delete(replacement_key)
+        return await _grace_replacement(user_id, payload, presented_token)
+    if not await redis_client.delete(_refresh_token_key(user_id, payload)):
+        await redis_client.delete(replacement_key, _grace_key(user_id, payload))
+        return None
+    return replacement
 
 
 async def _grace_replacement(user_id: uuid.UUID, payload: dict, presented_token: str) -> str | None:
@@ -454,16 +484,12 @@ async def refresh_token(
     stored_token = await redis_client.get(presented_key)
     replayed = False
     if stored_token == refresh_token_value:
-        jwt_data = _build_jwt_data(user_id)
-        new_access_token = create_access_token(data=jwt_data)
-        new_refresh_token = create_refresh_token(data=jwt_data)
-        # Rotate within this session only: drop the presented token's key, store
-        # the replacement under its own jti. Other sessions' tokens are
-        # untouched. The grace record is written before the delete so there is
-        # no instant where the presented token is neither valid nor replayable.
-        await _write_rotation_grace(user_id, payload, refresh_token_value, new_refresh_token)
-        await redis_client.delete(presented_key)
-        await _store_refresh_token(user_id, new_refresh_token)
+        # Within this session only. Other sessions' tokens are untouched.
+        rotated = await _rotate(user_id, payload, refresh_token_value)
+        if rotated is None:
+            raise AuthenticationRequired("Refresh token has been rotated or invalidated.")
+        new_access_token = create_access_token(data=_build_jwt_data(user_id))
+        new_refresh_token = rotated
     else:
         # The presented token was already rotated out. If that happened within
         # the grace window, the client likely never received the rotation
@@ -516,8 +542,10 @@ async def refresh_token(
 
 @router.post("/v1/auth/logout")
 async def logout(request: Request, db: AsyncSession = Depends(get_db)):
-    """Logs the user out by clearing cookies and invalidating the refresh token."""
-    refresh_token_value = request.cookies.get(CookieNames.REFRESH_TOKEN)
+    """Ends one session: clears the cookies and revokes the refresh token. Web sends it
+    in the cookie, the app in the body (``{"refresh_token": ...}``)."""
+    body_token = await _extract_refresh_body_token(request)
+    refresh_token_value = body_token or request.cookies.get(CookieNames.REFRESH_TOKEN)
     if refresh_token_value:
         try:
             payload = jwt.decode(
@@ -528,11 +556,16 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)):
             user_id = uuid.UUID(payload.get(JWTClaims.SUBJECT))
             # Revoke only this session's refresh token; other devices stay in.
             # The grace record goes with it so a retired token can't be
-            # replayed to resurrect the session after an explicit logout.
-            await redis_client.delete(
-                _refresh_token_key(user_id, payload),
-                _grace_key(user_id, payload),
-            )
+            # replayed to resurrect the session after an explicit logout. A
+            # refresh may have replaced the token just before, and its answer
+            # may still be on the way: that replacement ends too. See _rotate
+            # for why the token goes first.
+            await redis_client.delete(_refresh_token_key(user_id, payload))
+            revoked = [_grace_key(user_id, payload)]
+            replacement = await _grace_replacement(user_id, payload, refresh_token_value)
+            if replacement:
+                revoked.append(_own_token_key(user_id, replacement))
+            await redis_client.delete(*revoked)
             result = await db.execute(select(User).where(User.id == user_id))
             user = result.scalars().first()
             if user:

@@ -104,6 +104,10 @@ until Android has Firebase credentials. Rules:
 
 - Only the **Push notifications** toggle in Settings asks for permission.
   Registration itself never prompts.
+- Signing out erases the saved session, or blanks it, and ends it on the server. If the
+  phone's storage refuses both, the sign-in screen offers to try again, and a note in the
+  iPhone's settings (`lib/auth/signed-out-note.ts`) keeps the next start signed out.
+  Android has no such note.
 - Sign out through `usePushRegistration().signOut`, not `useAuth().signOut`,
   which only ends the local session and leaves the phone registered. (An expired
   session and a deleted account have no session left to unregister with, so

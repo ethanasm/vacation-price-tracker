@@ -1,16 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import DashboardLayout from "../app/trips/layout";
+import { leaveApp } from "../lib/navigation";
 
 // Mock next/navigation
-const mockPush = jest.fn();
-const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   usePathname: () => "/trips",
-  useRouter: () => ({
-    push: mockPush,
-    replace: mockReplace,
-  }),
 }));
+
+jest.mock("../lib/navigation", () => ({ leaveApp: jest.fn() }));
 
 // Mock useAuth hook
 const mockLogout = jest.fn();
@@ -56,6 +53,7 @@ describe("DashboardLayout", () => {
     mockUseAuth.mockReturnValue({
       user: null,
       isLoading: false,
+      signedOut: "refused",
       logout: mockLogout,
     });
 
@@ -69,7 +67,7 @@ describe("DashboardLayout", () => {
     // revoked; the layout clears it and sends the visitor back to landing.
     await waitFor(() => {
       expect(mockLogout).toHaveBeenCalledTimes(1);
-      expect(mockReplace).toHaveBeenCalledWith("/?signedout=1");
+      expect(leaveApp).toHaveBeenCalledWith("/?signedout=1");
     });
   });
 
@@ -78,6 +76,7 @@ describe("DashboardLayout", () => {
     mockUseAuth.mockReturnValue({
       user: null,
       isLoading: false,
+      signedOut: "refused",
       logout: mockLogout,
     });
 
@@ -88,8 +87,27 @@ describe("DashboardLayout", () => {
     );
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith("/?signedout=1");
+      expect(leaveApp).toHaveBeenCalledWith("/?signedout=1");
     });
+  });
+
+  it.each(["here", "elsewhere"])("clears the page and leaves after a sign-out %s, and again when Back restores it", (signedOut) => {
+    mockUseAuth.mockReturnValue({ user: null, isLoading: false, signedOut, logout: mockLogout });
+    render(<DashboardLayout>Munich, $3,670</DashboardLayout>);
+    expect(screen.queryByText("Munich, $3,670")).not.toBeInTheDocument();
+    expect(leaveApp).toHaveBeenCalledTimes(1);
+    globalThis.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(leaveApp).toHaveBeenCalledTimes(2);
+    // Someone else may have signed in since.
+    expect(mockLogout).not.toHaveBeenCalled();
+  });
+
+  it("keeps the page when nobody could say who is signed in", () => {
+    mockUseAuth.mockReturnValue({ user: null, isLoading: false, signedOut: null, logout: mockLogout });
+    render(<DashboardLayout>Munich, $3,670</DashboardLayout>);
+    expect(screen.getByText("Munich, $3,670")).toBeInTheDocument();
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(leaveApp).not.toHaveBeenCalled();
   });
 
   it("does not self-heal while auth is still loading", () => {
@@ -106,7 +124,7 @@ describe("DashboardLayout", () => {
     );
 
     expect(mockLogout).not.toHaveBeenCalled();
-    expect(mockReplace).not.toHaveBeenCalled();
+    expect(leaveApp).not.toHaveBeenCalled();
   });
 
   it("renders children when authenticated", () => {

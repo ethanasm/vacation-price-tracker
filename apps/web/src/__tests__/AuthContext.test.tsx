@@ -272,4 +272,127 @@ describe("AuthContext", () => {
       });
     });
   });
+
+  describe("a session that ends", () => {
+    const A = { id: "a", email: "a@example.com" };
+    const B = { id: "b", email: "b@example.com" };
+    const unreachable = () => Object.assign(new AuthError("offline"), { unreachable: true });
+    let now: number;
+
+    function Probe() {
+      const { user, signedOut, logout } = useAuth();
+      return (
+        <button type="button" onClick={() => void logout().catch(() => {})}>
+          {`${user?.email ?? "nobody"} ${signedOut}`}
+        </button>
+      );
+    }
+    const shown = () => screen.getByRole("button").textContent;
+    const fire = (target: EventTarget, name: string) => act(async () => void target.dispatchEvent(new Event(name)));
+    const open = async (first: object = A) => {
+      mockAuthMe.mockResolvedValueOnce(first as never);
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(shown()).toBe("a@example.com null"));
+    };
+
+    beforeEach(() => {
+      localStorage.clear();
+      mockAuthMe.mockReset();
+      mockAuthLogout.mockReset();
+      now = 1_000_000;
+      jest.spyOn(Date, "now").mockImplementation(() => now);
+      jest.spyOn(console, "error").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    });
+
+    it("clears this tab the moment another one signs out, without asking the server", async () => {
+      await open();
+      localStorage.setItem("vpt:signed-out", "5");
+      await fire(globalThis.window, "storage");
+      expect(shown()).toBe("nobody elsewhere");
+      expect(mockAuthMe).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["focus", "pageshow", "online"])("clears a tab that slept through it on %s", async (name) => {
+      await open();
+      localStorage.setItem("vpt:signed-out", "5");
+      await fire(globalThis.window, name);
+      expect(shown()).toBe("nobody elsewhere");
+    });
+
+    it("leaves a mark for the other tabs, and only when the server signed it out", async () => {
+      await open();
+      mockAuthLogout.mockRejectedValueOnce(new Error("offline"));
+      await userEvent.click(screen.getByRole("button"));
+      expect(shown()).toBe("a@example.com null");
+      expect(localStorage.getItem("vpt:signed-out")).toBeNull();
+      mockAuthLogout.mockResolvedValueOnce(undefined);
+      await userEvent.click(screen.getByRole("button"));
+      expect(shown()).toBe("nobody here");
+      expect(localStorage.getItem("vpt:signed-out")).toBe("1000000");
+    });
+
+    it("does not take the account back from an answer that was on its way", async () => {
+      await open();
+      let answer: (user: object) => void = () => {};
+      mockAuthMe.mockReturnValueOnce(new Promise((resolve) => (answer = resolve as never)));
+      now += 10_000;
+      await fire(document, "visibilitychange");
+      mockAuthLogout.mockResolvedValueOnce(undefined);
+      await userEvent.click(screen.getByRole("button"));
+      await act(async () => answer(A));
+      expect(shown()).toBe("nobody here");
+    });
+
+    it.each([
+      ["the session expired", () => Promise.reject(new AuthError("expired")), "nobody refused"],
+      ["someone else signed in", () => Promise.resolve(B), "nobody elsewhere"],
+      ["the connection dropped", () => Promise.reject(unreachable()), "a@example.com null"],
+      ["nothing changed", () => Promise.resolve(A), "a@example.com null"],
+    ])("asks again when the tab is looked at: %s", async (_name, answer, expected) => {
+      await open();
+      await fire(globalThis.window, "focus");
+      expect(mockAuthMe).toHaveBeenCalledTimes(1);
+      now += 10_000;
+      mockAuthMe.mockImplementationOnce(answer as never);
+      await fire(globalThis.window, "focus");
+      expect(mockAuthMe).toHaveBeenCalledTimes(2);
+      expect(shown()).toBe(expected);
+    });
+
+    it("finds someone who signed in from another tab after this one was refused", async () => {
+      await open();
+      now += 10_000;
+      mockAuthMe.mockRejectedValueOnce(new AuthError("expired"));
+      await fire(globalThis.window, "focus");
+      expect(shown()).toBe("nobody refused");
+      localStorage.setItem("vpt:signed-out", "5");
+      await fire(globalThis.window, "storage");
+      now += 10_000;
+      mockAuthMe.mockResolvedValueOnce(B as never);
+      await fire(globalThis.window, "focus");
+      expect(shown()).toBe("b@example.com null");
+    });
+
+    it("asks nothing while the tab is hidden", async () => {
+      await open();
+      now += 10_000;
+      jest.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await fire(document, "visibilitychange");
+      expect(mockAuthMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps asking when the first answer never came", async () => {
+      jest.useFakeTimers();
+      mockAuthMe.mockRejectedValueOnce(unreachable()).mockResolvedValueOnce(A as never);
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await act(async () => {});
+      expect(shown()).toBe("nobody null");
+      await act(async () => void jest.advanceTimersByTime(5_000));
+      expect(shown()).toBe("a@example.com null");
+    });
+  });
 });

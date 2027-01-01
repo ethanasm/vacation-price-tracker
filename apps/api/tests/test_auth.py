@@ -38,6 +38,31 @@ def _make_request(path: str, method: str = "GET", cookies: dict[str, str] | None
     return Request(scope)
 
 
+class _Overlapping:
+    """A Redis that runs ``meanwhile`` right after its ``step``-th call."""
+
+    def __init__(self, kept: dict[str, str], step: int, meanwhile):
+        self.kept, self.step, self.meanwhile, self.calls = kept, step, meanwhile, 0
+
+    async def _after(self, answer):
+        self.calls += 1
+        if self.calls == self.step:
+            await self.meanwhile()
+        return answer
+
+    async def get(self, key):
+        return await self._after(self.kept.get(key))
+
+    async def set(self, key, value, ex=None, nx=False):
+        if nx and key in self.kept:
+            return await self._after(None)
+        self.kept[key] = value
+        return await self._after(True)
+
+    async def delete(self, *keys):
+        return await self._after(sum(self.kept.pop(key, None) is not None for key in keys))
+
+
 def _google_events(caplog) -> list[tuple[str, str]]:
     return [
         (r.event, r.levelname) for r in caplog.records if getattr(r, "event", "").startswith("auth.google")
@@ -439,7 +464,7 @@ class TestTokenRefresh:
         presented_key = CacheKeys.refresh_token(str(user.id), presented_jti)
         mock_redis.get.assert_called_once_with(presented_key)
         mock_redis.delete.assert_called_once_with(presented_key)
-        stored_key = mock_redis.set.call_args.args[0]
+        stored_key = mock_redis.set.call_args_list[0].args[0]
         assert stored_key.startswith(f"refresh_token:{user.id}:")
         assert stored_key != presented_key
 
@@ -680,7 +705,7 @@ class TestTokenRefresh:
         mock_redis.get.assert_called_once_with(legacy_key)
         mock_redis.delete.assert_called_once_with(legacy_key)
         # The replacement is stored under its own jti key going forward.
-        assert mock_redis.set.call_args.args[0].startswith(f"refresh_token:{user.id}:")
+        assert mock_redis.set.call_args_list[0].args[0].startswith(f"refresh_token:{user.id}:")
 
 
 class TestLogout:
@@ -750,10 +775,79 @@ class TestLogout:
         assert user.email not in caplog.text
         # Only this session's key is revoked — other devices stay signed in.
         # The grace record goes with it so the session can't be replayed back.
-        mock_redis.delete.assert_called_once_with(
-            CacheKeys.refresh_token(str(user.id), token_jti),
-            CacheKeys.refresh_token_grace(str(user.id), token_jti),
+        assert [call.args for call in mock_redis.delete.call_args_list] == [
+            (CacheKeys.refresh_token(str(user.id), token_jti),),
+            (CacheKeys.refresh_token_grace(str(user.id), token_jti),),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_logout_from_the_app_ends_a_session_that_was_just_refreshed(
+        self, test_session, mock_redis, monkeypatch
+    ):
+        """The app sends its token in the body. The answer to a refresh that ran just before never counts."""
+        import json
+
+        user_id = str(uuid.uuid4())
+        presented, replacement = (create_refresh_token(data={JWTClaims.SUBJECT: user_id}) for _ in range(2))
+        old, new = (
+            jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])[JWTClaims.JWT_ID]
+            for token in (presented, replacement)
         )
+        mock_redis.get.side_effect = [
+            json.dumps({"presented": presented, "replacement": replacement}),
+            replacement,
+        ]
+        monkeypatch.setattr(auth_module, "redis_client", mock_redis)
+        request = _make_request("/v1/auth/logout", method="POST")
+        request._body = json.dumps({"refresh_token": presented}).encode()
+
+        response = await auth_module.logout(request, db=test_session)
+
+        assert response.status_code == 200
+        assert [call.args for call in mock_redis.delete.call_args_list] == [
+            (CacheKeys.refresh_token(user_id, old),),
+            (CacheKeys.refresh_token_grace(user_id, old), CacheKeys.refresh_token(user_id, new)),
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("step", range(1, 6))
+    @pytest.mark.parametrize("paused, other", [("refresh", "logout"), ("logout", "refresh"), ("refresh", "refresh")])
+    async def test_sessions_survive_only_refreshes(self, test_session, monkeypatch, step, paused, other):
+        """One request is stopped after each of its Redis calls while the other runs in full.
+        A sign-out always wins, and two refreshes leave exactly one live session."""
+        user = User(google_sub="overlap", email="overlap@example.com")
+        set_test_timestamps(user)
+        test_session.add(user)
+        await test_session.commit()
+        await test_session.refresh(user)
+        token = create_refresh_token(data={JWTClaims.SUBJECT: str(user.id)})
+        kept: dict[str, str] = {}
+        statuses: list[int] = []
+
+        async def run(name: str) -> None:
+            request = _make_request(
+                f"/v1/auth/{name}", method="POST", cookies={CookieNames.REFRESH_TOKEN: token}
+            )
+            handler = auth_module.refresh_token if name == "refresh" else auth_module.logout
+            try:
+                statuses.append((await handler(request, db=test_session)).status_code)
+            except AuthenticationRequired:
+                statuses.append(401)
+
+        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+        kept[CacheKeys.refresh_token(str(user.id), payload[JWTClaims.JWT_ID])] = token
+        redis = _Overlapping(kept, step, lambda: run(other))
+        monkeypatch.setattr(auth_module, "redis_client", redis)
+        await run(paused)
+        if len(statuses) == 1:
+            # It made fewer calls than that: one after the other.
+            redis.calls = step
+            await run(other)
+
+        live = [key for key in kept if key.startswith("refresh_token:")]
+        assert len(live) == (1 if paused == other else 0)
+        if paused == other:
+            assert statuses == [200, 200]
 
 
 class TestAuthMe:

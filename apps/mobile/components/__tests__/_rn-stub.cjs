@@ -94,6 +94,12 @@ const Alert = {
   },
 };
 
+const settings = new Map();
+const Settings = {
+  get: (key) => settings.get(key),
+  set: (values) => Object.entries(values).forEach(([key, value]) => settings.set(key, value)),
+};
+
 // Tests call `listeners` to bring the app back to the foreground.
 const AppState = {
   listeners: new Set(),
@@ -132,6 +138,7 @@ module.exports = {
   Alert,
   Animated,
   AppState,
+  Settings,
   Easing,
   View,
   Text,

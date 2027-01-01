@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import fs from "node:fs";
 import path from "node:path";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -119,7 +120,9 @@ describe("AppHeader", () => {
     expect(mockPush).toHaveBeenCalledWith("/trips/settings");
   });
 
-  it("signs out then goes home", async () => {
+  it.each([false, true])("signs out, and says so when it failed: %s", async (failed) => {
+    if (failed) mockLogout.mockRejectedValue(new Error("offline"));
+    const error = jest.spyOn(toast, "error").mockReturnValue("");
     const user = userEvent.setup();
     signedIn();
     render(<AppHeader />);
@@ -127,8 +130,8 @@ describe("AppHeader", () => {
     await user.click(await screen.findByRole("menuitem", { name: /sign out/i }));
     await waitFor(() => {
       expect(mockLogout).toHaveBeenCalledTimes(1);
-      expect(mockPush).toHaveBeenCalledWith("/");
     });
+    expect(error.mock.calls.length).toBe(failed ? 1 : 0);
   });
 
   it("renders a named placeholder account button while auth loads", () => {

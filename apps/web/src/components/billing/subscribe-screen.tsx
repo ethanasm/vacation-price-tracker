@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 import { useBillingPortal } from "../../hooks/use-billing-portal";
@@ -164,7 +163,6 @@ export function SubscribeScreen() {
     // Paying what was owed is not subscribing.
     if (owes) forgetThanks();
   }, [owes]);
-  const router = useRouter();
 
   const checkAgain = async () => {
     setChecking(true);
@@ -193,8 +191,8 @@ export function SubscribeScreen() {
 
   const signOut = async () => {
     try {
+      // The layout leaves for the landing page.
       await logout();
-      router.push("/");
     } catch {
       toast.error("Couldn't sign you out", { description: "Please try again." });
     }

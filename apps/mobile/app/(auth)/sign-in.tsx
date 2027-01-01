@@ -20,7 +20,7 @@ const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-d
 
 export default function SignInScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
-  const { signIn, isSigningIn, error, appleAvailable, reviewAvailable, clearError } = useAuth();
+  const { signIn, isSigningIn, error, appleAvailable, reviewAvailable, clearError, signOutPending, finishSignOut } = useAuth();
   const [reviewing, setReviewing] = React.useState(false);
   // Which button shows the spinner.
   const [pressed, setPressed] = React.useState<SignInProvider>('google');
@@ -103,6 +103,25 @@ export default function SignInScreen(): React.JSX.Element {
               >
                 <AlertCircle size={18} color={c.signInk} strokeWidth={2.5} />
                 <Text style={{ flex: 1, color: c.signInk, fontFamily: tokens.font[700], fontSize: 14.5 }}>{error}</Text>
+              </View>
+            ) : null}
+            {signOutPending ? (
+              <View style={styles.buttons}>
+                <View
+                  accessibilityRole="alert"
+                  style={[styles.alert, { borderColor: c.signInk, borderRadius: tokens.radius.control }]}
+                >
+                  <AlertCircle size={18} color={c.signInk} strokeWidth={2.5} />
+                  <Text style={{ flex: 1, color: c.signInk, fontFamily: tokens.font[700], fontSize: 14.5 }}>
+                    You’re signed out, but this phone couldn’t erase the saved sign-in. Try again before you close the app.
+                  </Text>
+                </View>
+                <Button
+                  label="Try again"
+                  variant="secondary"
+                  onPress={() => void finishSignOut()}
+                  testID="sign-in-finish-sign-out"
+                />
               </View>
             ) : null}
             <View style={styles.buttons}>

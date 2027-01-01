@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
+import { usePageRestored } from "../../hooks/use-page-restored";
+import { leaveApp } from "../../lib/navigation";
 import { SubscribeScreen } from "../../components/billing/subscribe-screen";
 import { ThankYou } from "../../components/billing/thank-you";
 import styles from "./page.module.css";
@@ -15,8 +17,7 @@ export default function DashboardLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { user, isLoading, logout, lockedEarly } = useAuth();
-  const router = useRouter();
+  const { user, signedOut, logout, lockedEarly } = useAuth();
   const pathname = usePathname();
 
   // Middleware redirects visitors with no live session, but it only inspects
@@ -27,19 +28,27 @@ export default function DashboardLayout({
   // middleware not to redirect back to /trips if logout() failed to clear the
   // httpOnly cookies (API unreachable) — without it this would loop.
   useEffect(() => {
-    if (isLoading || user) {
-      return;
-    }
+    if (signedOut !== "refused") return;
     void logout()
       .catch(() => {
         // Best effort — the cookies may already be gone.
       })
-      .finally(() => router.replace("/?signedout=1"));
-  }, [isLoading, user, logout, router]);
+      .finally(() => leaveApp("/?signedout=1"));
+  }, [signedOut, logout]);
+
+  // Signed out on purpose, here or in another tab. A full page load drops everything the
+  // app still holds. Not another logout(): someone else may have signed in since.
+  const leave = useCallback(() => {
+    if (signedOut === "here" || signedOut === "elsewhere") leaveApp();
+  }, [signedOut]);
+  useEffect(leave, [leave]);
+  // Back can restore this page as it was left, which is blank.
+  usePageRestored(leave);
 
   // Every page under /trips draws its own SignBand; the layout is just the frame.
   let content = children;
-  if (!NEVER_LOCKED.has(pathname)) {
+  if (signedOut) content = null;
+  else if (!NEVER_LOCKED.has(pathname)) {
     if (user?.locked) content = <SubscribeScreen />;
     // The page's own request can hear about the lock first. Its error would only flash by.
     else if (!user && lockedEarly) content = null;

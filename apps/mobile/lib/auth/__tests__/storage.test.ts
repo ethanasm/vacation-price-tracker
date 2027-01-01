@@ -45,6 +45,43 @@ test('loadSession returns null on a corrupt user blob', async () => {
 test('clearSession removes every key', async () => {
   const store = memoryStore();
   await saveSession(store, session);
-  await clearSession(store);
+  assert.equal(await clearSession(store), true);
   assert.deepEqual(store.dump(), {});
+});
+
+const broken = async (): Promise<never> => {
+  throw new Error('keychain');
+};
+
+test('a value that cannot be deleted is blanked, and the session does not load', async () => {
+  const store = memoryStore();
+  await saveSession(store, session);
+  store.deleteItemAsync = broken;
+  assert.equal(await clearSession(store), true);
+  assert.deepEqual(Object.values(store.dump()), ['', '', '']);
+  assert.equal(await loadSession(store), null);
+});
+
+test('a delete that fails once is tried again', async () => {
+  const store = memoryStore();
+  await saveSession(store, session);
+  const remove = store.deleteItemAsync;
+  let failures = 3;
+  store.deleteItemAsync = async (key) => (failures-- > 0 ? broken() : remove(key));
+  assert.equal(await clearSession(store), true);
+  assert.deepEqual(store.dump(), {});
+});
+
+test('says when a part of the session is, or may be, still there', async () => {
+  const store = memoryStore();
+  await saveSession(store, session);
+  const remove = store.deleteItemAsync;
+  store.setItemAsync = broken;
+  store.deleteItemAsync = async (key) => (key.endsWith('refreshToken') ? broken() : remove(key));
+  assert.equal(await clearSession(store), false);
+  assert.equal(await loadSession(store), null);
+  store.getItemAsync = broken;
+  assert.equal(await clearSession(store), false);
+  store.getItemAsync = async () => null;
+  assert.equal(await clearSession(store), true);
 });

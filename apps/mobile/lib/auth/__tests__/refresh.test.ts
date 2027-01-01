@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { requestSessionRefresh } from '../refresh';
+import { requestSessionRefresh, revokeSession } from '../refresh';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -76,4 +76,28 @@ test('a non-JSON success body is transient', async () => {
       new Response('not json', { status: 200, headers: { 'content-type': 'text/plain' } }),
   });
   assert.deepEqual(result, { ok: false, sessionExpired: false });
+});
+
+test('revokeSession sends the session to end, and never throws', async () => {
+  const sent: [string, RequestInit][] = [];
+  const answer = (respond: () => Response) =>
+    revokeSession({
+      apiUrl: 'https://api.test/',
+      session: { accessToken: 'a', refreshToken: 'r' },
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        sent.push([url, init]);
+        return respond();
+      }) as typeof fetch,
+    });
+  assert.equal(await answer(() => new Response('ok')), true);
+  assert.equal(sent[0][0], 'https://api.test/v1/auth/logout');
+  assert.equal(new Headers(sent[0][1].headers).get('authorization'), 'Bearer a');
+  assert.deepEqual(JSON.parse(String(sent[0][1].body)), { refresh_token: 'r' });
+  assert.equal(await answer(() => new Response('', { status: 500 })), false);
+  assert.equal(
+    await answer(() => {
+      throw new Error('offline');
+    }),
+    false,
+  );
 });
