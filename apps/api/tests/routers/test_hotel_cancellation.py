@@ -159,12 +159,6 @@ async def test_an_old_screen_cannot_overwrite_a_newer_edit(api, booked, revision
     assert _detail(api, booked[0])["trip"]["hotel_cancellation"] == first
 
 
-async def test_an_edit_of_a_deadline_removed_elsewhere_is_refused(api, booked):  # noqa: F811
-    first = _saved(api, booked)
-    assert _remove(api, booked).status_code == 204
-    assert _save(api, booked, revision=first["revision"]).status_code == 409
-
-
 async def test_two_first_saves_at_once_keep_one(test_session, api, booked, monkeypatch):  # noqa: F811
     """The second found nothing saved, then the first one's row is there when it writes."""
     first = _saved(api, booked)
@@ -204,15 +198,49 @@ async def test_what_is_not_a_time_at_a_place_is_refused(api, booked, wrong):  # 
     assert _save(api, booked, **wrong).status_code == 422
 
 
-def _remove(api, booked):  # noqa: F811
+def _remove(api, booked, saved: dict):  # noqa: F811
     trip_id, purchase_id = booked
-    return api.delete(f"/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation")
+    url = f"/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation"
+    return api.delete(url, params={"revision": saved["revision"]})
+
+
+async def test_a_late_copy_of_a_request_changes_nothing(api, booked):  # noqa: F811
+    """Save, edit, remove and save again, with every earlier request arriving once more at each step (Q10)."""
+
+    def now() -> dict | None:
+        return _detail(api, booked[0])["trip"]["hotel_cancellation"]
+
+    first = _saved(api, booked)
+    edited = _saved(api, booked, date="2027-09-21", revision=first["revision"])
+    assert _save(api, booked).status_code == 409
+    assert _remove(api, booked, first).status_code == 409
+    assert now() == edited
+
+    assert _remove(api, booked, edited).status_code == 204
+    assert _remove(api, booked, edited).status_code == 204
+    assert _save(api, booked).status_code == 409
+    assert _save(api, booked, date="2027-09-21", revision=first["revision"]).status_code == 409
+    assert now() is None
+
+    [purchase] = _detail(api, booked[0])["trip"]["purchases"]
+    assert purchase["cancellation_revision"] == edited["revision"]
+    again = _saved(api, booked, date="2027-09-25", revision=purchase["cancellation_revision"])
+    assert _remove(api, booked, edited).status_code == 409
+    assert _save(api, booked).status_code == 409
+    assert now() == again
+    assert len(_due(again)) == 2
+
+
+async def test_removing_says_which_one(api, booked):  # noqa: F811
+    _saved(api, booked)
+    trip_id, purchase_id = booked
+    assert api.delete(f"/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation").status_code == 422
+    assert _detail(api, trip_id)["trip"]["hotel_cancellation"] is not None
 
 
 async def test_removing_it_stops_the_reminders(api, booked, test_session):  # noqa: F811
-    _saved(api, booked)
-    assert _remove(api, booked).status_code == 204
-    assert _remove(api, booked).status_code == 204
+    saved = _saved(api, booked)
+    assert _remove(api, booked, saved).status_code == 204
     assert (await test_session.execute(select(CancellationReminder))).first() is None
     assert (await test_session.execute(select(HotelCancellation))).first() is None
 
@@ -230,10 +258,10 @@ async def test_only_a_hotel_has_one(api, booked):  # noqa: F811
 
 
 async def test_someone_else_cannot_touch_it(api, booked, test_session):  # noqa: F811
-    _saved(api, booked)
+    saved = _saved(api, booked)
     _authorize_client(api, await _create_user(test_session, email="other@example.com"))
     assert _save(api, booked).status_code == 404
-    assert _remove(api, booked).status_code == 404
+    assert _remove(api, booked, saved).status_code == 404
 
 
 async def test_with_the_flag_off_none_is_added_and_a_saved_one_can_still_change(api, booked, test_session):  # noqa: F811
@@ -244,8 +272,8 @@ async def test_with_the_flag_off_none_is_added_and_a_saved_one_can_still_change(
     await set_feature_flag(test_session, FeatureFlags.HOTEL_CANCELLATION_REMINDERS, True)
     first = _saved(api, booked)
     await set_feature_flag(test_session, FeatureFlags.HOTEL_CANCELLATION_REMINDERS, False)
-    assert _saved(api, booked, date="2027-09-20", revision=first["revision"])["date"] == "2027-09-20"
-    assert _remove(api, booked).status_code == 204
+    moved = _saved(api, booked, date="2027-09-20", revision=first["revision"])
+    assert _remove(api, booked, moved).status_code == 204
 
 
 @pytest.mark.parametrize(

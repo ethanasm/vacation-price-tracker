@@ -101,10 +101,11 @@ async def save_cancellation(
     """Save the deadline the user confirmed and write its reminders. Commits.
 
     Sending the same thing twice changes nothing, so a client that lost the answer may
-    repeat itself. Anything else needs the ``revision`` the client last read. With the
+    repeat itself. Anything else needs the ``revision`` the client last read, also after a
+    removal: a first save that arrives again must not bring back what was removed. With the
     flag off no deadline can be added, and one saved before can still be changed.
     """
-    await _hotel_purchase(db, trip_id, purchase_id)
+    purchase = await _hotel_purchase(db, trip_id, purchase_id)
     row = await _of_purchase(db, purchase_id)
     if row is None and not await is_feature_enabled(db, FeatureFlags.HOTEL_CANCELLATION_REMINDERS):
         raise CancellationRemindersOff()
@@ -115,7 +116,7 @@ async def save_cancellation(
     saved = (row.cutoff_local, row.time_zone, row.repeated_time, row.remind) if row else None
     if row is not None and saved == (local, wanted.time_zone, repeated_time, wanted.remind):
         return row
-    if wanted.revision != (row.revision if row else None):
+    if wanted.revision != (row.revision if row else purchase.cancellation_revision):
         raise CancellationChanged()
     if moved and cutoff_at <= now:
         raise CutoffPassed()
@@ -128,7 +129,7 @@ async def save_cancellation(
     row.repeated_time = repeated_time
     row.cutoff_at = cutoff_at
     row.remind = wanted.remind
-    row.revision = uuid.uuid4()
+    row.revision = purchase.cancellation_revision = uuid.uuid4()
     db.add(row)
     try:
         await db.flush()
@@ -149,12 +150,20 @@ async def save_cancellation(
     return row
 
 
-async def remove_cancellation(db: AsyncSession, trip_id: uuid.UUID, purchase_id: uuid.UUID) -> bool:
-    """Forget the deadline and every reminder. Commits. Whether there was one."""
-    await _hotel_purchase(db, trip_id, purchase_id)
+async def remove_cancellation(
+    db: AsyncSession, trip_id: uuid.UUID, purchase_id: uuid.UUID, revision: uuid.UUID
+) -> bool:
+    """Forget the deadline that ``revision`` names and every reminder. Commits. Whether there was one.
+
+    A removal that arrives again finds nothing, or a deadline saved since, which stays.
+    """
+    purchase = await _hotel_purchase(db, trip_id, purchase_id)
     row = await _of_purchase(db, purchase_id)
     if row is None:
         return False
+    if row.revision != revision:
+        raise CancellationChanged()
+    purchase.cancellation_revision = row.revision
     # By hand as well as by the foreign key, which the tests' SQLite does not enforce.
     await db.execute(delete(CancellationReminder).where(CancellationReminder.cancellation_id == row.id))
     await db.delete(row)

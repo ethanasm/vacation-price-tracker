@@ -29,7 +29,8 @@ class CancellationUpdate(BaseModel):
     )
     remind: bool = Field(description="Whether to remind the user 72 and 24 hours before")
     revision: uuid.UUID | None = Field(
-        default=None, description="The revision this edit was made from. None for a deadline not saved before"
+        default=None, description="The revision this edit was made from, or the purchase's `cancellation_revision` after a removal. "
+        "None only when none was ever saved",
     )
 
     @field_validator("date")

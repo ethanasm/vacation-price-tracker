@@ -374,6 +374,9 @@ class Purchase(BaseModel):
     purchased_on: date
     label: str
     offer_key: str | None = None
+    cancellation_revision: uuid.UUID | None = Field(
+        default=None, description="Send it as `revision` to save a cancellation deadline again after one was removed"
+    )
     created_at: datetime
 
     model_config = {"from_attributes": True}

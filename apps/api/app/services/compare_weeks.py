@@ -90,7 +90,12 @@ class HotelWish(BaseModel):
 
     @model_validator(mode="after")
     def named(self) -> HotelWish:
-        """A trip picks its hotel by name, so a token alone could not be tracked."""
+        """A trip picks its hotel by name, so a token alone could not be tracked.
+
+        A name alone could be another hotel's: nothing would be looked up by it, and the cheapest in the city saved.
+        """
+        if self.name is not None and self.token is None:
+            raise ValueError("Send the hotel's token with its name.")
         if self.token is not None and hotel_name_key(self.name or "") is None:
             raise ValueError("Send the hotel's name with its token.")
         return self

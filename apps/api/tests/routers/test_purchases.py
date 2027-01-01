@@ -151,6 +151,7 @@ async def test_mark_flights_bought(api, test_session):
         "label": "UA670 + UA671",
         "offer_key": FLIGHT_A,
         "created_at": purchase["created_at"],
+        "cancellation_revision": None,
     }
     assert purchase["created_at"]
     trip = await _db_trip(test_session, trip_id)

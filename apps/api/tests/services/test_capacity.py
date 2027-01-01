@@ -519,19 +519,21 @@ async def test_a_meter_lost_while_working_out_the_refusal_is_still_a_lost_meter(
 
 
 async def test_a_refusal_for_this_month_says_when_it_will_fit(api, test_session, monkeypatch):
-    """Three trips of 27 a day in all need 810 of 30 days. Each day that the third waits saves its own 9."""
+    """Three trips of 27 a day need 810 in 30 days, and 41 for repeats. In five days 709 are needed and 710 left."""
     user = await _signed_in(api, test_session, [NINE] * 3)
     trip_id = (await test_session.scalars(select(Trip.id).order_by(Trip.created_at.desc()).limit(1))).one()
     url = f"/v1/trips/{trip_id}/status"
     assert api.patch(url, json={"status": "paused"}).status_code == 200
     allowance = await accounts.allowance_of(test_session, await accounts.load_account(test_session, user.id))
     payer = spend.Subject(str(user.id), allowance=allowance, daily_check=True)
-    await spend._hold_allowance(payer, spend.SEARCHAPI, 90 * SEARCH)
+    await spend._hold_allowance(payer, spend.SEARCHAPI, 49 * SEARCH)
     assert api.patch(url, json={"status": "active"}).status_code == 200
     assert api.patch(url, json={"status": "paused"}).status_code == 200
-    await spend._hold_allowance(payer, spend.SEARCHAPI, 10 * SEARCH)
-    refused = api.patch(url, json={"status": "active"}).json()["detail"]
-    assert f"Try again on {NOW + timedelta(days=2):%B %-d}," in refused
+    for more, days in ((1, 1), (50, 5)):
+        await spend._hold_allowance(payer, spend.SEARCHAPI, more * SEARCH)
+        refused = api.patch(url, json={"status": "active"}).json()["detail"]
+        await test_session.rollback()  # As a request's own session does when it ends.
+        assert f"Try again on {NOW + timedelta(days=days):%B %-d}," in refused
 
 
 async def test_a_refused_request_never_takes_a_scheduled_checks_place():

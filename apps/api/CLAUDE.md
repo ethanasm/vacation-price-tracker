@@ -117,7 +117,9 @@ The screens wait for the design, so no client uses it yet.
   skip is refused, and one that comes twice needs `repeated_time`.
 - Reminders are due 72 and 24 elapsed hours before. Times already past are never written. An edit replaces
   the pending ones and keeps the sent ones.
-- `revision` changes on every save, and an edit made from an older one is a 409. Repeating the same save is fine.
+- `revision` changes on every save, and an edit or removal made from an older one is a 409. Repeating the same
+  save is fine. The purchase keeps the last one (`cancellation_revision`), and saving again after a removal has
+  to send it, so a late copy of an earlier request can't erase or bring back a deadline.
 - The `hotel_cancellation_reminders` flag (off) only stops new deadlines. Saved ones can still be changed
   and still remind: turning it off must not silence a reminder someone counts on.
 

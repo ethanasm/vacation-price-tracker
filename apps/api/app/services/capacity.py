@@ -106,7 +106,7 @@ class Room:
                 )
         if account.period is not None and need.rest > self.before.rest:
             left = await _left(self.session, account, now)
-            if left is not None and need.rest > left:
+            if left is not None and _with_repeats(need.rest) > left:
                 self._refuse("rest", need)
                 raise TripLimitExceeded(
                     "Your plan's price checks left this month don't cover this every day. "
@@ -123,9 +123,9 @@ class Room:
             await self._check_today(need, exempt=account.exempt)
 
     def _fits_on(self, need: _Need, left: int, ends: datetime, now: datetime) -> datetime:
-        """When the change can be made: each day it waits, it needs its own checks of one day less."""
-        more = need.day - self.before.day
-        days = math.ceil((need.rest - left) / more) if more > 0 else MONTH.days
+        """When the change can be made: a day later there is one day less to check, and the other trips' checks are paid."""
+        gained = _with_repeats(need.day) - self.before.day
+        days = math.ceil((_with_repeats(need.rest) - left) / gained) if need.day > self.before.day else MONTH.days
         return min(now + timedelta(days=days), ends)
 
     async def _check_today(self, need: _Need, *, exempt: bool) -> None:
