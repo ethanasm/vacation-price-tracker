@@ -66,6 +66,7 @@ export function BottomSheet({
   backdropTestID,
   centered = false,
   avoidKeyboard = false,
+  veil = false,
   children,
 }: {
   open: boolean;
@@ -77,6 +78,8 @@ export function BottomSheet({
   centered?: boolean;
   /** Keep the card above the keyboard on iOS. */
   avoidKeyboard?: boolean;
+  /** Darken the page more, for a card without a border of its own. */
+  veil?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -86,7 +89,7 @@ export function BottomSheet({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={closeLabel}
-        style={[styles.backdrop, { backgroundColor: tokens.color.scrim }]}
+        style={[styles.backdrop, { backgroundColor: veil ? tokens.color.veil : tokens.color.scrim }]}
         onPress={onClose}
         testID={backdropTestID}
       />

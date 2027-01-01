@@ -12,7 +12,9 @@
  *                     from the theme (screens read colours via `useTheme()`)
  * - `gradient-button` a `GradientButton` import or JSX use
  * - `linear-gradient` an `expo-linear-gradient` import, or a `LinearGradient`
- *                     import from any module (react-native-svg too): Wayfinding is flat
+ *                     import from any module (react-native-svg too): Wayfinding is flat.
+ *                     `GRADIENTS` is the one exception: the trip page's approved
+ *                     design (Trip Detail v1) draws three.
  *
  * Every occurrence is reported with its line, and any finding fails the run.
  * `redesign-fixmes.json` held the known failures while the redesign was built;
@@ -64,11 +66,14 @@ export function listSourceFiles(root: string, dirs: readonly string[]): string[]
 }
 
 const ROOT = path.resolve(__dirname, '../..');
+const GRADIENTS = 'components/trip-detail/gradients.tsx';
 const REGISTRY_PATH = path.join(ROOT, 'redesign-fixmes.json');
 
 function scanTree(): string[] {
   return listSourceFiles(ROOT, ['app', 'components']).flatMap((rel) =>
-    findOffences(readFileSync(path.join(ROOT, rel), 'utf8')).map((f) => `${rel}:${f.line} ${f.check}`),
+    findOffences(readFileSync(path.join(ROOT, rel), 'utf8'))
+      .filter(({ check }) => check !== 'linear-gradient' || rel !== GRADIENTS)
+      .map((f) => `${rel}:${f.line} ${f.check}`),
   );
 }
 
