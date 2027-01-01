@@ -37,7 +37,7 @@ from app.core.schedules import daily_runs_before
 from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
 from app.models.user import User
-from app.services.check_plan import check_shapes, plan_check
+from app.services.check_plan import check_shapes, most_searches, plan_check
 
 State = Literal["free", "new", "trial", "subscribed", "ended"]
 
@@ -267,8 +267,13 @@ async def uncovered_trips(session: AsyncSession, accounts: Iterable[Account]) ->
     return {trip_id for trip_id, user_id, nth in rows if nth > plan_trips[user_id]}
 
 
-async def checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, date, int]]:
-    """The first and last day and the searches a check needs, for each trip the plan covers and that has a side to track."""
+async def checked_plans(
+    session: AsyncSession, account: Account, *, most: bool = False
+) -> dict[uuid.UUID, tuple[date, date, int]]:
+    """The first and last day and the searches a check needs, for each trip the plan covers and that has a side to track.
+
+    ``most`` counts every flight as not picked.
+    """
     if account.plan is None:
         return {}
     rows = await session.execute(
@@ -279,7 +284,10 @@ async def checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UU
     )
     days = {trip_id: (first, last) for trip_id, first, last in rows}
     shapes = await check_shapes(session, list(days))
-    return {trip_id: (*days[trip_id], plan_check(shape).searches) for trip_id, shape in shapes.items()}
+    return {
+        trip_id: (*days[trip_id], most_searches(shape) if most else plan_check(shape).searches)
+        for trip_id, shape in shapes.items()
+    }
 
 
 async def refresh_searches(session: AsyncSession, user_id: uuid.UUID) -> int:
@@ -328,14 +336,14 @@ async def billing_subject(session: AsyncSession, user_id: uuid.UUID | str, email
     """
     from app.services.checks_due import kept_for_checks  # It needs the accounts.
 
-    kept = await kept_for_checks(session, user_id)
     if not await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS):
-        return replace(spend.subject_for(user_id, email), kept=kept)
+        return replace(spend.subject_for(user_id, email), kept=await kept_for_checks(session, user_id))
     account = await load_account(session, user_id)
     if not account.may_check:
         raise SubscriptionRequired()
     return spend.Subject(
-        str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account), plan=account.pays, kept=kept
+        str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account), plan=account.pays,
+        kept=await kept_for_checks(session, user_id),
     )
 
 

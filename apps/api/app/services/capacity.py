@@ -2,7 +2,8 @@
 
 A trip that is saved is promised a check every day. So a new trip, a resumed one
 and every edit that makes checks dearer are measured first: against a whole month
-of the owner's plan, what is left of the current one, and the app's searches a day.
+of the owner's plan, what is left of the current one, the owner's dollars a day and the
+app's searches a day. Flights count as not picked, because a pick can be cleared at any time.
 
 Ask :func:`measure` before the change, and :meth:`Room.check` after it and before the commit.
 Only a change that needs more than before is refused, so nobody is kept from making a trip smaller.
@@ -41,6 +42,8 @@ class _Need:
     period: int
     #: Until the current period ends.
     rest: int
+    #: The owner's own, on one day.
+    day: int
     #: The whole app's, on one day when every trip is checked.
     app: int
 
@@ -54,12 +57,14 @@ async def _need(session: AsyncSession, account: Account, now: datetime) -> _Need
     if account.plan is not None and account.period is not None:
         start, end = account.period
         whole = now + (end - start if account.state == "trial" else MONTH)
-        for _, last_day, searches in (await checked_plans(session, account)).values():
+        for _, last_day, searches in (await checked_plans(session, account, most=True)).values():
             over = datetime.combine(last_day + timedelta(days=1), time.min, UTC)
             # Counted daily even for a trip on spaced checks, which comes within the daily ones later.
             period += daily_runs_before(min(whole, over), now) * searches
             rest += daily_runs_before(min(end, over), now) * searches
-    return _Need(period, rest, sum(trip.searches for trip in await tracked_trips(session, now)))
+    tracked = await tracked_trips(session, now)
+    day = 0 if account.exempt else sum(trip.most for trip in tracked if trip.user_id == account.user_id)
+    return _Need(period, rest, day, sum(trip.most for trip in tracked))
 
 
 async def _left(session: AsyncSession, account: Account, now: datetime) -> int | None:
@@ -104,6 +109,10 @@ class Room:
                     "Your plan's price checks left this month don't cover this every day. "
                     f"Try again after {account.period[1]:%B %-d}, or pause another trip."
                 )
+        own = settings.user_daily_usd_cap_micros // spend.usd(spend.FLAT_CALL_PRICES[spend.SEARCHAPI])
+        if need.day > self.before.day and _with_repeats(need.day) > own:
+            self._refuse("day", need)
+            raise TripLimitExceeded("We can't check all of this every day. Pause or shorten another trip.")
         if need.app > self.before.app and _with_repeats(need.app) > settings.searchapi_daily_searches:
             self._refuse("app", need)
             raise TripLimitExceeded("We're at the most trips we can check each day right now. Please try again later.")
@@ -115,7 +124,7 @@ class Room:
                 "event": "trips.capacity_refused",
                 "user_id": str(self.user_id),
                 "limit": limit,
-                "needed": {"period": need.period, "rest": need.rest, "app": need.app}[limit],
+                "needed": getattr(need, limit),
                 # The app being full is ours to fix, and can wait a day.
                 **({"alert": "action"} if limit == "app" else {}),
             },

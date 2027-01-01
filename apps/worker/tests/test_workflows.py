@@ -849,8 +849,9 @@ async def test_workflow_reprices_when_basis_key_changed_during_run(monkeypatch):
     trips = [_ticket_trip("a"), _ticket_trip("b"), _ticket_trip("b")]
     monkeypatch.setattr(price_check_module.workflow, "execute_activity", _ticket_activities(trips, captured))
 
-    result = await PriceCheckWorkflow().run("trip-tickets")
+    result = await PriceCheckWorkflow().run("trip-tickets", True)
 
+    assert trips[0]["on_demand"] is trips[1]["on_demand"] is True  # The second pass is as optional as the first.
     assert [key for key, _ in captured["tickets"]] == ["a", "a", "b", "b"]
     assert [s["flight_basis_key"] for s in captured["saves"]] == ["a", "b"]
     assert captured["hotels"] == 1

@@ -134,6 +134,34 @@ async def test_a_trip_the_apps_day_has_no_room_for_is_refused(test_session, monk
     assert (record.limit, record.needed, record.alert) == ("app", 18, "action")
 
 
+async def _pick_all(session, key: str | None) -> None:
+    for leg in (await session.execute(select(TripLeg))).scalars():
+        leg.picked_key = key
+    await session.commit()
+
+
+async def test_flights_count_as_not_picked(test_session, monkeypatch):
+    """A pick can be cleared, which makes a check dearer, so a trip has to fit without it."""
+    user = await _subscriber(test_session, [NINE] * 2)
+    account = await accounts.load_account(test_session, user.id)
+    open_checks = await accounts.checked_plans(test_session, account)
+    await _pick_all(test_session, "k")
+    assert await accounts.checked_plans(test_session, account, most=True) == open_checks
+    assert await accounts.refresh_searches(test_session, user.id) == 16
+    monkeypatch.setattr(settings, "user_daily_usd_cap", 0.07)  # 17 searches: enough for 16 and not for 18.
+    assert not await _admits(test_session, user)
+
+
+async def test_a_day_dearer_than_the_owners_daily_dollars_is_refused(test_session, monkeypatch):
+    user = await _subscriber(test_session, [NINE] * 2)
+    monkeypatch.setattr(settings, "user_daily_usd_cap", 0.07)  # 17 searches, and two checks of 9.
+    assert not await _admits(test_session, user)
+    await test_session.rollback()
+    monkeypatch.setattr(settings, "user_daily_usd_cap", 0.08)  # 20
+    await test_session.refresh(user)
+    assert await _admits(test_session, user)
+
+
 # --- Where trips are saved ---------------------------------------------------------
 
 
@@ -175,6 +203,13 @@ async def test_a_flight_put_on_its_own_ticket_is_refused_when_it_does_not_fit(ap
     tickets = (await test_session.execute(select(TripLeg.ticket_id).where(TripLeg.trip_id == uuid.UUID(trip["id"])))).scalars()
     assert len(set(tickets)) == 1
     api.trigger.assert_not_awaited()
+
+
+async def test_a_pause_that_lets_a_dearer_trip_in_goes_through(api, test_session):
+    user = await _signed_in(api, test_session, [NINE, NINE, NINE, FOURTEEN])
+    first = (await test_session.execute(select(Trip.id).where(Trip.user_id == user.id).order_by(Trip.created_at))).scalars().first()
+    response = api.patch(f"/v1/trips/{first}/status", json={"status": "paused"})
+    assert response.status_code == 200, response.text
 
 
 async def test_the_chat_is_refused_the_same_way_and_goes_on(test_session):
@@ -299,6 +334,32 @@ async def test_a_travelers_own_optional_work_leaves_their_own_checks():
     assert sum([await pay(optional) for _ in range(125)]) == 98
     assert await spend.searches_remaining(optional) == 0
     assert all([await pay(spend.Subject("one", daily_check=True)) for _ in range(27)])
+
+
+async def test_a_refusal_says_the_rest_is_kept_and_until_when(caplog):
+    """Chat shares the dollars and isn't held to the searches kept."""
+    subject = spend.Subject("one", kept=spend.Kept(app=125, own=125, wait=600))
+    with spend.bill_to(subject), pytest.raises(DailyLimitReached, match="kept for the daily update") as refused:
+        async with spend.paid_call(spend.SEARCHAPI):
+            pass
+    assert refused.value.retry_after == 600
+    with pytest.raises(DailyLimitReached, match="kept for the daily update"):
+        await spend.ensure_search_budget(subject)
+    with spend.bill_to(subject):
+        await spend.reserve_paid(spend.GROQ, 1000)
+        assert not [r for r in caplog.records if getattr(r, "event", "") == "cost.cap.reached"]
+        # With the dollars spent, the ordinary limit is the true answer.
+        await spend.reserve_paid(spend.GROQ, settings.user_daily_usd_cap_micros - 1000)
+        with pytest.raises(DailyLimitReached, match="midnight"):
+            await spend.reserve_paid(spend.SEARCHAPI, SEARCH)
+
+
+async def test_a_refused_request_never_takes_a_scheduled_checks_place():
+    """All 10 are kept and 30 requests push at the same time."""
+    asked = [incr_and_check_global_budget(SEARCHES, 1, 10, keep=10) for _ in range(30)]
+    checks = [incr_and_check_global_budget(SEARCHES, 1, 10) for _ in range(10)]
+    answers = await asyncio.gather(*(pair for both in zip(asked, checks, strict=False) for pair in both), *asked[10:])
+    assert sum(within for within, _ in answers) == 10
 
 
 async def test_what_is_kept_is_refused_without_tripping_the_breaker(caplog):

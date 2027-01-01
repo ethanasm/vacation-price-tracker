@@ -631,7 +631,11 @@ class SearchApiClient:
                 },
             )
         data = self._read(response)
-        _check_stay(params, _dict(data.get("search_parameters")))
+        try:
+            _check_stay(params, _dict(data.get("search_parameters")))
+        except SearchApiTransientError:
+            charge.unanswered = True  # SearchApi bills an answer, whatever is in it.
+            raise
         return data
 
     @staticmethod

@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -94,6 +94,11 @@ def plan_check(shape: CheckShape) -> CheckPlan:
     sellers = sum(1 if picked else lookups for _, picked in shape.tickets)
     needed = legs + sellers + insights + pages + rooms
     return CheckPlan(needed, lookups, insights, pages, rooms - (shape.picked_hotel and rooms > 0))
+
+
+def most_searches(shape: CheckShape) -> int:
+    """What a check of the trip takes with no flight picked. Clearing a pick asks for more sellers."""
+    return plan_check(replace(shape, tickets=tuple((flights, False) for flights, _ in shape.tickets))).searches
 
 
 async def check_shapes(session: AsyncSession, trips: Collection[uuid.UUID], *, exempt: Collection[uuid.UUID] = ()) -> dict[uuid.UUID, CheckShape]:

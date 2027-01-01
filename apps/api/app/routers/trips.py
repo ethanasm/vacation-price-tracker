@@ -1189,12 +1189,14 @@ async def update_trip_status(
     if not trip:
         raise TripNotFound()
 
+    room = None
     if payload.status == TripStatus.ACTIVE and trip.status not in accounts.CHECKED:
         await accounts.hold_room_for_trip(db, user_id, new=False)
-    room = await capacity.measure(db, user_id)
+        room = await capacity.measure(db, user_id)
     trip.status = payload.status
     db.add(trip)
-    await room.check()
+    if room is not None:  # A pause always goes through, even when it lets another trip in.
+        await room.check()
     await db.commit()
     await db.refresh(trip)
 

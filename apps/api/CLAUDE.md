@@ -297,11 +297,13 @@ account is `free` with the limits from before.
   resuming one goes through `hold_room_for_trip`. An account that had more before its plan
   keeps them, and only the oldest ones the plan covers are checked.
 - **A trip is refused when its daily checks would not fit** (`services/capacity.py`): over a
-  31-day month of the plan, in what is left of the current one, or in the app's
+  31-day month of the plan, in what is left of the current one, in the owner's
+  `USER_DAILY_USD_CAP`, or in the app's
   `SEARCHAPI_DAILY_SEARCHES` with every other trip (this last one holds for free accounts
   too). Any route or chat tool that can make a check dearer calls `capacity.measure` before
   the change and `room.check()` before the commit. A change that needs no more than
-  before always passes. `trips.capacity_refused` logs which limit it was. Three trips of 9
+  before always passes, and so does a pause. Flights count as not picked, because clearing a
+  pick makes a check dearer and is never refused. `trips.capacity_refused` logs which limit it was. Three trips of 9
   searches fit a subscriber, three of 10 or two of 14 don't (`tests/services/test_capacity.py`).
 - **The trial** is the store's own (Apple, Stripe), with payment details taken first, so a
   new account pays or starts a trial before it can use the app. `subscriptions.is_trial`

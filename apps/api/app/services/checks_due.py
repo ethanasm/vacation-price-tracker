@@ -27,12 +27,14 @@ from app.models.trip import Trip
 from app.models.trip_leg import TripLeg
 from app.models.user import User
 from app.services.accounts import as_utc, load_accounts, uncovered_trips
-from app.services.check_plan import HAS_SIDE_TO_TRACK, check_shapes, plan_check
+from app.services.check_plan import HAS_SIDE_TO_TRACK, check_shapes, most_searches, plan_check
 
 # Statuses that should no longer be refreshed by scheduled/manual runs.
 INACTIVE_STATUSES = (TripStatus.PAUSED, TripStatus.EXPIRED)
 # The longest the daily run and a retry run are given before their checks stop counting as still to run.
 RUN_TAKES = timedelta(hours=4)
+#: Only for the time a refused traveler is told to come back at.
+RUN_USUALLY_TAKES = timedelta(minutes=30)
 RETRY_TAKES = timedelta(hours=1)
 
 
@@ -133,6 +135,8 @@ class TripNeed:
     #: On spaced checks, and today's run and retries leave it out.
     resting: bool = False
     user_id: uuid.UUID | None = field(default=None, compare=False)
+    #: What a check takes while no flight is picked, which the owner can go back to at any time.
+    most: int = field(default=0, compare=False)
 
     def scheduled_on(self, day: date) -> bool:
         """Whether ``day`` is one of the trip's days."""
@@ -171,6 +175,7 @@ async def tracked_trips(session: Any, now: datetime | None = None) -> list[TripN
             spaced.get(trip_id),
             trip_id in resting,
             owners[trip_id],
+            most_searches(shape),
         )
         for trip_id, shape in shapes.items()
     ]
@@ -190,6 +195,12 @@ def _not_done_since(now: datetime) -> datetime | None:
     if now < (retries[0] if retries else run + RUN_TAKES):
         return run
     return midnight if retries and now < retries[-1] + RETRY_TAKES else None
+
+
+def _until_checked(now: datetime) -> int:
+    """Seconds until the next scheduled run of the day is through, as a rule."""
+    runs = [at + RUN_USUALLY_TAKES for cron in (settings.daily_refresh_cron, settings.retry_failed_cron) for at in times(cron, now)]
+    return int((min((at for at in runs if at > now), default=now + RUN_USUALLY_TAKES) - now).total_seconds())
 
 
 async def _due(session: Any, trips: Iterable[TripNeed], now: datetime | None) -> list[TripNeed]:
@@ -213,4 +224,10 @@ async def kept_for_checks(session: Any, user_id: uuid.UUID | str, now: datetime 
     def kept(trips: list[TripNeed]) -> int:
         return math.ceil(sum(trip.searches for trip in trips) * (1 + plans.RETRIES_KEPT))
 
-    return spend.Kept(app=kept(due), own=kept([trip for trip in due if str(trip.user_id) == str(user_id)]))
+    if not due:
+        return spend.Kept()
+    return spend.Kept(
+        app=kept(due),
+        own=kept([trip for trip in due if str(trip.user_id) == str(user_id)]),
+        wait=_until_checked(now or datetime.now(UTC)),
+    )

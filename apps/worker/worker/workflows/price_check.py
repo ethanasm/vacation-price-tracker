@@ -388,6 +388,7 @@ class PriceCheckWorkflow:
             if not new_picks and not new_hotels:
                 break
             trip = fresh
+            trip["on_demand"] = self._on_demand
             if new_picks:
                 try:
                     flight_result = await self._price_tickets(trip)
