@@ -10,7 +10,9 @@ The key goes wherever a hotel's ``stable_key`` does: picks, removed hotels and p
 
 import base64
 import binascii
+import hashlib
 import logging
+import uuid
 from functools import lru_cache
 
 from sqlalchemy import select, update
@@ -18,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip_prefs import TripHotelPrefs
+from app.models.week_comparison import WeekComparison
 
 logger = logging.getLogger(__name__)
 
@@ -64,24 +67,25 @@ def _fields(data: bytes) -> list[tuple[int, int | bytes]]:
 
 
 @lru_cache(maxsize=4096)
-def _property_numbers(token: str) -> str | None:
-    """The numbers inside a token, or None when it isn't built as the ones we know."""
+def _property_number(token: str) -> str | None:
+    """The one number inside a hotel's token, or None when it isn't built as the ones we know."""
     try:
         outer = _fields(base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True))
         [inner] = [value for field, value in outer if field == 1 and isinstance(value, bytes)]
-        numbers = [f"{field}.{value}" for field, value in _fields(inner) if isinstance(value, int)]
+        [(field, number)] = [(field, value) for field, value in _fields(inner) if isinstance(value, int)]
     except (binascii.Error, ValueError, IndexError):
         return None
-    return "-".join(numbers) or None
+    return f"{field}.{number}"
 
 
 def property_key(token: str) -> str:
     """The property's key. A token that can't be read is its own, so a pick may go missing but never change."""
-    return f"{PROPERTY}{_property_numbers(token) or token}"[:300]
+    own = token if len(token) <= 200 else hashlib.sha256(token.encode()).hexdigest()
+    return f"{PROPERTY}{_property_number(token) or own}"
 
 
 def readable(token: str) -> bool:
-    return _property_numbers(token) is not None
+    return _property_number(token) is not None
 
 
 def same_hotel(stable_key: str | None, key: str, name: str) -> bool:
@@ -95,52 +99,57 @@ def same_hotel(stable_key: str | None, key: str, name: str) -> bool:
     return stable_key == key or (stable_key.startswith(NAME) and stable_key == hotel_name_key(name))
 
 
-def _listed(raw: object) -> list[dict]:
-    """The hotels from SearchApi in a saved check."""
-    section = raw.get("hotels") if isinstance(raw, dict) else None
-    items = section.get("data") if isinstance(section, dict) else None
-    hotels = [item for item in items or [] if isinstance(item, dict)] if isinstance(items, list) else []
-    return [item for item in hotels if item.get("provider") == SEARCHAPI and item.get("id")]
+async def _named_in_checks(session: AsyncSession, trip_id: uuid.UUID, name_key: str) -> set[str]:
+    """The properties the trip's newest checks listed under a name. Stops at two."""
+    found: set[str] = set()
+    # The hotels alone, one check at a time: a whole check is large.
+    checks = await session.stream_scalars(
+        select(PriceSnapshot.raw_data["hotels"]["data"])  # type: ignore[index]
+        .where(PriceSnapshot.trip_id == trip_id)
+        .order_by(PriceSnapshot.created_at.desc())
+        .limit(_CHECKS_READ)
+    )
+    async for hotels in checks:
+        for item in hotels if isinstance(hotels, list) else []:
+            if not isinstance(item, dict) or item.get("provider") != SEARCHAPI or not item.get("id"):
+                continue
+            if hotel_name_key(str(item.get("name") or "")) == name_key:
+                found.add(property_key(str(item["id"])))
+        if len(found) > 1:
+            break
+    await checks.close()
+    return found
 
 
 async def adopt_named_picks(session: AsyncSession) -> int:
-    """Give each pick saved by name its property, when every check of the trip listed just one by that name. Commits.
+    """Give each pick saved by name its property, when the trip's checks listed just one by that name. Commits.
 
-    Runs when the API starts. One left by name has no price until the user picks again.
+    Runs when the API starts. One left by name has no price until the user picks again. That goes for the hotel of
+    a date comparison too: it was never picked from a check, so the one a check lists may be its namesake.
     """
     picks = (
         await session.execute(
-            select(TripHotelPrefs.trip_id, TripHotelPrefs.picked_hotel_key).where(
-                TripHotelPrefs.picked_hotel_key.startswith(NAME)  # type: ignore[union-attr]
-            )
+            select(TripHotelPrefs.trip_id, TripHotelPrefs.picked_hotel_key)
+            .where(TripHotelPrefs.picked_hotel_key.startswith(NAME))  # type: ignore[union-attr]
+            .order_by(TripHotelPrefs.trip_id)
         )
     ).all()
+    if not picks:
+        return 0
+    compared = {trip_id for trips in await session.scalars(select(WeekComparison.trips)) for trip_id in trips.values()}
     adopted = 0
     for trip_id, name_key in picks:
-        checks = await session.scalars(
-            select(PriceSnapshot.raw_data)
-            .where(PriceSnapshot.trip_id == trip_id)
-            .order_by(PriceSnapshot.created_at.desc())
-            .limit(_CHECKS_READ)
-        )
-        keys = {
-            property_key(str(item["id"]))
-            for raw in checks
-            for item in _listed(raw)
-            if hotel_name_key(str(item.get("name") or "")) == name_key
-        }
-        if len(keys) != 1:
-            continue
-        await session.execute(
-            update(TripHotelPrefs)
-            .where(TripHotelPrefs.trip_id == trip_id, TripHotelPrefs.picked_hotel_key == name_key)
-            .values(picked_hotel_key=keys.pop())
-        )
-        adopted += 1
-    await session.commit()
-    if picks:
-        logger.info(
-            "Gave hotel picks their property",
-            extra={"event": "hotels.picks_adopted", "count": adopted, "left": len(picks) - adopted},
-        )
+        keys = set() if str(trip_id) in compared else await _named_in_checks(session, trip_id, name_key)
+        if len(keys) == 1:
+            await session.execute(
+                update(TripHotelPrefs)
+                .where(TripHotelPrefs.trip_id == trip_id, TripHotelPrefs.picked_hotel_key == name_key)
+                .values(picked_hotel_key=keys.pop())
+            )
+            adopted += 1
+        await session.commit()
+    logger.info(
+        "Gave hotel picks their property",
+        extra={"event": "hotels.picks_adopted", "count": adopted, "left": len(picks) - adopted},
+    )
     return adopted

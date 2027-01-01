@@ -99,7 +99,7 @@ the SQLite test DB.
   inside SearchApi's `property_token`; the token itself changes between searches. Two hotels can share a
   name, so never match one by name. `h1:` (the name) is left for older sources and made-up prices. A pick
   saved by name has no price: at start the API gives it the one property its checks listed under that name,
-  and with two it waits for a new pick.
+  and with two, or after a date comparison, it waits for a new pick.
 - The worker prices the picked hotel wherever it ranks (`_cheapest_and_pick`), and
   an any-drop alert compares with the last check that lists it. Changing the pick
   drops alerts still waiting for the digest.

@@ -112,7 +112,9 @@ async def lifespan(app: FastAPI):
             await adopt_named_picks(session)
     except Exception as exc:
         logger.warning(
-            "Hotel picks keep their names", exc_info=exc, extra={"event": "hotels.picks_adopted.failed"}
+            "Hotel picks saved by name have no price: giving them their property failed",
+            exc_info=exc,
+            extra={"event": "hotels.picks_adopted.failed", "alert": "action"},
         )
 
     # Initialize Temporal client

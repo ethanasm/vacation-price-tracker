@@ -8,6 +8,7 @@ import pytest
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripHotelPrefs
+from app.models.week_comparison import WeekComparison
 from app.services import hotel_identity as identity
 from app.services.excluded_offers import Exclusions, PickedHotel, load_trip_exclusions
 from app.services.snapshot_prices import snapshot_prices
@@ -15,6 +16,7 @@ from sqlmodel import select
 
 # One hotel as SearchApi named it in two searches two hours apart, then another hotel.
 SHORT, LONG = "CgsItMyQ59D7n6KSARAB", "ChoItMyQ59D7n6KSARoNL2cvMTFxcHo3NzY5YxAB"
+TWO_NUMBERS = "CgQIBRAGEAE"  # As a holiday home has, which is never a hotel.
 OTHER = "ChkQu7a6x9L_z4VdGg0vZy8xMW1reXM2OHBfEAI"
 NAME = "Test Hyatt Denver"
 PICK = PickedHotel(key=identity.property_key(SHORT), name=NAME)
@@ -41,7 +43,7 @@ def test_a_property_keeps_its_key_when_its_token_changes():
     assert identity.property_key(OTHER) != identity.property_key(SHORT)
 
 
-@pytest.mark.parametrize("token", ["H1", "", "abc def", "é", "CgsI", "//8=", "EAI", "CgA"])
+@pytest.mark.parametrize("token", ["H1", "", "abc def", "é", "CgsI", "//8=", "EAI", "CgA", TWO_NUMBERS])
 def test_a_token_that_cannot_be_read_is_its_own_key(token):
     assert not identity.readable(token)
     assert identity.property_key(token) == f"h2:{token}"
@@ -85,6 +87,22 @@ async def test_a_removed_hotel_leaves_its_namesake(test_session, key, left):
     assert snapshot_prices(_check(_hotel(SHORT, 770), _hotel(OTHER, 490)), removed)[1] == left
     # A source from before knew it by name.
     assert snapshot_prices(_check(_hotel("12", 400, provider="skiplagged")), removed)[1] is None
+
+
+async def test_the_hotel_of_a_date_comparison_is_not_guessed(test_session):
+    """It was never picked from a check, and the one check so far lists only its namesake."""
+    trip_id = uuid.uuid4()
+    test_session.add(TripHotelPrefs(trip_id=trip_id, picked_hotel_key="h1:test hyatt denver", picked_hotel_name=NAME))
+    compared = {"user_id": uuid.uuid4(), "search_key": "k", "status": "done", "created_at": datetime.now(UTC)}
+    test_session.add(WeekComparison(**compared, trips={"2027-04-01": str(trip_id)}))
+    test_session.add(_check(_hotel(OTHER, 490), trip_id=trip_id))
+    await test_session.commit()
+    assert await identity.adopt_named_picks(test_session) == 0
+
+
+def test_two_long_tokens_keep_apart():
+    assert identity.property_key("x" * 299 + "a") != identity.property_key("x" * 299 + "b")
+    assert len(identity.property_key("x" * 5000)) < 300
 
 
 @pytest.mark.parametrize(

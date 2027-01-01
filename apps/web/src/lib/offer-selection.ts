@@ -3,8 +3,8 @@ import { flightStableKey, hotelStableKey, parsePrice } from "@/lib/price-history
 
 /**
  * Which flight trip detail has picked, and which row (if any) of each side is
- * expanded. The hotel pick is saved on the trip (lib/hotel-pick.ts). Keys are the client's own `flightStableKey` /
- * `hotelStableKey`, not the server's `stable_key`.
+ * expanded. The hotel pick is saved on the trip (lib/hotel-pick.ts). Keys are `flightStableKey` and
+ * `hotelStableKey` from lib/price-history.ts.
  */
 export interface OfferSelection {
   selectedFlightId: string | null;

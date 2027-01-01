@@ -24,6 +24,7 @@ from app.schemas.trip import HotelPrefs, TripCreate
 from app.services import comparisons
 from app.services.compare_dates import WindowError
 from app.services.compare_weeks import Week
+from app.services.hotel_identity import property_key
 from app.services.leg_boards import label_from_key
 from app.services.temporal import start_comparison_workflow
 from app.services.trip_legs import TripShape
@@ -154,6 +155,7 @@ def _pick(week: Week, shape: TripShape, hotel_prefs: TripHotelPrefs | None) -> N
     for leg, key, flight in zip(shape.legs, week.picks, week.legs, strict=True):
         leg.picked_key, leg.picked_at = key, now
         leg.picked_label = str(flight.get("label") or label_from_key(key))[:200]
-    if hotel_prefs is not None and week.hotel is not None and week.hotel.key and len(week.hotel.key) <= 300:
-        hotel_prefs.picked_hotel_key = week.hotel.key
+    if hotel_prefs is not None and week.hotel is not None:
+        # Not its saved key, which was the name alone until 2027-01-01.
+        hotel_prefs.picked_hotel_key = property_key(week.hotel.token)
         hotel_prefs.picked_hotel_name = week.hotel.name[:300]
