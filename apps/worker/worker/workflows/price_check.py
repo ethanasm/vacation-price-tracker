@@ -22,6 +22,8 @@ with workflow.unsafe.imports_passed_through():
     from app.core.constants import SEARCHAPI
 
     from worker.activities.notifications import (
+        PUSH_ACTIVITY_SECONDS,
+        PUSH_ATTEMPTS,
         evaluate_notifications_activity,
         send_push_notification_activity,
     )
@@ -214,9 +216,8 @@ class PriceCheckWorkflow:
         await workflow.execute_activity(
             send_push_notification_activity,
             snapshot_id,
-            start_to_close_timeout=timedelta(seconds=20),
-            # Room for an attempt that only waits until a cut off one can't be sending any more.
-            retry_policy=RetryPolicy(maximum_attempts=5),
+            start_to_close_timeout=timedelta(seconds=PUSH_ACTIVITY_SECONDS),
+            retry_policy=RetryPolicy(maximum_attempts=PUSH_ATTEMPTS),
         )
 
         await self._start_fare_sweeps(trip_id, snapshot_id)

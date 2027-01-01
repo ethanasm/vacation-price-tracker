@@ -45,6 +45,8 @@ class ExpoPushClient:
 
     def __init__(self, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> None:
         self._seconds = timeout_seconds
+        # Connecting gives up well before the whole send does, so an unreachable Expo reads as not sent.
+        self._steps = httpx.Timeout(timeout_seconds, connect=timeout_seconds / 3)
 
     async def send(self, messages: list[ExpoPushMessage]) -> list[dict]:
         """POST a batch of push messages. Returns Expo's per-message tickets.
@@ -56,7 +58,7 @@ class ExpoPushClient:
         if not messages:
             return []
         try:
-            async with asyncio.timeout(self._seconds), httpx.AsyncClient(timeout=self._seconds) as client:
+            async with asyncio.timeout(self._seconds), httpx.AsyncClient(timeout=self._steps) as client:
                 response = await client.post(
                     EXPO_PUSH_URL,
                     json=list(messages),

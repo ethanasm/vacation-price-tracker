@@ -9,6 +9,7 @@ the outbox once per day, sending one Resend email per user. It is chained onto t
 end of the scheduled refresh so every snapshot is written before it runs.
 """
 
+import asyncio
 import hashlib
 import logging
 import uuid
@@ -560,8 +561,14 @@ def _whole(value: Decimal) -> str:
 # apps/mobile/lib/notifications.ts, which creates both on the device.
 _ANDROID_CHANNEL_ID = "price-drops"
 _ANDROID_CATEGORY_ID = "price-drop"
-#: Longer than one send can take (``DEFAULT_TIMEOUT_SECONDS`` of ``ExpoPushClient``), so a claim this old was cut off.
-_PUSH_ATTEMPT_TAKES = timedelta(seconds=16)
+#: The most each database step around a push may take, in seconds.
+_PUSH_CLAIM_TAKES = 3.0
+_PUSH_CLOSE_TAKES = 5.0
+#: Longer than claiming, sending (``DEFAULT_TIMEOUT_SECONDS`` of ``ExpoPushClient``) and saving the result take
+#: together, so a claim this old was cut off. Shorter than ``PUSH_ACTIVITY_SECONDS``, when the next attempt may start.
+_PUSH_ATTEMPT_TAKES = timedelta(seconds=25)
+PUSH_ACTIVITY_SECONDS = 30
+PUSH_ATTEMPTS = 5
 
 
 def _push_message(device: DeviceToken, title: str, body: str, trip_id: uuid.UUID) -> ExpoPushMessage:
@@ -647,7 +654,7 @@ async def _claim_push(snapshot_id: uuid.UUID, owner: str) -> bool:
     cut_off = and_(
         NotificationOutbox.push_claimed_by == owner, NotificationOutbox.push_claimed_at < now - _PUSH_ATTEMPT_TAKES
     )
-    async with AsyncSessionLocal() as session:
+    async with asyncio.timeout(_PUSH_CLAIM_TAKES), AsyncSessionLocal() as session:
         claimed = await session.execute(
             update(NotificationOutbox)
             .where(
@@ -669,16 +676,18 @@ async def _claim_push(snapshot_id: uuid.UUID, owner: str) -> bool:
     return False
 
 
-async def _close_push(snapshot_id: uuid.UUID, *, sent: bool) -> None:
+async def _close_push(snapshot_id: uuid.UUID, owner: str, *, sent: bool) -> None:
     """Mark the push sent for good, or let another check send it. Never raises: by then a retry would repeat it."""
     values = {"push_sent_at": datetime.now(UTC)} if sent else {"push_claimed_by": None, "push_claimed_at": None}
     try:
-        async with AsyncSessionLocal() as session:
+        async with asyncio.timeout(_PUSH_CLOSE_TAKES), AsyncSessionLocal() as session:
             await session.execute(
-                update(NotificationOutbox).where(NotificationOutbox.snapshot_id == snapshot_id).values(**values)
+                update(NotificationOutbox)
+                .where(NotificationOutbox.snapshot_id == snapshot_id, NotificationOutbox.push_claimed_by == owner)
+                .values(**values)
             )
             await session.commit()
-    except SQLAlchemyError as exc:
+    except (SQLAlchemyError, OSError) as exc:  # OSError: no connection, or too slow (``TimeoutError``).
         # The claim stands, so no other check sends it either.
         logger.error(
             "Could not record what became of a push",
@@ -694,8 +703,9 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
 
     Sent once per ``snapshot_id``: two checks within a minute share a snapshot, and
     each of them runs this. Only an attempt cut off while it was sending (a stopped
-    worker) is repeated, and that one may have gone out already: Expo takes no key to tell. A delivery failure is logged and swallowed (returns 0)
-    so it never fails the price-check workflow — the email digest remains the durable channel.
+    worker) is repeated, and that one may have gone out already: Expo takes no key to
+    tell. A send that surely failed is tried again; after the last attempt it is logged
+    and this returns 0, so it never fails the price check.
     """
     snapshot_uuid = uuid.UUID(snapshot_id)
     async with AsyncSessionLocal() as session:
@@ -711,7 +721,8 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
         )
         messages = [_push_message(device, title, body, trip.id) for device in devices]
 
-    if not await _claim_push(snapshot_uuid, _push_owner()):
+    owner = _push_owner()
+    if not await _claim_push(snapshot_uuid, owner):
         return 0
 
     # Network send is outside the DB session (no row writes needed for the send).
@@ -730,10 +741,12 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
                 "unanswered": unanswered,
             },
         )
-        # One that may have gone out isn't sent again: the email still tells the user.
-        await _close_push(snapshot_uuid, sent=unanswered)
+        # One that may have gone out isn't sent again. Whoever has email alerts on still hears of it that way.
+        await _close_push(snapshot_uuid, owner, sent=unanswered)
+        if not unanswered and activity.in_activity() and activity.info().attempt < PUSH_ATTEMPTS:
+            raise ApplicationError("The push did not go out") from exc
         return 0
-    await _close_push(snapshot_uuid, sent=True)
+    await _close_push(snapshot_uuid, owner, sent=True)
 
     # Prune tokens Expo reports as unregistered so dead devices don't linger.
     await _prune_dead_tokens(_dead_tokens_from_tickets(messages, tickets))

@@ -361,10 +361,10 @@ async def test_a_failed_prune_does_not_fail_the_activity(session_factory, monkey
         assert await notif.send_push_notification_activity(str(snapshot_id)) == 1
 
 
-async def _run(snapshot_id, workflow_run_id="check"):
+async def _run(snapshot_id, workflow_run_id="check", attempt=notif.PUSH_ATTEMPTS):
     """One attempt of the activity. Attempts with the same run id are retries of one check."""
     env = ActivityEnvironment()
-    env.info = dataclasses.replace(env.info, workflow_run_id=workflow_run_id)
+    env.info = dataclasses.replace(env.info, workflow_run_id=workflow_run_id, attempt=attempt)
     return await env.run(notif.send_push_notification_activity, str(snapshot_id))
 
 
@@ -423,7 +423,7 @@ async def test_a_cut_short_push_is_sent_by_its_own_retry_only(session_factory, o
     with patch.object(notif.ExpoPushClient, "send", send_mock):
         with pytest.raises(asyncio.CancelledError):
             await _run(one_push)
-        await _age_claim(session_factory, 17)
+        await _age_claim(session_factory, 26)
         assert await _run(one_push, "another") == 0
         assert await _run(one_push) == 1
     assert send_mock.await_count == 2
@@ -440,14 +440,37 @@ async def test_only_a_push_that_surely_failed_is_sent_by_the_next_check(one_push
 
 
 @pytest.mark.asyncio
-async def test_a_push_that_could_not_be_marked_sent_is_not_repeated(session_factory, one_push, monkeypatch, caplog):
-    """The activity still reports success, and the claim keeps the other check out."""
+async def test_a_push_that_surely_failed_is_tried_again_by_the_same_check(one_push):
+    send_mock = AsyncMock(side_effect=[notif.ExpoPushError("503"), OK])
+    with patch.object(notif.ExpoPushClient, "send", send_mock):
+        with pytest.raises(ApplicationError, match="did not go out"):
+            await _run(one_push, attempt=1)
+        assert await _run(one_push, attempt=2) == 1
+
+
+async def _hang():
+    await asyncio.sleep(60)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trouble", [ConnectionRefusedError(), notif.SQLAlchemyError("gone"), None])
+async def test_a_push_that_could_not_be_marked_sent_is_not_repeated(
+    session_factory, one_push, monkeypatch, caplog, trouble
+):
+    """The database is unreachable, failing or stuck. The check still reports success, and no other check sends."""
+    monkeypatch.setattr(notif, "_PUSH_CLOSE_TAKES", 0.05)
+
+    class Broken:
+        async def __aenter__(self):
+            if trouble is not None:
+                raise trouble
+            await _hang()
+
+        async def __aexit__(self, *exc):
+            return False
 
     async def send_then_lose_the_database(self, messages):
-        def broken():
-            raise notif.SQLAlchemyError("database is gone")
-
-        monkeypatch.setattr(notif, "AsyncSessionLocal", broken)
+        monkeypatch.setattr(notif, "AsyncSessionLocal", Broken)
         return OK
 
     with patch.object(notif.ExpoPushClient, "send", send_then_lose_the_database):
@@ -455,6 +478,13 @@ async def test_a_push_that_could_not_be_marked_sent_is_not_repeated(session_fact
         monkeypatch.setattr(notif, "AsyncSessionLocal", session_factory)
         assert await _run(one_push, "another") == 0
     assert "notifications.push.close_failed" in [getattr(record, "event", "") for record in caplog.records]
+
+
+def test_an_attempt_is_over_before_the_next_may_send():
+    from worker.clients.expo_push import DEFAULT_TIMEOUT_SECONDS
+
+    takes = notif._PUSH_CLAIM_TAKES + DEFAULT_TIMEOUT_SECONDS + notif._PUSH_CLOSE_TAKES
+    assert takes < notif._PUSH_ATTEMPT_TAKES.total_seconds() < notif.PUSH_ACTIVITY_SECONDS
 
 
 @pytest.mark.parametrize("price", ["1000", "999.80"])
