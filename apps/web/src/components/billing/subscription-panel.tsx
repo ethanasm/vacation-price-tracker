@@ -9,7 +9,7 @@ import {
   APPLE_WITHDRAWAL,
   inEurope,
   money,
-  NOT_SOLD_HERE,
+  notSold,
   paysTwice,
   showsPlan,
   STRIPE_FIX,
@@ -105,10 +105,11 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
     );
   }
   if (plan.subscriptions.length === 0) {
-    if (plan.checkout_open && !plan.sold_here) {
+    const why = notSold(plan);
+    if (why) {
       return (
         <Frame>
-          <p className="text-[var(--wf-muted)]">You don&apos;t have a subscription. {NOT_SOLD_HERE}.</p>
+          <p className="text-[var(--wf-muted)]">You don&apos;t have a subscription. {why}.</p>
         </Frame>
       );
     }

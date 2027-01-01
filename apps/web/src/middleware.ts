@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import { ARRIVAL_COOKIE, ARRIVAL_SECONDS, FROM_IPHONE } from "./lib/arrival";
+
 /**
  * Cookie names for auth tokens (must match backend).
  */
@@ -142,6 +144,18 @@ function isProtectedRoute(pathname: string): boolean {
  * signed-in users who land on the marketing page straight to the app.
  */
 export async function middleware(request: NextRequest) {
+  const response = await route(request);
+  const from = request.nextUrl.searchParams.get("from");
+  if (from === FROM_IPHONE) {
+    response.cookies.set(ARRIVAL_COOKIE, FROM_IPHONE, { maxAge: ARRIVAL_SECONDS, path: "/", sameSite: "lax" });
+  } else if (from === "pinpoints") {
+    // The same person, now from the Pinpoints website. Our own links use `from` too (`from=billing`).
+    response.cookies.delete(ARRIVAL_COOKIE);
+  }
+  return response;
+}
+
+async function route(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
 
   // Landing page: a signed-in user skips the marketing hero entirely.

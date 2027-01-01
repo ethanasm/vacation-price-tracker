@@ -256,6 +256,10 @@ export default function PrivacyPage() {
           and whether the chat panel is open.
         </li>
         <li>
+          <strong>Coming from the Pinpoints iPhone app.</strong> <code>vpt_arrival</code> notes for
+          30 minutes that you did, so we don&apos;t offer a website subscription.
+        </li>
+        <li>
           <strong>Mobile app.</strong> Your sign-in session is kept in the phone&apos;s secure
           storage.
         </li>

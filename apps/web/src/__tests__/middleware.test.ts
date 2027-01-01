@@ -6,11 +6,14 @@ const mockRedirect = jest.fn();
 const mockNext = jest.fn();
 const mockJson = jest.fn();
 
+const mockCookies = { set: jest.fn(), delete: jest.fn() };
+
 jest.mock("next/server", () => ({
   NextResponse: {
     redirect: (url: URL) => {
       mockRedirect(url.toString());
       return {
+        cookies: mockCookies,
         status: 307,
         headers: new Map([["location", url.toString()]]),
       };
@@ -18,6 +21,7 @@ jest.mock("next/server", () => ({
     next: () => {
       mockNext();
       return {
+        cookies: mockCookies,
         status: 200,
         headers: new Map(),
       };
@@ -25,6 +29,7 @@ jest.mock("next/server", () => ({
     json: (body: unknown, init?: { status?: number }) => {
       mockJson(body, init);
       return {
+        cookies: mockCookies,
         status: init?.status ?? 200,
         headers: new Map(),
         json: async () => body,
@@ -455,5 +460,24 @@ describe("Auth Middleware", () => {
 
     expect(mockNext).toHaveBeenCalled();
     expect(response.status).toBe(200);
+  });
+});
+
+describe("where someone came from", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("remembers the iPhone app through the redirect to sign-in", async () => {
+    await middleware(createMockRequest("/trips/new?from=pinpoints_ios&origin=SFO") as NextRequest);
+    expect(mockRedirect).toHaveBeenCalledWith("http://localhost:3000/");
+    expect(mockCookies.set).toHaveBeenCalledWith("vpt_arrival", "pinpoints_ios", { maxAge: 1800, path: "/", sameSite: "lax" });
+  });
+
+  it("forgets it for a link from the website, and leaves it alone otherwise", async () => {
+    await middleware(createMockRequest("/trips") as NextRequest);
+    await middleware(createMockRequest("/trips/settings?from=billing") as NextRequest);
+    expect(mockCookies.delete).not.toHaveBeenCalled();
+    await middleware(createMockRequest("/trips/new?from=pinpoints") as NextRequest);
+    expect(mockCookies.delete).toHaveBeenCalledWith("vpt_arrival");
+    expect(mockCookies.set).not.toHaveBeenCalled();
   });
 });
