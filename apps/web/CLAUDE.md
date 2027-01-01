@@ -110,6 +110,10 @@ sends people back). Any 403 `subscription-required` locks the open page at once
 (`LOCKED_EVENT` in `lib/api.ts`). The wording is in `lib/plan.ts`, kept in step with
 `apps/mobile/lib/plan.ts`.
 
+A link from the Pinpoints iPhone app (`?from=pinpoints_ios`) turns the website's offer into "Subscribe in
+the iPhone app" for 30 minutes: `middleware.ts` keeps it in the `vpt_arrival` cookie (`lib/arrival.ts`), and
+`notSold` in `lib/plan.ts` decides. Any other `from=` clears it. Subscribers and failed payments see no change.
+
 `components/billing/thank-you.tsx` thanks once after a website purchase. Going to Stripe's page
 notes the account in this browser (`lib/thanks.ts`); fixing a failed payment never does.
 
