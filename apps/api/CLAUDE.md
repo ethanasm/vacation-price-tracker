@@ -100,6 +100,12 @@ the SQLite test DB.
   name, so never match one by name. `h1:` (the name) is left for older sources and made-up prices. A pick
   saved by name has no price: at start the API gives it the one property its checks listed under that name,
   and with two, or after a date comparison, it waits for a new pick.
+- A check reads at most 60 hotels of a city's thousands, so a picked hotel is asked for by itself in place of the
+  third page (`search_hotels(picked=...)`): the same number of searches. Its price always comes from there, listed
+  or not, because the list's can differ and would look like a drop (`raw_data.hotels.picked` says so, and alerts
+  don't compare across it). Its token is written from its key
+  (`property_token`). A trip that wants a view is the exception: only the list says what a hotel's views are, so an
+  unlisted pick has no price there. The picked hotel passes the star filter whatever its stars.
 - The worker prices the picked hotel wherever it ranks (`_cheapest_and_pick`), and
   an any-drop alert compares with the last check that lists it. Changing the pick
   drops alerts still waiting for the digest.

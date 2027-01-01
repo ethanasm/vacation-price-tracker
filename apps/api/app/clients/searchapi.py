@@ -36,6 +36,7 @@ from app.core.errors import GlobalBudgetExceeded, MeterUnavailable
 from app.core.quota import incr_and_check_global_budget
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
+from app.services.hotel_identity import property_key, property_token
 
 logger = logging.getLogger(__name__)
 
@@ -878,6 +879,48 @@ class SearchApiClient:
 
     # -- hotels -------------------------------------------------------------
 
+    async def _read_hotel_pages(
+        self, params: dict[str, str], pages: int, hotels: dict[str, HotelSearchHotel]
+    ) -> str | None:
+        """Adds each page's hotels to ``hotels``, and returns why a later page failed."""
+        token = None
+        for page in range(pages):
+            try:
+                data = await self._get({**params, "next_page_token": token} if token else params)
+            except SearchApiError as exc:
+                if page == 0:
+                    raise
+                return str(exc)
+            for raw in _dicts(data.get("properties")):
+                hotel = _parse_hotel(raw)
+                if hotel is not None:
+                    hotels.setdefault(hotel.id, hotel)
+            token = _text(_dict(data.get("pagination")).get("next_page_token"))
+            if token is None:
+                break
+        return None
+
+    async def _price_pick(
+        self, picked: str, token: str, hotels: dict[str, HotelSearchHotel], stay: tuple[str, str, int]
+    ) -> str | None:
+        """Gives the picked hotel its price from its own page, listed or not, and returns why that failed.
+
+        The list's price can differ from it, so using both would show a drop that never was. Without one of its
+        own, the hotel is left out.
+        """
+        listed = [hotels.pop(hotel_id) for hotel_id in list(hotels) if property_key(hotel_id) == picked]
+        try:
+            hotel = _parse_hotel(_dict((await self._property(token, *stay)).get("property")))
+        except SearchApiRequestError:
+            # Logged as searchapi.request.refused. Asking again gives the same answer, so the check counts.
+            return None
+        except SearchApiError as exc:
+            return str(exc)
+        if hotel is not None and property_key(hotel.id) == picked:
+            prices = {"price_total": hotel.price_total, "price_per_night": hotel.price_per_night}
+            hotels[hotel.id] = listed[0].model_copy(update=prices) if listed else hotel
+        return None
+
     async def search_hotels(
         self,
         *,
@@ -891,13 +934,16 @@ class SearchApiClient:
         sort: str = "value",
         limit: int | None = None,
         offset: int = 0,
+        picked: str | None = None,
     ) -> HotelSearchResult:
         """Hotels in a city, each at one room's price for the whole stay, taxes and fees in.
 
         Vacation rentals and places without a price are left out. SearchApi has
         no rooms setting: ``rooms`` is accepted for the shared interface and
         prices are for one room, which callers must say. When a later page fails, the
-        pages before it are returned with ``error`` set. With ``MOCK_PRICES``
+        pages before it are returned with ``error`` set. A city has thousands of
+        hotels, so the one whose key is ``picked`` is asked for by itself, in place
+        of the last of several pages. With ``MOCK_PRICES``
         on, nothing is sent and the hotels are made up.
         """
         if settings.mock_prices:
@@ -917,22 +963,10 @@ class SearchApiClient:
         if min_stars and min_stars >= 2:
             params["hotel_class"] = ",".join(str(stars) for stars in range(min_stars, 6))
         hotels: dict[str, HotelSearchHotel] = {}
-        token, error = None, None
-        for page in range(max_pages):
-            try:
-                data = await self._get({**params, "next_page_token": token} if token else params)
-            except SearchApiError as exc:
-                if page == 0:
-                    raise
-                error = str(exc)
-                break
-            for raw in _dicts(data.get("properties")):
-                hotel = _parse_hotel(raw)
-                if hotel is not None:
-                    hotels.setdefault(hotel.id, hotel)
-            token = _text(_dict(data.get("pagination")).get("next_page_token"))
-            if token is None:
-                break
+        pick = property_token(picked) if picked else None
+        error = await self._read_hotel_pages(params, max(1, max_pages - 1) if pick else max_pages, hotels)
+        if picked and pick:
+            error = await self._price_pick(picked, pick, hotels, (checkin, checkout, adults)) or error
         found = list(hotels.values())
         if sort in ("price", "price_low", "cheapest"):
             found.sort(key=lambda h: h.price_total or h.price_per_night)

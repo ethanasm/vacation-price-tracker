@@ -320,7 +320,7 @@ async def v02(web: Traveler, trip_id: str) -> None:
     expect(
         "searches sent for a stay change",
         asked(first),
-        {"first_flights": 1, "hotel_list": 3, "next_flights": 1, "sellers": 1},
+        {"first_flights": 1, "hotel_list": 2, "hotel_rooms": 1, "next_flights": 1, "sellers": 1},
     )
 
     # The answer for 9 nights comes after the trip has gone back to 7.
@@ -515,7 +515,7 @@ async def normal_day(web: Traveler, temporal: Client, trip_id: str) -> None:
     )
     await settle(temporal)
     sweeping = False
-    expect("searches by checks", asked(first), {"first_flights": 3, "hotel_list": 3, "next_flights": 4, "sellers": 3})
+    expect("searches by checks", asked(first), {"first_flights": 3, "hotel_list": 2, "hotel_rooms": 1, "next_flights": 4, "sellers": 3})
     expect("searches by sweeps", sum(source == SWEEP for source, _ in sent[first:]), 4)
 
 

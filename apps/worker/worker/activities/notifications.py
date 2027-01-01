@@ -188,11 +188,16 @@ def _stay_changed(snapshot: PriceSnapshot, previous: PriceSnapshot, trip: Trip) 
 
 
 def _hotel_source_changed(snapshot: PriceSnapshot, previous: PriceSnapshot) -> bool:
-    """Whether the two checks priced hotels from different sources (a check without a hotel price: no)."""
+    """Whether the two checks priced hotels from different sources (a check without a hotel price: no).
+
+    A picked hotel's own page is another source than the city list, which can price it differently on the same day.
+    """
+
+    def source(check: PriceSnapshot) -> tuple[str | None, object]:
+        return hotel_source(check.raw_data), ((check.raw_data or {}).get("hotels") or {}).get("picked")
+
     return (
-        snapshot.hotel_price is not None
-        and previous.hotel_price is not None
-        and hotel_source(snapshot.raw_data) != hotel_source(previous.raw_data)
+        snapshot.hotel_price is not None and previous.hotel_price is not None and source(snapshot) != source(previous)
     )
 
 

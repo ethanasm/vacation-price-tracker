@@ -580,6 +580,8 @@ async def _searchapi_hotels(
     """
     client, plan = SearchApiClient(), trip_plan(trip)
     adults = hotel_prefs["adults_per_room"]
+    # A view is often known only from the list, so with one wanted the pick is priced from there.
+    picked = None if hotel_prefs.get("preferred_views") else hotel_prefs.get("picked_hotel_key")
     try:
         found = await client.search_hotels(
             city=(hotel_prefs.get("city") or "").strip() or trip["destination_code"],
@@ -589,6 +591,7 @@ async def _searchapi_hotels(
             min_stars=hotel_prefs.get("min_star_rating"),
             max_pages=plan.hotel_pages,
             sort="price",
+            picked=picked,
         )
     except BUDGET_STOP_ERRORS as exc:
         raise _budget_application_error(exc) from exc
@@ -640,6 +643,8 @@ async def _searchapi_hotels(
             "total_results": found.total_results,
             "check_in": checkin,
             "check_out": checkout,
+            # The hotel priced from its own page. Its price isn't compared with one from the list.
+            "picked": picked,
         },
         "error": found.error,
     }
@@ -1082,7 +1087,14 @@ def _filter_hotels(hotels: list[dict[str, Any]], prefs: dict[str, Any]) -> list[
 
     min_star_rating = prefs.get("min_star_rating")
     if isinstance(min_star_rating, int) and min_star_rating > 0:
-        filtered = [hotel for hotel in filtered if _hotel_meets_min_stars(hotel, min_star_rating)]
+        # The traveler chose the picked hotel, so it stays whatever its stars. Its own page may not say them.
+        picked = prefs.get("picked_hotel_key")
+        filtered = [
+            hotel
+            for hotel in filtered
+            if _hotel_meets_min_stars(hotel, min_star_rating)
+            or (picked and property_key(str(hotel.get("id") or "")) == picked)
+        ]
 
     return filtered
 

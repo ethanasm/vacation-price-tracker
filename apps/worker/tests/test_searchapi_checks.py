@@ -762,9 +762,12 @@ async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(a
 
     pick = {"picked_hotel_key": "h2:Inn 43", "preferred_room_types": ["suite"]}
     found = await pc.fetch_hotels_activity(_hotel_trip(**pick))
-    assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS + 1
+    assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS + 1 and found["raw"]["picked"] == "h2:Inn 43"
     assert "Inn 43" in [offer["name"] for offer in found["offers"]]
     assert len(api.room_calls) == check_plan.ROOM_LOOKUPS + 1 and api.room_calls[-1] == "Inn 43"
+    assert api.hotel_calls[-1]["picked"] == "h2:Inn 43"
+    await pc.fetch_hotels_activity(_hotel_trip(**pick, preferred_views=["ocean"]))
+    assert api.hotel_calls[-1]["picked"] is None  # Only the list knows a hotel's views.
     trip = _hotel_trip(**pick)
     unpicked = _hotel_trip(preferred_room_types=["suite"])
     assert _needed(trip) == _needed(unpicked) + 1

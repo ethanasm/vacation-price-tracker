@@ -12,6 +12,7 @@ import base64
 import binascii
 import hashlib
 import logging
+import re
 import uuid
 from functools import lru_cache
 
@@ -49,6 +50,14 @@ def _varint(data: bytes, at: int) -> tuple[int, int]:
         shift += 7
 
 
+def _as_varint(value: int) -> bytes:
+    out = bytearray()
+    while value > 0x7F:
+        out.append(value & 0x7F | 0x80)
+        value >>= 7
+    return bytes([*out, value])
+
+
 def _fields(data: bytes) -> list[tuple[int, int | bytes]]:
     """A protobuf message's fields, for the two kinds a token has: numbers and bytes."""
     found: list[tuple[int, int | bytes]] = []
@@ -82,6 +91,25 @@ def property_key(token: str) -> str:
     """The property's key. A token that can't be read is its own, so a pick may go missing but never change."""
     own = token if len(token) <= 200 else hashlib.sha256(token.encode()).hexdigest()
     return f"{PROPERTY}{_property_number(token) or own}"
+
+
+def property_token(key: str) -> str | None:
+    """A token SearchApi takes for the property a key names, or None for a key made from a name.
+
+    A hotel's shorter token holds its number and nothing else, so it can be written again (all 40 seen in 11
+    saved searches, and asked for once on 2027-01-01).
+    """
+    if not key.startswith(PROPERTY):
+        return None
+    own = key.removeprefix(PROPERTY)
+    if re.fullmatch(r"[0-9a-f]{64}", own):
+        return None  # Too long a token to keep: only its hash is known.
+    if (numbered := re.fullmatch(r"1\.([0-9]+)", own)) is None:
+        # Any other number is no hotel's. What isn't a number is a token we couldn't read.
+        return None if re.fullmatch(r"[0-9]+\.[0-9]+", own) else own or None
+    number = b"\x08" + _as_varint(int(numbered[1]))
+    whole = b"\x0a" + _as_varint(len(number)) + number + b"\x10\x01"
+    return base64.urlsafe_b64encode(whole).decode().rstrip("=")
 
 
 def readable(token: str) -> bool:

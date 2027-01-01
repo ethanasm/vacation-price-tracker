@@ -126,3 +126,19 @@ async def test_a_pick_saved_by_name_gets_its_property_when_only_one_is_meant(tes
     test_session.expire_all()
     assert (await test_session.scalars(select(TripHotelPrefs.picked_hotel_key))).one() == key
     assert await identity.adopt_named_picks(test_session) == 0
+
+
+@pytest.mark.parametrize(
+    ("key", "token"),
+    [
+        ("h2:1.17297527124201436190", "CgsInujXld-oyobwARAB"),
+        (identity.property_key("CgoI-qzGouz9wdVREAE"), "CgoI-qzGouz9wdVREAE"),
+        ("h2:not a token we know", "not a token we know"),
+        (identity.property_key("x" * 201), None),
+        ("h2:2.55", None),
+        ("h2:", None),
+        ("h1:park", None),
+    ],
+)
+def test_a_token_is_written_again_from_the_key(key, token):
+    assert identity.property_token(key) == token
