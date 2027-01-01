@@ -71,15 +71,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6.1.1
-        with:
-          version: 9.12.1
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "20"
-          cache: pnpm
-
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -90,9 +81,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-
-      - name: Install Node dependencies (for Nx)
-        run: pnpm install --frozen-lockfile
 
       - name: Install Python dependencies
         run: uv sync --extra dev
@@ -117,21 +105,30 @@ jobs:
           PGURL: postgresql://postgres:postgres@localhost:5432
         run: bash scripts/test-migration-013-conversion.sh
 
-      # Scope to the Python projects only — this workflow provisions the Python
-      # toolchain; the workflow-level paths filter skips it on non-Python PRs.
+      # Run the Python commands from apps/{api,worker}/project.json directly.
+      # Installing the JS workspace just for Nx also keeps Sonar waiting.
       - name: Lint (api + worker)
-        run: pnpm nx run-many -t lint --projects=api,worker
+        run: |
+          uv run ruff check apps/api/app/ apps/api/tests/
+          uv run ruff check apps/worker/
 
-      # Run coverage directly for both apps so coverage.xml is always produced
-      # for the SonarQube workflow.
+      # Keep separate pytest processes and coverage files for the two reports.
       - name: Test API
-        run: pnpm nx run api:test:coverage
+        env:
+          COVERAGE_FILE: apps/api/.coverage
+        run: >-
+          uv run pytest apps/api/tests -v -n auto --maxprocesses=4
+          --cov=app --cov-fail-under=95 --cov-report=term --cov-report=xml:apps/api/coverage.xml
 
       - name: Test Worker
-        run: pnpm nx run worker:test:coverage
+        env:
+          COVERAGE_FILE: apps/worker/.coverage
+        run: >-
+          uv run pytest apps/worker/tests -v -n auto --maxprocesses=4
+          --cov=worker --cov-fail-under=95 --cov-report=term --cov-report=xml:apps/worker/coverage.xml
 
       - name: Integration Tests (Temporal dev server)
-        run: pnpm nx run worker:test:integration
+        run: uv run pytest apps/worker/tests -m integration -v
 
       - name: Upload Python coverage
         uses: actions/upload-artifact@v7
