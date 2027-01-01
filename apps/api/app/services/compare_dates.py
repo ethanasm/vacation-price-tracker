@@ -9,6 +9,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 
+from app.clients.searchapi import Block
+
 MIN_NIGHTS = 3
 MAX_NIGHTS = 14
 #: Days to leave on, both ends included.
@@ -29,20 +31,6 @@ class WindowError(ValueError):
 class Stay:
     depart: date
     back: date
-
-
-@dataclass(frozen=True)
-class Block:
-    """One calendar search: every outbound day with every return day."""
-
-    depart_from: date
-    depart_to: date
-    return_from: date
-    return_to: date
-
-    @property
-    def pairs(self) -> int:
-        return ((self.depart_to - self.depart_from).days + 1) * ((self.return_to - self.return_from).days + 1)
 
 
 def calendar_today(now: datetime | None = None) -> date:

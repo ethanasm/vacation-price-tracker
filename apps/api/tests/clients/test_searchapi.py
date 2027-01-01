@@ -12,6 +12,7 @@ import httpx
 import pytest
 from app.clients import searchapi
 from app.clients.searchapi import (
+    Block,
     FlightQuery,
     SearchApiClient,
     SearchApiNotConfigured,
@@ -29,7 +30,6 @@ from app.clients.searchapi import (
 )
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
-from app.services.compare_dates import Block
 
 REAL_CLIENT = httpx.AsyncClient
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "searchapi"
@@ -557,3 +557,28 @@ def test_a_part_stops_when_the_whole_is_used_up():
     with pytest.raises(SearchLimitReached):
         other.take()
     assert other.used == 0
+
+
+async def test_an_empty_answer_stands_when_the_limit_refuses_asking_again(wire):
+    sent = wire({"error": "Google Flights didn't return any results."})
+    found = await SearchApiClient("k", searches=Searches(1)).list_flights(ROUND_TRIP)
+    assert found.itineraries == () and len(sent.requests) == 1
+
+
+async def test_a_search_the_app_limit_refuses_is_not_counted(wire):
+    sent = wire(within=False)
+    whole = Searches(5)
+    with pytest.raises(GlobalBudgetExceeded):
+        await SearchApiClient("k", searches=Searches(3, whole)).list_flights(ROUND_TRIP)
+    assert (whole.used, sent.requests) == (0, [])
+
+
+async def test_made_up_prices_never_pay_for_a_calendar(wire, monkeypatch):
+    sent = wire()
+    monkeypatch.setattr(settings, "mock_prices", True)
+    day = date(2027, 10, 1)
+    with pytest.raises(SearchApiNotConfigured):
+        await SearchApiClient("k").flight_calendar(ROUND_TRIP, Block(day, day, day, day))
+    with pytest.raises(SearchApiNotConfigured):
+        await SearchApiClient("k").hotel_calendar(hotel_id="t", first=day, last=day, nights=3)
+    assert sent.requests == []

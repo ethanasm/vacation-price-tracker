@@ -14,7 +14,8 @@ from app.clients.searchapi import (
     SellerFare,
     SellerList,
 )
-from app.core.errors import GlobalBudgetExceeded
+from app.core.errors import GlobalBudgetExceeded, MeterUnavailable
+from app.core.spend import UnattributedSpend
 from app.schemas.hotel_search import HotelSearchHotel, HotelSearchResult
 from app.services import compare_dates, compare_weeks
 from app.services.compare_dates import WindowError
@@ -51,10 +52,13 @@ class Google:
         self.fail: dict = {}
         self.sellers: dict[date, tuple[SellerFare, ...]] = {}
         #: Requests each search takes: more than one when it is sent again.
-        self.sent: dict[str, int] = {}
-        self.slow: dict[str, float] = {}
+        self.sent: dict = {}
+        self.slow: dict = {}
         self.stays: list[tuple[str, str, str, int]] = []
         self.running = self.most = 0
+        #: Return flights listed, each a little dearer and with a dearer fare than its listed price.
+        self.returns = 1
+        self.too_small = False
 
     def source(self, searches):
         return Client(self, searches)
@@ -72,12 +76,12 @@ class Client:
 
     async def _ask(self, kind, about=None):
         google = self.google
-        for _ in range(google.sent.get(kind, 1)):
+        for _ in range(google.sent.get((kind, about), google.sent.get(kind, 1))):
             self.searches.take()
             google.asked.append((kind, about))
         google.running += 1
         google.most = max(google.most, google.running)
-        await asyncio.sleep(google.slow.get(kind, 0))
+        await asyncio.sleep(google.slow.get((kind, about), google.slow.get(kind, 0)))
         google.running -= 1
         error = google.fail.get(kind) or google.fail.get((kind, about))
         if error:
@@ -106,30 +110,38 @@ class Client:
         ]
         return HotelSearchResult(hotels=hotels, city=city, checkin=checkin, checkout=checkout, provider="searchapi", total_results=3)
 
-    def _segment(self, query, leg):
+    def _segment(self, query, leg, number=None):
         slice_ = query.slices[leg]
         leaves = datetime.fromisoformat(f"{slice_.depart_date}T19:00:00")
         lands = leaves + timedelta(days=self.google.lands if leg == 0 else 0)
-        return Segment("UA", f"UA{leg + 1}", "United", slice_.origin, slice_.destination, leaves.isoformat(), lands.isoformat(), 600)
+        return Segment("UA", f"UA{number or leg + 1}", "United", slice_.origin, slice_.destination, leaves.isoformat(), lands.isoformat(), 600)
 
     async def list_flights(self, query, token=None):
         depart = date.fromisoformat(query.slices[0].depart_date)
         await self._ask("flight_list", depart)
         price = self.google.fares.get(depart, 2000)
-        return FlightList((Itinerary((self._segment(query, 1 if token else 0),), Decimal(price), 600, "t2" if token else "t1"),))
+        if token is None:
+            return FlightList((Itinerary((self._segment(query, 0),), Decimal(price), 600, "first"),))
+        return FlightList(
+            tuple(
+                Itinerary((self._segment(query, 1, 2 + n),), Decimal(price + n), 600, str(2 + n)) for n in range(self.google.returns)
+            )
+        )
 
     async def list_sellers(self, query, token):
         depart = date.fromisoformat(query.slices[0].depart_date)
         await self._ask("sellers", depart)
-        own = (SellerFare("United", Decimal(self.google.fares.get(depart, 2000)), "Economy", SEAT),)
-        return SellerList((self._segment(query, 0), self._segment(query, 1)), self.google.sellers.get(depart, own))
+        over = 50 if self.google.returns > 1 else 0
+        own = (SellerFare("United", Decimal(self.google.fares.get(depart, 2000) + over), "Economy", SEAT),)
+        return SellerList((self._segment(query, 0), self._segment(query, 1, int(token))), self.google.sellers.get(depart, own))
 
     async def list_hotel_sellers(self, *, hotel_id, checkin, checkout, adults):
         self.google.stays.append((hotel_id, checkin, checkout, adults))
         await self._ask("hotel_price", hotel_id)
         nights = (date.fromisoformat(checkout) - date.fromisoformat(checkin)).days
         each = self.google.night + 10 * self.google.hotels.index(hotel_id)
-        return [HotelSeller("Small room", Decimal(1), guests=1), HotelSeller("Booking.com", Decimal(each * nights), guests=2)]
+        small = HotelSeller("Small room", Decimal(1), guests=1)
+        return [small] if self.google.too_small else [small, HotelSeller("Booking.com", Decimal(each * nights), guests=2)]
 
 
 HOTEL = HotelWish(city="Munich", rooms=2)
@@ -214,7 +226,113 @@ async def test_repeats_count_and_the_limit_is_never_passed(hotel, cap):
     google.sent = {"flight_calendar": 2, "flight_list": 2, "sellers": 2, "hotel_price": 2, "hotel_calendar": 2}
     found = await compare(ask(hotel=hotel), google.source)
     assert found.searches == len(google.asked) <= cap
-    assert found.done
+    # With every search sent twice no week fits in its share. It says so, and isn't counted as a comparison.
+    assert (found.verified, found.stopped, {w.reason for w in found.weeks}) == ([], "searches", {"searches"})
+
+
+async def test_each_week_can_lose_a_search_to_a_repeat():
+    google = Google()
+    for n in (0, 3, 6):
+        google.sent["sellers", day(n)] = 2
+    found = await compare(ask(hotel=HOTEL), google.source)
+    assert (len(found.verified), found.searches) == (3, 24)
+
+
+async def test_a_limit_reached_at_the_hotel_asks_for_no_other_hotel():
+    google = Google()
+    google.fail["hotel_price"] = GlobalBudgetExceeded()
+    found = await compare(ask(hotel=HOTEL), google.source)
+    assert (google.kinds()["hotel_price"], found.stopped) == (3, "limit")
+    assert {w.reason for w in found.weeks} == {"limit"}
+
+
+async def test_the_second_seller_lookup_never_takes_the_hotels_search():
+    """Each hotel calendar was sent twice, which leaves four searches a week: two lists, a seller and the hotel."""
+    google = Google()
+    google.sent["hotel_calendar"] = 2
+    google.returns = 2
+    found = await compare(ask(hotel=HOTEL), google.source)
+    assert len(found.verified) == 3
+    assert google.kinds()["hotel_price"] == 3
+
+
+async def test_the_estimates_leave_enough_for_three_real_prices():
+    google = Google()
+    google.sent = {"flight_calendar": 3, "hotel_calendar": 3}
+    found = await compare(ask(hotel=HOTEL), google.source)
+    assert len(found.verified) == 3 and found.searches <= 25
+
+
+async def test_a_slow_calendar_does_not_hold_up_the_rest(monkeypatch):
+    monkeypatch.setattr(compare_weeks, "ESTIMATE_SECONDS", 0.05)
+    google = Google()
+    google.slow["flight_calendar", day(14)] = 5
+    found = await compare(ask(), google.source, seconds=2)
+    assert {d.status for d in found.days[14:28]} == {"unknown"}
+    assert (len(found.verified), found.stopped) == (3, None)
+
+
+async def test_a_hotel_list_that_never_comes_ends_it_before_any_flight(monkeypatch):
+    monkeypatch.setattr(compare_weeks, "ESTIMATE_SECONDS", 0.05)
+    google = Google()
+    google.slow["hotel_list"] = 5
+    found = await compare(ask(hotel=HOTEL), google.source, seconds=2)
+    assert found.stopped == "failed" and "flight_list" not in google.kinds()
+
+
+async def test_a_day_next_to_one_that_did_not_qualify_gets_its_turn():
+    google = Google({day(10): 1000, day(11): 1010, day(20): 1500, day(30): 1600, day(40): 1700})
+    google.sellers[day(10)] = (SellerFare("Agency", Decimal(900)),)
+    found = await compare(ask(), google.source)
+    assert [w.depart for w in found.verified] == [day(11), day(20), day(30)]
+
+
+async def test_an_error_in_the_code_stops_every_search_before_it_is_raised():
+    google = Google()
+    google.fail["flight_calendar", day(0)] = UnattributedSpend()
+    google.slow = {"hotel_list": 0.05}
+    with pytest.raises(UnattributedSpend):
+        await compare(ask(hotel=HOTEL), google.source)
+    before = len(google.asked)
+    await asyncio.sleep(0.15)
+    assert len(google.asked) == before
+
+
+async def test_a_step_that_cannot_be_saved_does_not_end_a_paid_comparison():
+    async def broken(_):
+        raise RuntimeError("database down")
+
+    found = await compare(ask(), Google().source, on_change=broken)
+    assert len(found.verified) == 3
+
+
+async def test_steps_are_passed_on_one_at_a_time_as_copies():
+    running = most = 0
+    seen = []
+
+    async def save(now):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        before = now.model_dump_json()
+        await asyncio.sleep(0.005)
+        assert now.model_dump_json() == before
+        seen.append(now.searches)
+        running -= 1
+
+    await compare(ask(hotel=HOTEL), Google().source, on_change=save)
+    assert most == 1 and seen == sorted(seen)
+
+
+async def test_a_meter_that_is_down_is_a_failure_and_not_a_limit():
+    google = Google()
+    google.fail["flight_list"] = MeterUnavailable()
+    assert (await compare(ask(), google.source)).stopped == "failed"
+
+
+def test_a_party_needs_a_bed_each():
+    with pytest.raises(ValueError, match="don't fit everyone"):
+        WeekSearch(**{**ask().model_dump(), "adults": 4, "hotel": {"city": "Munich"}})
 
 
 async def test_a_limit_reached_halfway_keeps_what_was_priced():
@@ -242,10 +360,12 @@ async def test_a_calendar_that_fails_leaves_its_days_unknown():
 
 async def test_the_clock_ends_it_and_keeps_what_was_priced():
     google = Google()
-    google.slow["sellers"] = 5
-    found = await compare(ask(), google.source, seconds=0.1)
+    google.slow["sellers", day(3)] = 5
+    found = await compare(ask(), google.source, seconds=0.2)
     assert (found.stopped, found.done) == ("timed_out", True)
-    assert {(w.status, w.reason) for w in found.weeks} == {("unavailable", "timed_out")}
+    assert [(w.depart, w.status, w.reason) for w in found.weeks] == [
+        (day(0), "verified", None), (day(6), "verified", None), (day(3), "unavailable", "timed_out"),
+    ]  # fmt: skip
 
 
 async def test_estimates_come_before_real_prices():
@@ -265,14 +385,23 @@ async def test_no_hotel_for_the_guests_leaves_the_week_out():
     google = Google(hotels=1)
     google.fail["hotel_price"] = SearchApiTransientError("down")
     found = await compare(ask(days=3, hotel=HOTEL), google.source)
-    assert {w.reason for w in found.weeks} == {"no_hotel"} and not found.verified
+    assert {w.reason for w in found.weeks} == {"failed"} and not found.verified
     assert all(w.total is None and w.flights is None for w in found.weeks)
 
 
-async def test_hotels_that_cannot_be_listed_leave_no_total():
+@pytest.mark.parametrize(("error", "says"), [(None, "no_hotels"), (SearchApiTransientError("down"), "failed")])
+async def test_without_any_hotel_no_flight_is_priced(error, says):
     google = Google(hotels=0)
-    found = await compare(ask(days=3, hotel=HOTEL), google.source)
+    google.fail["hotel_list"] = error
+    found = await compare(ask(hotel=HOTEL), google.source)
     assert all(d.status == "estimated" and d.total is None for d in found.days)
+    assert (found.stopped, found.weeks, google.kinds()) == (says, [], {"flight_calendar": 5, "hotel_list": 1})
+
+
+async def test_nobody_selling_the_hotel_for_the_guests_says_no_hotel():
+    google = Google(hotels=1)
+    google.too_small = True
+    found = await compare(ask(days=3, hotel=HOTEL), google.source)
     assert {w.reason for w in found.weeks} == {"no_hotel"}
 
 
@@ -320,7 +449,8 @@ def test_days_with_no_total_come_last_and_neighbours_after_other_weeks():
         return Day(depart=day(n), back=day(n + 7), flights=flights, total=total)
 
     days = [one(0, 100, 300), one(1, 90, 310), one(5, 500, 900), one(9, 50, None), one(12, None, None)]
-    assert [d.depart for d in rank_days(days, hotel=True)] == [day(0), day(5), day(9), day(1)]
+    assert [d.depart for d in rank_days(days)] == [day(0), day(5), day(1), day(9)]
+    assert [d.depart for d in rank_days(days, [day(0)])] == [day(5), day(0), day(1), day(9)]
 
 
 def test_the_limits_match_the_plan():
