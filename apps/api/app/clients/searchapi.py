@@ -87,6 +87,36 @@ class SearchApiRateLimitError(SearchApiTransientError):
     """Too many searches this hour, or none left in the plan."""
 
 
+class SearchLimitReached(SearchApiError):
+    """The work this client is for has sent all the searches it may."""
+
+
+class Searches:
+    """How many requests some work may send, repeats included. One made from a ``whole`` uses that one's too."""
+
+    def __init__(self, limit: int, whole: Searches | None = None) -> None:
+        self._limit, self._whole = limit, whole
+        self.used = 0
+
+    @property
+    def left(self) -> int:
+        left = self._limit - self.used
+        return left if self._whole is None else min(left, self._whole.left)
+
+    def take(self) -> None:
+        if self.left <= 0:
+            raise SearchLimitReached("No searches are left for this")
+        self.used += 1
+        if self._whole is not None:
+            self._whole.take()
+
+    def give_back(self) -> None:
+        """One that was taken was never sent."""
+        self.used -= 1
+        if self._whole is not None:
+            self._whole.give_back()
+
+
 # --------------------------------------------------------------------------- #
 # What the pricing code reads
 # --------------------------------------------------------------------------- #
@@ -97,6 +127,20 @@ class Slice:
     origin: str
     destination: str
     depart_date: str
+
+
+@dataclass(frozen=True)
+class Block:
+    """One flight calendar search: every outbound day with every return day."""
+
+    depart_from: date
+    depart_to: date
+    return_from: date
+    return_to: date
+
+    @property
+    def pairs(self) -> int:
+        return ((self.depart_to - self.depart_from).days + 1) * ((self.return_to - self.return_from).days + 1)
 
 
 @dataclass(frozen=True)
@@ -373,6 +417,34 @@ def parse_sellers(data: Mapping[str, Any]) -> SellerList:
     return SellerList(segments=tuple(segments), fares=tuple(fares))
 
 
+def _day(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def parse_flight_calendar(data: Mapping[str, Any]) -> dict[tuple[date, date], Decimal | None]:
+    found: dict[tuple[date, date], Decimal | None] = {}
+    for raw in _dicts(data.get("calendar")):
+        depart, back, price = _day(raw.get("departure")), _day(raw.get("return")), _amount(raw.get("price"))
+        if depart is not None and back is not None and (price is not None or raw.get("has_no_flights") is True):
+            found[depart, back] = price
+    return found
+
+
+def parse_hotel_calendar(data: Mapping[str, Any], nights: int) -> dict[date, Decimal]:
+    found: dict[date, Decimal] = {}
+    for raw in _dicts(data.get("calendar")):
+        check_in, check_out = _day(raw.get("check_in_date")), _day(raw.get("check_out_date"))
+        total = _amount(_dict(raw.get("total_price")).get("extracted_price"))
+        if check_in is None or check_out is None or total is None or raw.get("currency", "USD") != "USD":
+            continue
+        if (check_out - check_in).days == nights:
+            found[check_in] = total
+    return found
+
+
 def insights_json(raw: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """Google's price level and usual range as the snapshot stores them (``schemas.RouteInsights``)."""
     if not raw:
@@ -489,10 +561,23 @@ async def account_use() -> AccountUse | None:
     )
 
 
+def _refuse_made_up_prices() -> None:
+    """``MOCK_PRICES`` has no calendars yet, and must never send a paid search instead."""
+    if settings.mock_prices:
+        raise SearchApiNotConfigured("There are no made-up price calendars")
+
+
 class SearchApiClient:
-    def __init__(self, api_key: str | None = None, *, timeout: float = REQUEST_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        timeout: float = REQUEST_TIMEOUT_SECONDS,
+        searches: Searches | None = None,
+    ) -> None:
         self._api_key = api_key
         self._timeout = timeout
+        self._searches = searches
 
     async def _charge_app(self) -> None:
         within, _ = await incr_and_check_global_budget(
@@ -509,28 +594,39 @@ class SearchApiClient:
         key = self._api_key or settings.searchapi_key
         if not key:
             raise SearchApiNotConfigured("SEARCHAPI_KEY is not set")
-        async with spend.paid_call(PROVIDER_NAME) as charge:
-            await self._charge_app()  # Second, so a user past their own cap uses none of the shared searches.
-            started, answered = time.monotonic(), False
-            try:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
-                    response = await client.get(BASE_URL, params=params, headers={"Authorization": f"Bearer {key}"})
-                answered = True
-            except httpx.HTTPError as exc:
-                charge.unanswered = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout)
-                raise SearchApiTransientError(f"SearchApi did not answer ({type(exc).__name__})") from exc
-            finally:
-                logger.info(
-                    "SearchApi search timed",
-                    extra={
-                        "event": "searchapi.request.timed",
-                        "engine": params["engine"],
-                        "step": _step(params),
-                        "duration_ms": round((time.monotonic() - started) * 1000),
-                        "answered": answered,
-                    },
-                )
-            return self._read(response)
+        if self._searches is not None:
+            self._searches.take()
+        sent = False
+        try:
+            async with spend.paid_call(PROVIDER_NAME) as charge:
+                await self._charge_app()  # Second, so a user past their own cap uses none of the shared searches.
+                sent = True
+                return await self._request(params, key, charge)
+        finally:
+            if not sent and self._searches is not None:
+                self._searches.give_back()
+
+    async def _request(self, params: Mapping[str, str], key: str, charge: spend.PaidReservation) -> dict[str, Any]:
+        started, answered = time.monotonic(), False
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.get(BASE_URL, params=params, headers={"Authorization": f"Bearer {key}"})
+            answered = True
+        except httpx.HTTPError as exc:
+            charge.unanswered = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout)
+            raise SearchApiTransientError(f"SearchApi did not answer ({type(exc).__name__})") from exc
+        finally:
+            logger.info(
+                "SearchApi search timed",
+                extra={
+                    "event": "searchapi.request.timed",
+                    "engine": params["engine"],
+                    "step": _step(params),
+                    "duration_ms": round((time.monotonic() - started) * 1000),
+                    "answered": answered,
+                },
+            )
+        return self._read(response)
 
     @staticmethod
     def _read(response: httpx.Response) -> dict[str, Any]:
@@ -559,7 +655,10 @@ class SearchApiClient:
         data = await self._ask(params)
         if data.get("error"):
             await asyncio.sleep(EMPTY_RETRY_SECONDS)
-            data = await self._ask(params)
+            try:
+                data = await self._ask(params)
+            except SearchLimitReached:
+                return data
             logger.info(
                 "SearchApi found nothing, so it was asked again",
                 extra={"event": "searchapi.empty_retry", "engine": params["engine"], "found": not data.get("error")},
@@ -667,6 +766,25 @@ class SearchApiClient:
         Google sends them only when separate tickets are allowed in the list.
         """
         return (await self.list_flights(replace(query, one_ticket=False))).insights
+
+    async def flight_calendar(self, query: FlightQuery, block: Block) -> dict[tuple[date, date], Decimal | None]:
+        """The lowest price of each pair of days in ``block``; None where nothing flies.
+
+        A pair the calendar has no price for is left out: unknown, which is not the same.
+        """
+        _refuse_made_up_prices()
+        params = query.params()
+        del params["sort_by"]
+        params |= {
+            "engine": "google_flights_calendar",
+            "outbound_date": block.depart_from.isoformat(),
+            "return_date": block.return_from.isoformat(),
+            "outbound_date_start": block.depart_from.isoformat(),
+            "outbound_date_end": block.depart_to.isoformat(),
+            "return_date_start": block.return_from.isoformat(),
+            "return_date_end": block.return_to.isoformat(),
+        }
+        return parse_flight_calendar(await self._get(params))
 
     async def search_flights(
         self,
@@ -804,6 +922,22 @@ class SearchApiClient:
     ) -> list[HotelSeller]:
         """Who sells one hotel for the stay."""
         return parse_hotel_sellers(await self._property(hotel_id, checkin, checkout, adults), adults)
+
+    async def hotel_calendar(
+        self, *, hotel_id: str, first: date, last: date, nights: int, adults: int = 2
+    ) -> dict[date, Decimal]:
+        """One room's price for ``nights`` nights, taxes and fees in, by check-in day. Days without one are left out."""
+        _refuse_made_up_prices()
+        params = {
+            "engine": "google_hotels_price_calendar",
+            "property_token": hotel_id,
+            "check_in_date_start": first.isoformat(),
+            "check_in_date_end": last.isoformat(),
+            "nights": str(nights),
+            "adults": str(adults),
+            "currency": "USD",
+        }
+        return parse_hotel_calendar(await self._get(params), nights)
 
     async def _property(self, hotel_id: str, checkin: str, checkout: str, adults: int) -> dict[str, Any]:
         params = {

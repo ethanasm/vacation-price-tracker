@@ -537,6 +537,22 @@ The env knobs are all in `.env.example`.
 `MOCK_PRICES=true` answers from `clients/price_mock.py` instead, with the provider
 stamp `mock`. It charges nothing and needs no key.
 
+## Comparing dates for a round trip
+
+`services/compare_weeks.py` finds the cheapest dates in a window of up to 60 days
+(3 to 14 nights, `services/compare_dates.py`). Nothing calls it yet: saving it, and
+the switch that turns it on, come next.
+
+- **Two steps.** SearchApi's price calendars give an estimate for each day to leave.
+  The best three are then priced like a tracked trip (`price_ticket`, the fare
+  rules, the hotel's sellers) and ranked again. Only those may be tracked. A price
+  nobody knows stays None, apart from "no flights".
+- **The hotel follows the flights:** check-in on the local day they land. The
+  estimate can't know that, so it counts a night too many after an overnight flight.
+- **A hard limit on requests**, repeats included: 25 with a hotel, 18 without
+  (`searchapi.Searches`). A date that fails gives its place to the next if enough are left.
+- SearchApi prices one room, so a hotel's total is that times the rooms.
+
 ## Trips as legs and tickets
 
 Multi-city trips are written as legs: `POST`/`PATCH /v1/trips` take `legs`
