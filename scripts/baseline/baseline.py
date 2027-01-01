@@ -464,7 +464,9 @@ async def normal_day(web: Traveler, temporal: Client, trip_id: str) -> None:
     result = await daily_run(temporal)
     expect("trips priced", result["trips_priced"], 3)
     expect(
-        "the stay that waited", prices((await web.trip(trip_id))[0]), {"flights": 1700, "hotel": 2110, "total": 3810}
+        "the trip the next morning",
+        prices((await web.trip(trip_id))[0]),
+        {"flights": 1700, "hotel": 2110, "total": 3810},
     )
     await settle(temporal)
     sweeping = False
@@ -473,7 +475,7 @@ async def normal_day(web: Traveler, temporal: Client, trip_id: str) -> None:
 
 
 async def full_month(web: Traveler, user_id: uuid.UUID, trip_id: str) -> None:
-    print("A whole month ahead: what the flat reservation leaves for edits")
+    print("A whole month ahead: what the coming checks leave for edits")
 
     async def ends(days: int) -> Any:
         async with AsyncSessionLocal() as session:
@@ -487,20 +489,18 @@ async def full_month(web: Traveler, user_id: uuid.UUID, trip_id: str) -> None:
     assert allowance is not None
     price = spend.usd(spend.FLAT_CALL_PRICES[spend.SEARCHAPI])
     expect("searches the plan buys", allowance.searches_micros // price, 900)
-    expect("searches set aside for the checks to come", allowance.checks_micros // price, 783)
+    expect(
+        "searches set aside for the checks to come", allowance.checks_micros // price, 549
+    )  # 29 days of 7, 6 and 5, and a twentieth more.
     expect("searches used before the edit", len(sent), 89)
-    repriced = 0
-    for check_out in ["2027-09-27", "2027-09-28"] * 4:
+    for check_out in ("2027-09-27", "2027-09-28", "2027-09-27", "2027-09-28", "2027-09-27"):
         await web.call("PATCH", f"/trips/{trip_id}", hotel_prefs={**STAY, "check_out": check_out})
         await web.checked(trip_id)
         trip, _ = await web.trip(trip_id)
-        if trip["hotel_check"] == "waiting":
+        if prices(trip)["hotel"] is None:
             break
-        repriced += 1
-    expect("stay changes priced before one has to wait", repriced, 4)
-    expect(
-        "the one that waits", [check_out, prices(trip)], ["2027-09-27", {"flights": 1700, "hotel": None, "total": None}]
-    )
+    # Until 2027-01-01 every check kept nine searches, and this fifth change waited for the next morning.
+    expect("the fifth stay change is priced too", prices(trip), {"flights": 1700, "hotel": 2110, "total": 3810})
     await ends(21)
 
 

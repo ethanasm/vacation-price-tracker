@@ -473,11 +473,14 @@ class SearchApiClient:
             raise GlobalBudgetExceeded("Price checks reached today's search limit. They start again at midnight UTC.")
 
     async def _send(self, params: Mapping[str, str]) -> dict[str, Any]:
-        """One metered request. A failed one is given back to the user: SearchApi bills only answers."""
+        """One metered request. One that SearchApi refused or failed is given back to the user.
+
+        One that got no answer is not: SearchApi still bills it (measured 2027-01-01).
+        """
         key = self._api_key or settings.searchapi_key
         if not key:
             raise SearchApiNotConfigured("SEARCHAPI_KEY is not set")
-        async with spend.paid_call(PROVIDER_NAME):
+        async with spend.paid_call(PROVIDER_NAME) as charge:
             await self._charge_app()  # Second, so a user past their own cap uses none of the shared searches.
             started, answered = time.monotonic(), False
             try:
@@ -485,6 +488,7 @@ class SearchApiClient:
                     response = await client.get(BASE_URL, params=params, headers={"Authorization": f"Bearer {key}"})
                 answered = True
             except httpx.HTTPError as exc:
+                charge.unanswered = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout)
                 raise SearchApiTransientError(f"SearchApi did not answer ({type(exc).__name__})") from exc
             finally:
                 logger.info(

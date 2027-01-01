@@ -18,12 +18,16 @@ from app.core.security import create_access_token
 from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
+from app.models.trip_leg import TripLeg, TripTicket
+from app.models.trip_prefs import TripHotelPrefs
+from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.routers.account import get_plan
 from app.routers.auth import UserResponse
 from app.routers.trips import update_trip_status
 from app.schemas.trip import TripStatusUpdate
 from app.services import account_deletion, accounts
+from app.services.check_plan import check_shapes, plan_check
 from app.tools.pause_resume import ResumeTripTool
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -437,10 +441,107 @@ async def test_searches_for_the_coming_daily_checks_are_kept(test_session, monke
 
     assert subject.allowance is not None
     assert subject.plan == "paid"
-    assert subject.allowance.checks_micros == 10 * 2 * 9 * SEARCH
+    kept = subject.allowance.checks_micros
+    assert kept > 0
     assert subject.allowance.limit(SEARCHAPI, daily_check=True) == 900 * SEARCH
-    assert subject.allowance.limit(SEARCHAPI, daily_check=False) == 720 * SEARCH
+    assert subject.allowance.limit(SEARCHAPI, daily_check=False) == 900 * SEARCH - kept
     assert subject.allowance.limit(GROQ, daily_check=False) == spend.usd(0.25)
+
+
+async def _trip_to_check(session, user: User, tickets: list[list[str | None]], **fields) -> Trip:
+    """A trip with these tickets, each given as the picks of its flights. The hotel is tracked only on request."""
+    days = {"depart_date": date(2027, 6, 1), "return_date": date(2027, 6, 8), "track_hotels": False}
+    trip = Trip(
+        user_id=user.id, name=uuid.uuid4().hex, origin_airport="SFO", destination_code="MCO", **(days | fields)
+    )
+    session.add(trip)
+    await session.flush()
+    position = 0
+    for number, picks in enumerate(tickets):
+        ticket = TripTicket(trip_id=trip.id, position=number, kind="round_trip" if len(picks) > 1 else "one_way")
+        session.add(ticket)
+        await session.flush()
+        for pick in picks:
+            session.add(
+                TripLeg(
+                    trip_id=trip.id,
+                    ticket_id=ticket.id,
+                    position=position,
+                    origin="SFO",
+                    destination="MCO",
+                    depart_date=trip.depart_date,
+                    picked_key=pick,
+                )
+            )
+            position += 1
+    await session.commit()
+    return trip
+
+
+@pytest.mark.asyncio
+async def test_each_trip_keeps_what_its_own_checks_need(test_session, monkeypatch):
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda _end, _now: 10)
+    monkeypatch.setattr(plans, "RETRIES_KEPT", 0)
+    await _switch_on(test_session)
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=10))
+
+    async def kept() -> int:
+        subject = await accounts.billing_subject(test_session, user.id, user.email)
+        assert subject.allowance is not None
+        return subject.allowance.checks_micros // SEARCH
+
+    one_way = await _trip_to_check(test_session, user, [[None]], return_date=None)
+    assert await kept() == 10 * 4  # The list, two seller lookups and the price level.
+    leg = (await test_session.execute(select(TripLeg).where(TripLeg.trip_id == one_way.id))).scalar_one()
+    leg.picked_key = "picked"
+    await test_session.commit()
+    assert await kept() == 10 * 3
+    split = await _trip_to_check(test_session, user, [[None]] * 5, track_hotels=True)
+    test_session.add(
+        TripHotelPrefs(trip_id=split.id, rooms=1, adults_per_room=2, picked_hotel_key="h", preferred_room_types=["suite"])
+    )
+    await test_session.commit()
+    assert await kept() == 10 * (3 + 14)  # Past the nine a check usually fits in.
+    one_way.status = TripStatus.PAUSED
+    await test_session.commit()
+    assert await kept() == 10 * 14
+    for kind in ("flight", "hotel"):
+        test_session.add(
+            TripPurchase(trip_id=split.id, kind=kind, price=Decimal(900), purchased_on=date(2027, 1, 1), label="Bought")
+        )
+    await test_session.commit()
+    assert await kept() == 0
+
+
+@pytest.mark.asyncio
+async def test_only_covered_trips_keep_searches(test_session, monkeypatch):
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda _end, _now: 20)
+    await _switch_on(test_session)
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=10))
+    for number in range(5):
+        await _trip_to_check(test_session, user, [["a"]], return_date=None, created_at=NOW + timedelta(minutes=number))
+    subject = await accounts.billing_subject(test_session, user.id, user.email)
+    assert subject.allowance is not None
+    assert subject.allowance.checks_micros == (20 * 3 * 3 + 9) * SEARCH  # And one in twenty for a search sent twice.
+
+
+@pytest.mark.asyncio
+async def test_checks_end_with_the_trip_or_the_period(test_session, monkeypatch):
+    monkeypatch.setattr(settings, "daily_refresh_cron", "0 6 * * *")
+    monkeypatch.setattr(settings, "price_check_timezone", "UTC")
+    monkeypatch.setattr(plans, "RETRIES_KEPT", 0)
+    user = await _user(test_session)
+    start = datetime(2027, 5, 20, 12, tzinfo=UTC)
+    account = accounts.Account(user.id, "subscribed", plans.STANDARD, (start, start + timedelta(days=30)))
+    trip = await _trip_to_check(test_session, user, [["a", "b"]])
+    a_check = plan_check((await check_shapes(test_session, [trip.id]))[trip.id]).searches
+    # May 21 to June 8, the day home included.
+    assert await accounts.searches_to_come(test_session, account, start) == 19 * a_check
+    trip.return_date = date(2027, 9, 1)
+    await test_session.commit()
+    assert await accounts.searches_to_come(test_session, account, start) == 30 * a_check
 
 
 def _subject(searches: int, *, kept: int = 0, daily_check: bool = False) -> spend.Subject:

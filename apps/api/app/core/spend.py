@@ -735,6 +735,8 @@ class PaidReservation:
     recorded: int = 0
     #: The call has ended and its cost is in the day's logged Groq use.
     closed: bool = False
+    #: The request went out and no answer came, so the API may bill it: an error keeps the charge.
+    unanswered: bool = False
 
 
 async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
@@ -853,7 +855,8 @@ async def paid_call(api: str) -> AsyncIterator[PaidReservation]:
     """Charge one flat-priced call to the current subject. The seam for new paid APIs.
 
     The price comes from :data:`FLAT_CALL_PRICES`. The charge stands when the
-    block completes or is cancelled, and is given back when it raises.
+    block completes, is cancelled, or ends ``unanswered``, and is given back when
+    it raises otherwise.
     """
     if api not in FLAT_CALL_PRICES:
         logger.error("No price for paid API", extra={"event": "spend.unpriced", "api": api})
@@ -867,7 +870,7 @@ async def paid_call(api: str) -> AsyncIterator[PaidReservation]:
         await settle_paid(reservation, price)
         raise
     except BaseException:
-        await release_paid(reservation)
+        await settle_paid(reservation, price if reservation.unanswered else 0)
         raise
     await settle_paid(reservation, price)
 

@@ -5,6 +5,7 @@ import json
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -71,10 +72,11 @@ def wire(monkeypatch):
         async def paid_call(api):
             assert api == "searchapi"
             wire.charged += 1
+            charge = SimpleNamespace(unanswered=False)
             try:
-                yield
+                yield charge
             except Exception:  # A cancelled search stays charged, as in ``spend.paid_call``.
-                wire.refunded += 1
+                wire.refunded += not charge.unanswered
                 raise
 
         async def budget(metric, amount, limit):
@@ -190,7 +192,14 @@ async def test_a_blip_is_retried_and_each_try_is_metered(wire):
     sent = wire((503, "busy"), httpx.ReadTimeout("slow"), load("mc3-book"))
     sellers = await SearchApiClient().list_sellers(ROUND_TRIP, "tok")
     assert sellers.fares and sent.params["booking_token"] == "tok"
-    assert (sent.charged, sent.refunded) == (3, 2)
+    assert (sent.charged, sent.refunded) == (3, 1)
+
+
+@pytest.mark.parametrize(("error", "refunded"), [(httpx.ConnectError, 1), (httpx.ConnectTimeout, 1), (httpx.ReadError, 0)])
+async def test_a_search_that_went_out_stays_charged_without_an_answer(wire, error, refunded):
+    sent = wire(error("gone"), load("mc3-book"))
+    await SearchApiClient().list_sellers(ROUND_TRIP, "tok")
+    assert (sent.charged, sent.refunded) == (2, refunded)
 
 
 async def _silent(wire, monkeypatch, *answers, silent=1):

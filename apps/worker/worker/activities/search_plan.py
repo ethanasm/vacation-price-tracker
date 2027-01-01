@@ -7,94 +7,29 @@ checks still to run today leave over.
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from app.core import plans, spend
+from app.core import spend
 from app.core.admission import may_use_app
 from app.core.config import settings
 from app.core.schedules import times
 from app.models.trip import Trip
-from app.models.trip_leg import TripLeg, TripTicket
-from app.models.trip_prefs import TripHotelPrefs
 from app.models.user import User
 from app.services.accounts import load_accounts, uncovered_trips
-from app.services.searchapi_pricing import OPEN_LOOKUPS
+from app.services.check_plan import HAS_SIDE_TO_TRACK, CheckPlan, CheckShape, check_shapes, plan_check
 from sqlalchemy import select
 
-from worker.activities.trips import HAS_SIDE_TO_TRACK, INACTIVE_STATUSES, _still_tracking, failed_checks
+from worker.activities.trips import INACTIVE_STATUSES, failed_checks
 
 if TYPE_CHECKING:
     from worker.types import TripDetails
 
-# SearchApi hotel lists: 20 places a page, vacation rentals among them.
-HOTEL_PAGES = 3
-# Each is a paid search, made only for a trip that asks for a room type or a view.
-ROOM_LOOKUPS = 8
 # The longest the daily run and a retry run are given before their checks stop counting as still to run.
 RUN_TAKES = timedelta(hours=4)
 RETRY_TAKES = timedelta(hours=1)
-
-
-@dataclass(frozen=True)
-class CheckShape:
-    """What decides how many searches a trip's check needs."""
-
-    exempt: bool
-    #: For each ticket, its flights and whether all of them are picked.
-    tickets: tuple[tuple[int, bool], ...] = ()
-    flights: bool = False
-    hotels: bool = False
-    rooms: bool = False
-    picked_hotel: bool = False
-
-
-@dataclass(frozen=True)
-class CheckPlan:
-    """How far a trip's check looks, and the searches that takes in the usual case."""
-
-    searches: int
-    open_lookups: int
-    insights: bool
-    hotel_pages: int
-    #: Of the cheapest hotels. The picked one's rooms are looked up besides.
-    room_lookups: int
-
-
-def plan_check(shape: CheckShape) -> CheckPlan:
-    """An exempt owner's check looks as far as it can; anyone else's fits ``check_searches``.
-
-    What a check cannot do without comes first: every flight list, the seller
-    lookups, and every page of hotels when one is picked, or it could go unlisted.
-    What is left goes to the route's price level, then to more rooms or hotels.
-    Nothing here follows the flight picks, so a pick never changes how many
-    hotels are compared.
-    """
-    legs, tickets = sum(count for count, _ in shape.tickets), len(shape.tickets)
-    if shape.exempt:
-        needed = legs + OPEN_LOOKUPS * tickets + 1 if shape.flights else 0
-        if shape.hotels:
-            # The picked hotel's rooms are looked up as well when it isn't among the cheapest.
-            needed += HOTEL_PAGES + (ROOM_LOOKUPS + shape.picked_hotel if shape.rooms else 0)
-        return CheckPlan(needed, OPEN_LOOKUPS, True, HOTEL_PAGES, ROOM_LOOKUPS)
-    limit = plans.STANDARD.check_searches
-    # Two are kept for a hotel page and a hotel's rooms, so hotel settings never change a flight's price.
-    lookups = 2 if legs + 2 * tickets + 2 <= limit else 1
-    pages = 0 if not shape.hotels else HOTEL_PAGES if shape.picked_hotel else 1
-    rooms = int(shape.hotels and shape.rooms)
-    left = max(0, limit - legs - lookups * tickets - pages - rooms)
-    insights = shape.flights and left > 0
-    left -= insights
-    if rooms:
-        rooms += min(ROOM_LOOKUPS - rooms, left)
-    elif pages:
-        pages += min(HOTEL_PAGES - pages, left)
-    sellers = sum(1 if picked else lookups for _, picked in shape.tickets)
-    needed = legs + sellers + insights + pages + rooms
-    return CheckPlan(needed, lookups, insights, pages, rooms - (shape.picked_hotel and rooms > 0))
 
 
 def trip_plan(trip: TripDetails) -> CheckPlan:
@@ -129,52 +64,26 @@ async def tracked_trips(session: Any) -> list[TripNeed]:
     """Every trip the daily run checks, with what its check needs."""
     rows = (
         await session.execute(
-            select(
-                Trip.id,
-                User,
-                _still_tracking(Trip.track_flights, "flight"),
-                _still_tracking(Trip.track_hotels, "hotel"),
-                TripHotelPrefs.preferred_room_types,
-                TripHotelPrefs.preferred_views,
-                TripHotelPrefs.picked_hotel_key,
-            )
+            select(Trip.id, User)
             .join(User, User.id == Trip.user_id)
-            .outerjoin(TripHotelPrefs, TripHotelPrefs.trip_id == Trip.id)
             .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
         )
     ).all()
-    accounts = await load_accounts(session, [row[1] for row in rows])
+    accounts = await load_accounts(session, [user for _, user in rows])
     uncovered = await uncovered_trips(session, accounts.values())
     admitted = [
-        row
-        for row in rows
-        if may_use_app(email=row[1].email, approved=row[1].approved)
-        and accounts[row[1].id].may_check
-        and row[0] not in uncovered
+        (trip_id, user)
+        for trip_id, user in rows
+        if may_use_app(email=user.email, approved=user.approved)
+        and accounts[user.id].may_check
+        and trip_id not in uncovered
     ]
-    picks = await _picks(session, [row[0] for row in admitted])
-    needs = []
-    for trip_id, user, flights, hotels, room_types, views, picked_hotel in admitted:
-        exempt = spend.is_exempt_email(user.email)
-        tickets = tuple((len(p), all(p)) for p in picks[trip_id].values()) if flights else ()
-        shape = CheckShape(
-            exempt, tickets, bool(flights), bool(hotels), bool(room_types or views), bool(picked_hotel)
-        )
-        needs.append(TripNeed(trip_id, exempt, len(tickets), plan_check(shape).searches))
-    return needs
-
-
-async def _picks(session: Any, trip_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, dict[uuid.UUID, list[str | None]]]:
-    """Each trip's live tickets, with the pick of each of their flights."""
-    found: dict[uuid.UUID, dict[uuid.UUID, list[str | None]]] = defaultdict(lambda: defaultdict(list))
-    rows = await session.execute(
-        select(TripLeg.trip_id, TripLeg.ticket_id, TripLeg.picked_key)
-        .join(TripTicket, TripTicket.id == TripLeg.ticket_id)
-        .where(TripLeg.trip_id.in_(list(trip_ids)), TripLeg.retired_at.is_(None), TripTicket.retired_at.is_(None))
-    )
-    for trip_id, ticket_id, pick in rows:
-        found[trip_id][ticket_id].append(pick)
-    return found
+    exempt = {trip_id for trip_id, user in admitted if spend.is_exempt_email(user.email)}
+    shapes = await check_shapes(session, [trip_id for trip_id, _ in admitted], exempt=exempt)
+    return [
+        TripNeed(trip_id, shape.exempt, len(shape.tickets), plan_check(shape).searches)
+        for trip_id, shape in shapes.items()
+    ]
 
 
 def _not_done_since(now: datetime) -> datetime | None:
