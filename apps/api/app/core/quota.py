@@ -3,8 +3,8 @@
 This module's design was extracted into the standalone `mcp-budget-governor`
 package and is now adopted back: the Lua, the key scheme, the day-bucketed
 self-expiry, and the gated/ungated split live in the library, and this module is
-the vpt-shaped adapter over it. The public functions, their signatures, their
-fail-open behaviour, and the Axiom events the observability catalog documents
+the vpt-shaped adapter over it. The request quotas fail open; the app's own budget
+(:func:`incr_and_check_global_budget`) fails closed. The public functions and the Axiom events the observability catalog documents
 (`quota.daily_exceeded` is the middleware's; `budget.breaker_tripped` and
 `quota.release_failed` are emitted here) are all unchanged — callers and
 dashboards should not notice the swap.
@@ -35,11 +35,11 @@ with the limit name) where this module used to log `quota.check_failed` /
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from mcp_budget_governor import (
     Context,
+    FailMode,
     Governor,
     Limit,
     Policy,
@@ -89,10 +89,10 @@ def _daily_limit(resource: str, cap: int) -> Limit:
 
 
 def _budget_limit(metric: str, cap: int) -> Limit:
-    """The global daily budget for one metric ('groq_tokens', ...). Ungated —
-    spend already incurred is always recorded — and a breaker by role."""
+    """The app's daily budget for one metric ('searchapi_searches', ...). What does not fit, or
+    cannot be counted because Redis is down, is refused."""
     return Limit(
-        metric, cap=cap, window=Window.DAY, unit=Unit.TOKENS, breaker=True, gated=False
+        metric, cap=cap, window=Window.DAY, unit=Unit.TOKENS, breaker=True, fail_mode=FailMode.CLOSED
     )
 
 
@@ -174,39 +174,36 @@ async def incr_and_check_global_budget(
     With ``keep``, the last ``keep`` of the limit are for someone else: an amount
     that would use them is refused and not counted.
 
-    Returns ``(within_budget, total_after_increment)``. Fails open as
-    ``(True, 0)`` when Redis is unavailable. Logs ``budget.breaker_tripped`` on
-    the increment that trips the breaker — exactly once per window — so the
-    operator has a signal in stdout and Axiom.
+    An amount that does not fit is refused and not counted, so the total is what was
+    let through. Returns ``(within_budget, total)``. Logs ``budget.breaker_tripped`` when
+    the last of the limit is taken, once per window, so the operator has a signal in
+    stdout and Axiom.
+
+    Raises:
+        BackendUnavailable: Redis cannot answer. Nothing may be spent on a count nobody can read.
     """
-    budget = _budget_limit(metric, limit)
-    if keep:
-        # In one step, so that a refused amount never takes room from the ones it is kept for.
-        rest = replace(budget, cap=max(0, limit - keep), gated=True)
-        decision = await _governor(rest, now).check(amount=amount)
-        if metric not in decision.remaining:
-            return True, 0
-        total = rest.cap - decision.remaining[metric]
-        if decision.allowed and metric in limits.LIMITS:
-            await limits.observe(metric, total, limit, now=now)
-        return decision.allowed, total
-    result = await _governor(budget, now).meter(metric, amount)
-    if result.crossed:
+    # In one step, so that a refused amount never takes room from the ones it is kept for.
+    rest = _budget_limit(metric, max(0, limit - keep))
+    decision = await _governor(rest, now).check(amount=amount)
+    total = rest.cap - decision.remaining[metric]
+    if not decision.allowed:
+        return False, total
+    if total >= limit:
         logger.warning(
             "Global budget breaker tripped: metric=%s total=%s limit=%s",
             metric,
-            result.total,
+            total,
             limit,
             extra={
                 "event": "budget.breaker_tripped",
                 "metric": metric,
-                "total": result.total,
+                "total": total,
                 "limit": limit,
             },
         )
     if metric in limits.LIMITS:
-        await limits.observe(metric, result.total, limit, now=now)
-    return result.within, result.total
+        await limits.observe(metric, total, limit, now=now)
+    return True, total
 
 
 async def global_budget_used(metric: str, *, now: datetime | None = None) -> int:

@@ -217,6 +217,12 @@ async def searches_due(session: Any, trips: Iterable[TripNeed], now: datetime | 
     return sum(trip.searches for trip in await _due(session, trips, now))
 
 
+async def due_today(session: Any, trips: Iterable[TripNeed], user_id: uuid.UUID, now: datetime) -> tuple[int, int]:
+    """Searches today's remaining scheduled checks take with no flight picked: the whole app's, and this user's own."""
+    due = await _due(session, trips, now)
+    return sum(trip.most for trip in due), sum(trip.most for trip in due if trip.user_id == user_id)
+
+
 async def kept_for_checks(session: Any, user_id: uuid.UUID | str, now: datetime | None = None) -> spend.Kept:
     """Today's searches that only scheduled checks may use: the whole app's, and of those this user's own."""
     due = await _due(session, await tracked_trips(session, now), now)

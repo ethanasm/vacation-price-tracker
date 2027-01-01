@@ -12,12 +12,13 @@ reset quota).
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from functools import partial
 from unittest.mock import AsyncMock
 
 import pytest
 from app.core import quota
 from app.core.cache_keys import CacheTTL
-from mcp_budget_governor import AccumulateResult, ConsumeResult
+from mcp_budget_governor import BackendUnavailable, ConsumeResult, MemoryBackend
 
 NOON = datetime(2026, 6, 23, 12, 0, 0, tzinfo=UTC)
 
@@ -141,66 +142,27 @@ async def test_release_swallows_redis_errors(monkeypatch, caplog):
 
 
 @pytest.mark.asyncio
-async def test_global_budget_within(monkeypatch):
-    accumulate = AsyncMock(
-        return_value=AccumulateResult(within=True, total=500, crossed=False)
-    )
-    monkeypatch.setattr(quota._backend, "accumulate", accumulate)
-
-    within, total = await quota.incr_and_check_global_budget(
-        "groq_tokens", 500, 1000, now=NOON
-    )
-    assert (within, total) == (True, 500)
-
-    key = accumulate.await_args.args[0]
-    assert key == "mcpbg:groq_tokens:global:20260623"
-
-
-@pytest.mark.asyncio
-async def test_global_budget_trips_and_logs_once(monkeypatch, caplog):
-    accumulate = AsyncMock(
-        return_value=AccumulateResult(within=False, total=1200, crossed=True)
-    )
-    monkeypatch.setattr(quota._backend, "accumulate", accumulate)
+async def test_global_budget_counts_only_what_fits(monkeypatch, caplog):
+    backend = MemoryBackend()
+    monkeypatch.setattr(quota, "_backend", backend)
+    take = partial(quota.incr_and_check_global_budget, "searches", now=NOON)
 
     with caplog.at_level("WARNING"):
-        within, total = await quota.incr_and_check_global_budget(
-            "groq_tokens", 600, 1000, now=NOON
-        )
-    assert (within, total) == (False, 1200)
-    # Two records fire: the library's own governor.breaker_tripped and the
-    # vpt-catalogued budget.breaker_tripped this adapter preserves. Dashboards
-    # key on the latter, so that is the one pinned here.
-    events = [getattr(record, "event", None) for record in caplog.records]
-    assert "budget.breaker_tripped" in events
+        assert await take(9, 10) == (True, 9)
+        assert await take(1, 10, keep=1) == (False, 9)
+        assert not caplog.records
+        assert await take(1, 10) == (True, 10)
+        assert [await take(1, 10) for _ in range(3)] == [(False, 10)] * 3
+    # Once, when the last one is taken: dashboards key on it.
+    assert [getattr(r, "event", None) for r in caplog.records] == ["budget.breaker_tripped"]
+    assert await backend.peek("mcpbg:searches:global:20260623") == 10
 
 
 @pytest.mark.asyncio
-async def test_global_budget_over_does_not_relog_after_trip(monkeypatch, caplog):
-    # `crossed` is computed atomically in the backend: only the increment that
-    # takes the total over the line reports it, so later calls stay quiet.
-    accumulate = AsyncMock(
-        return_value=AccumulateResult(within=False, total=1800, crossed=False)
-    )
-    monkeypatch.setattr(quota._backend, "accumulate", accumulate)
-
-    with caplog.at_level("WARNING"):
-        within, total = await quota.incr_and_check_global_budget(
-            "groq_tokens", 600, 1000, now=NOON
-        )
-    assert (within, total) == (False, 1800)
-    assert not caplog.records
-
-
-@pytest.mark.asyncio
-async def test_global_budget_fails_open_on_redis_error(monkeypatch):
-    monkeypatch.setattr(
-        quota._backend, "accumulate", AsyncMock(side_effect=RuntimeError("redis down"))
-    )
-    within, total = await quota.incr_and_check_global_budget(
-        "groq_tokens", 500, 1000, now=NOON
-    )
-    assert (within, total) == (True, 0)
+async def test_global_budget_fails_closed_on_redis_error(monkeypatch):
+    monkeypatch.setattr(quota._backend, "consume", AsyncMock(side_effect=RuntimeError("redis down")))
+    with pytest.raises(BackendUnavailable):
+        await quota.incr_and_check_global_budget("searches", 1, 1000, now=NOON)
 
 
 # =============================================================================

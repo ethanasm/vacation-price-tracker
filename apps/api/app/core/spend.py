@@ -48,6 +48,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
@@ -377,11 +379,16 @@ def _price_check_limit_error(retry_after: int | None = None) -> DailyLimitReache
     )
 
 
-def _kept_error(subject: Subject) -> DailyLimitReached:
+def _kept_error(subject: Subject, api: str = SEARCHAPI) -> DailyLimitReached:
     """What is left today is for the scheduled checks, and some of it may be free again after them."""
+    wait = subject.kept.wait or _seconds_to_utc_midnight()
+    if api != SEARCHAPI:
+        return DailyLimitReached(
+            "assistant", wait, "The rest of today's assistant limit is kept for the daily price update. Try again after it."
+        )
     return DailyLimitReached(
         "price_checks",
-        subject.kept.wait or _seconds_to_utc_midnight(),
+        wait,
         "Today's remaining price checks are kept for the daily update. Try again after it.",
     )
 
@@ -390,19 +397,31 @@ async def _only_kept_is_left(subject: Subject, micros: int) -> bool:
     """Whether the user's dollar cap would pay for this if nothing were kept for the scheduled checks."""
     if not subject.kept.own or subject.exempt:
         return False
-    report = await _governor(_user_usd_limit()).status(_context(subject))
+    try:
+        report = await _governor(_user_usd_limit()).status(_context(subject))
+    except BackendUnavailable as exc:
+        raise _unavailable(exc) from exc
     return report[USER_USD]["remaining"] >= micros
 
 
 # --- Plan allowances ---------------------------------------------------------------
 
 
-#: In one step, so that a call cut off half way leaves no half-done count.
+#: In one step, so that a call cut off half way leaves no half-done count. The second key says that this hold was made.
 HOLD_ALLOWANCE_LUA = """
 local used = tonumber(redis.call('GET', KEYS[1]) or '0')
-if ARGV[2] ~= '' and used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then return 0 end
+if used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then return 0 end
 redis.call('INCRBY', KEYS[1], ARGV[1])
 redis.call('EXPIREAT', KEYS[1], ARGV[3])
+redis.call('SET', KEYS[2], '1', 'EX', ARGV[4])
+return 1
+"""
+
+#: Counts once, and only for a hold that was made: it can be sent again, and for a hold whose answer never came.
+CORRECT_ALLOWANCE_LUA = """
+if redis.call('DEL', KEYS[2]) == 0 then return 0 end
+redis.call('INCRBY', KEYS[1], ARGV[1])
+redis.call('EXPIREAT', KEYS[1], ARGV[2])
 return 1
 """
 
@@ -413,13 +432,16 @@ class AllowanceStore:
     def __init__(self, redis: Any) -> None:
         self._redis = redis
 
-    async def hold(self, key: str, micros: int, limit: int, ends_at: int) -> bool:
+    async def hold(self, key: str, micros: int, limit: int, ends_at: int, hold: str) -> bool:
         """Add to the total if it stays within ``limit``. The key outlives its period by a day."""
-        return bool(await self._redis.eval(HOLD_ALLOWANCE_LUA, 1, key, micros, limit, ends_at + 86_400))
+        keys = key, f"{key}:{hold}"
+        return bool(
+            await self._redis.eval(HOLD_ALLOWANCE_LUA, 2, *keys, micros, limit, ends_at + 86_400, 2 * OWED_SECONDS)
+        )
 
-    async def add(self, key: str, micros: int, ends_at: int) -> None:
-        """Correct the total after a hold."""
-        await self._redis.eval(HOLD_ALLOWANCE_LUA, 1, key, micros, "", ends_at + 86_400)
+    async def add(self, key: str, micros: int, ends_at: int, hold: str) -> None:
+        """Correct the total once for ``hold``. Nothing changes if it was corrected before or never made."""
+        await self._redis.eval(CORRECT_ALLOWANCE_LUA, 2, key, f"{key}:{hold}", micros, ends_at + 86_400)
 
     async def used(self, key: str) -> int:
         return int(await self._redis.get(key) or 0)
@@ -441,16 +463,20 @@ class MemoryAllowanceStore:
 
     def __init__(self) -> None:
         self._totals: dict[str, int] = {}
+        self._holds: set[str] = set()
 
-    async def hold(self, key: str, micros: int, limit: int, ends_at: int) -> bool:
+    async def hold(self, key: str, micros: int, limit: int, ends_at: int, hold: str) -> bool:
         if self._totals.get(key, 0) + micros > limit:
             return False
-        await self.add(key, micros, ends_at)
+        self._holds.add(hold)
+        self._totals[key] = self._totals.get(key, 0) + micros
         return True
 
-    async def add(self, key: str, micros: int, ends_at: int) -> None:
+    async def add(self, key: str, micros: int, ends_at: int, hold: str) -> None:
         del ends_at
-        self._totals[key] = self._totals.get(key, 0) + micros
+        if hold in self._holds:
+            self._holds.remove(hold)
+            self._totals[key] = self._totals.get(key, 0) + micros
 
     async def used(self, key: str) -> int:
         return self._totals.get(key, 0)
@@ -461,6 +487,34 @@ class MemoryAllowanceStore:
 
 
 _allowances: AllowanceStore | MemoryAllowanceStore = AllowanceStore(redis_client)
+
+
+#: How long a correction that failed is tried again.
+OWED_SECONDS = 86_400
+
+
+@dataclass(frozen=True)
+class _Correction:
+    """A change to an allowance that Redis has not confirmed yet."""
+
+    key: str
+    micros: int
+    ends_at: int
+    hold: str
+    made_at: float = field(default_factory=time.time)
+
+
+#: Corrections still to make, in this process only: one that is lost over-counts.
+_owed: list[_Correction] = []
+
+
+async def _make_corrections(key: str) -> None:
+    """Try again what failed for ``key``, before its total is read. Raises what Redis raises."""
+    for owed in [owed for owed in _owed if owed.key == key]:
+        if time.time() - owed.made_at < OWED_SECONDS:
+            await _allowances.add(owed.key, owed.micros, owed.ends_at, owed.hold)
+        if owed in _owed:  # Another call may have made it meanwhile.
+            _owed.remove(owed)
 
 
 def _allowance_key(subject: Subject, api: str) -> str:
@@ -478,16 +532,24 @@ def _allowance_error(subject: Subject, api: str) -> AllowanceUsedUp:
     )
 
 
-async def _hold_allowance(subject: Subject, api: str, micros: int) -> None:
-    """Take ``micros`` from the plan's allowance, or refuse."""
+async def _hold_allowance(subject: Subject, api: str, micros: int) -> str:
+    """Take ``micros`` from the plan's allowance, or refuse. Returns the hold's name, to correct it by."""
+    hold = uuid.uuid4().hex
     if subject.allowance is None:
-        return
+        return hold
     key, ends_at = _allowance_key(subject, api), subject.allowance.ends_at
+    limit = subject.allowance.limit(api, daily_check=subject.daily_check)
     try:
-        if await _allowances.hold(key, micros, subject.allowance.limit(api, daily_check=subject.daily_check), ends_at):
-            return
+        await _make_corrections(key)
+        try:
+            held = await _allowances.hold(key, micros, limit, ends_at, hold)
+        except BaseException:
+            _owed.append(_Correction(key, -micros, ends_at, hold))  # It may have been made.
+            raise
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
+    if held:
+        return hold
     logger.info(
         "Plan allowance used up",
         extra={"event": "spend.allowance_used_up", "user_id": subject.user_id, "api": api, "limit": "plan"},
@@ -495,12 +557,16 @@ async def _hold_allowance(subject: Subject, api: str, micros: int) -> None:
     raise _allowance_error(subject, api)
 
 
-async def _settle_allowance(subject: Subject, api: str, delta_micros: int) -> None:
-    """Correct what was held to the real cost. Best effort: a hold that stays over-counts."""
+async def _settle_allowance(subject: Subject, api: str, delta_micros: int, hold: str) -> None:
+    """Correct what was held to the real cost. One that fails or is cut off is made before the total is used again."""
     if subject.allowance is None or not delta_micros:
         return
+    correction = _Correction(_allowance_key(subject, api), delta_micros, subject.allowance.ends_at, hold)
+    _owed.append(correction)
     try:
-        await _allowances.add(_allowance_key(subject, api), delta_micros, subject.allowance.ends_at)
+        await _allowances.add(correction.key, correction.micros, correction.ends_at, correction.hold)
+        if correction in _owed:  # A read meanwhile may have made it.
+            _owed.remove(correction)
     except (RedisError, OSError) as exc:
         logger.warning(
             "Could not settle a plan's allowance",
@@ -514,6 +580,7 @@ async def _allowance_left(subject: Subject, api: str) -> int | None:
     if subject.allowance is None:
         return None
     try:
+        await _make_corrections(_allowance_key(subject, api))
         used = await _allowances.used(_allowance_key(subject, api))
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
@@ -762,11 +829,15 @@ class PaidReservation:
     user: Reservation | None
     backstop: Reservation
     groq: Reservation | None = None
+    #: Names what the plan's allowance holds for it.
+    hold: str = ""
     #: The UTC day the reservation was taken on, and what the ledger holds for it.
     day: str = field(default_factory=utc_day)
     recorded: int = 0
     #: The call has ended and its cost is in the day's logged Groq use.
     closed: bool = False
+    #: The request may have gone out. Cleared by a caller with something left to do first.
+    sent: bool = True
     #: The request went out and no answer came, so the API may bill it: an error keeps the charge.
     unanswered: bool = False
 
@@ -786,17 +857,20 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
         MeterUnavailable: Redis cannot answer.
     """
     subject = _require_subject(api)
-    await _hold_allowance(subject, api, estimate_micros)
+    hold = await _hold_allowance(subject, api, estimate_micros)
     try:
-        return await _reserve_limits(api, subject, estimate_micros)
+        reservation = await _reserve_limits(api, subject, estimate_micros)
     except BaseException:
-        await _settle_allowance(subject, api, -estimate_micros)
+        with anyio.move_on_after(KEEP_PAID_TIMEOUT_SECONDS, shield=True):
+            await _settle_allowance(subject, api, -estimate_micros, hold)
         raise
+    reservation.hold = hold
+    return reservation
 
 
 async def _reserve_limits(api: str, subject: Subject, estimate_micros: int) -> PaidReservation:
-    # Chat shares the dollar cap and leaves the searches alone, so only a search is held to what is kept.
-    governor = _governor(*_paid_limits(subject.kept if api == SEARCHAPI else Kept()))
+    # Chat pays from the same dollars, so it too leaves what today's scheduled checks need.
+    governor = _governor(*_paid_limits(subject.kept))
     names = [] if subject.exempt else [USER_USD]
     names.append(GLOBAL_USD)
     if api == GROQ:
@@ -807,8 +881,9 @@ async def _reserve_limits(api: str, subject: Subject, estimate_micros: int) -> P
             for name in names:
                 held[name] = await governor.reserve(name, estimate_micros, _context(subject))
         except BaseException:
-            for reservation in held.values():
-                await governor.settle(reservation, 0)
+            with anyio.move_on_after(KEEP_PAID_TIMEOUT_SECONDS, shield=True):
+                for reservation in held.values():
+                    await governor.settle(reservation, 0)
             raise
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
@@ -824,7 +899,7 @@ async def _reserve_limits(api: str, subject: Subject, estimate_micros: int) -> P
         raise _breaker_error(api) from exc
     except LimitExceeded as exc:
         if await _only_kept_is_left(subject, estimate_micros):
-            raise _kept_error(subject) from exc
+            raise _kept_error(subject, api) from exc
         await _note_cap_reached(subject, api)
         refusal = _price_check_limit_error if api == SEARCHAPI else _assistant_limit_error
         raise refusal(exc.retry_after) from exc
@@ -848,6 +923,9 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
     Never raises: the call has already happened. If Redis fails here the
     reservation stays charged, which over-counts (the estimate is a ceiling).
     """
+    delta = actual_micros - reservation.recorded
+    # First: it is made later if the time a cancelled call has for this runs out.
+    await _settle_allowance(reservation.subject, reservation.api, delta, reservation.hold)
     governor = _governor(*_paid_limits())
     for held in (reservation.user, reservation.backstop, reservation.groq):
         if held is None:
@@ -860,8 +938,6 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
                 exc_info=exc,
                 extra={"event": "spend.settle_failed", "api": reservation.api, "limit": held.limit_name},
             )
-    delta = actual_micros - reservation.recorded
-    await _settle_allowance(reservation.subject, reservation.api, delta)
     await _ledger_add(reservation.subject, reservation.day, delta)
     await _count_account_spend(reservation.api, reservation.day, delta)
     reservation.recorded = actual_micros
@@ -890,8 +966,8 @@ async def paid_call(api: str) -> AsyncIterator[PaidReservation]:
     """Charge one flat-priced call to the current subject. The seam for new paid APIs.
 
     The price comes from :data:`FLAT_CALL_PRICES`. The charge stands when the
-    block completes, is cancelled, or ends ``unanswered``, and is given back when
-    it raises otherwise.
+    block completes, is cancelled once ``sent``, or ends ``unanswered``, and is
+    given back when it raises otherwise.
     """
     if api not in FLAT_CALL_PRICES:
         logger.error("No price for paid API", extra={"event": "spend.unpriced", "api": api})
@@ -901,8 +977,9 @@ async def paid_call(api: str) -> AsyncIterator[PaidReservation]:
     try:
         yield reservation
     except asyncio.CancelledError:
-        # Already sent, so the API may bill it.
-        await settle_paid(reservation, price)
+        # Once sent, the API may bill it.
+        with anyio.move_on_after(KEEP_PAID_TIMEOUT_SECONDS, shield=True):
+            await settle_paid(reservation, price if reservation.sent else 0)
         raise
     except BaseException:
         await settle_paid(reservation, price if reservation.unanswered else 0)
@@ -917,7 +994,7 @@ async def ensure_paid_budget(subject: Subject) -> None:
     in :func:`reserve_paid` is still what enforces the cap.
     """
     try:
-        report = await _governor(*_paid_limits()).status(_context(subject))
+        report = await _governor(*_paid_limits(subject.kept)).status(_context(subject))
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
     if report[GLOBAL_USD]["remaining"] <= 0:
@@ -925,6 +1002,8 @@ async def ensure_paid_budget(subject: Subject) -> None:
     if report[GROQ_USD]["remaining"] <= 0:
         raise await _groq_refusal(1)
     if not subject.exempt and report[USER_USD]["remaining"] <= 0:
+        if await _only_kept_is_left(subject, 1):
+            raise _kept_error(subject, GROQ)
         await _note_cap_reached(subject, "request")
         raise _assistant_limit_error()
     if await _allowance_left(subject, GROQ) == 0:
@@ -986,19 +1065,27 @@ async def searches_remaining(subject: Subject) -> int:
     Raises:
         MeterUnavailable: Redis cannot answer.
     """
+    app, own = await searches_left_today(subject)
+    plan = await plan_searches_left(subject)
+    return max(0, min(left for left in (app, own, plan) if left is not None))
+
+
+async def searches_left_today(subject: Subject) -> tuple[int, int | None]:
+    """What the app's count and the user's dollars still hold today, without what is kept. None for no dollar cap.
+
+    Raises:
+        MeterUnavailable: Redis cannot answer.
+    """
     try:
-        left = settings.searchapi_daily_searches - subject.kept.app - await global_budget_used(SEARCHAPI_SEARCHES)
-        if not subject.exempt:
-            report = await _governor(*_paid_limits(subject.kept)).status(_context(subject))
-            left = min(left, int(report[USER_USD]["remaining"]) // usd(FLAT_CALL_PRICES[SEARCHAPI]))
-        plan_left = await _allowance_left(subject, SEARCHAPI)
-        if plan_left is not None:
-            left = min(left, plan_left // usd(FLAT_CALL_PRICES[SEARCHAPI]))
+        app = settings.searchapi_daily_searches - subject.kept.app - await global_budget_used(SEARCHAPI_SEARCHES)
+        if subject.exempt:
+            return app, None
+        report = await _governor(_user_usd_limit(subject.kept)).status(_context(subject))
     except BackendUnavailable as exc:
         raise _unavailable(exc) from exc
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
-    return max(0, left)
+    return app, int(report[USER_USD]["remaining"]) // usd(FLAT_CALL_PRICES[SEARCHAPI])
 
 
 async def plan_searches_left(subject: Subject) -> int | None:

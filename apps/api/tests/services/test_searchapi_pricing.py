@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 from app.clients.searchapi import (
@@ -163,6 +164,54 @@ async def test_only_so_many_first_flights_are_tried():
     google = Google({f"UA{i}/UA8": None for i in range(1, 6)})
     assert (await price_ticket(google, query(2), [None, None], positions=[0, 1])).price.status == "no_fare"
     assert google.lists == ["", "UA1", "UA2", "UA3"]
+
+
+@pytest.mark.parametrize("wrong", ["from", "to"])
+@pytest.mark.parametrize("leg", [0, 1])
+async def test_flights_between_other_airports_are_left_out(caplog, leg, wrong):
+    """The first listed flight of the leg is cheaper and goes elsewhere. The same numbers sold elsewhere are no price either."""
+    google = Google({"UA1/UA8": 800, "UA2/UA9": 900} if leg == 0 else {"UA1/UA8": 800, "UA1/UA9": 900})
+    lists, sellers = google.list_flights, google.list_sellers
+    moved = {"origin": "OAK"} if wrong == "from" else {"destination": "OAK"}
+
+    async def listed(query, token=None):
+        found = await lists(query, token)
+        if bool(token) != bool(leg):
+            return found
+        first, *rest = found.itineraries
+        return replace(found, itineraries=(replace(first, segments=(replace(first.segments[0], **moved),)), *rest))
+
+    google.list_flights = listed  # type: ignore[method-assign]
+    price = (await price_ticket(google, query(2), [None, None], positions=[0, 1])).price
+    assert (price.status, price.price) == ("ok", 900)
+    assert "searchapi.airports_mismatch" in [getattr(record, "event", None) for record in caplog.records]
+
+    async def sold(query, token):
+        found = await sellers(query, token)
+        segments = list(found.segments)
+        segments[leg] = replace(segments[leg], **moved)
+        return replace(found, segments=tuple(segments))
+
+    google.list_flights, google.list_sellers = lists, sold  # type: ignore[method-assign]
+    with pytest.raises(SearchApiMismatch):
+        await ticket_fares(google, query(2), [key(0, "UA1"), key(1, "UA8")], FareRule())
+
+
+async def test_a_stop_on_the_way_is_fine():
+    google = Google({"UA1/UA8": 800})
+    lists = google.list_flights
+
+    async def via(query, token=None):
+        found = await lists(query, token)
+        [flight] = found.itineraries
+        [whole] = flight.segments
+        stops = (replace(whole, destination="ORD"), replace(whole, origin="ORD", designator="UA77", carrier="UA"))
+        return replace(found, itineraries=(replace(flight, segments=stops),))
+
+    google.list_flights = via  # type: ignore[method-assign]
+    google.list_sellers = AsyncMock(side_effect=lambda *_: SellerList((), (SellerFare("United", Decimal(800)),)))  # type: ignore[method-assign]
+    fares = await ticket_fares(google, query(2), [f"{key(0, 'UA1')},UA77", f"{key(1, 'UA8')},UA77"], FareRule())
+    assert fares
 
 
 async def test_sellers_of_other_flights_are_not_a_price():

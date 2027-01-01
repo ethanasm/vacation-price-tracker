@@ -10,7 +10,7 @@ import pytest
 from app.clients.groq import GroqClient, GroqRequestError, Message
 from app.core import limits, quota, spend
 from app.core.config import settings
-from mcp_budget_governor import AccumulateResult
+from mcp_budget_governor import ConsumeResult
 
 NOON = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
 MODEL = "openai/gpt-oss-120b"
@@ -156,7 +156,7 @@ async def test_redis_store_matches_the_memory_store(monkeypatch):
 @pytest.mark.asyncio
 async def test_backstop_counters_report_their_use(caplog, monkeypatch):
     monkeypatch.setattr(
-        quota._backend, "accumulate", AsyncMock(return_value=AccumulateResult(within=True, total=24_000, crossed=False))
+        quota._backend, "consume", AsyncMock(return_value=ConsumeResult(allowed=True, remaining=6_000, total=24_000))
     )
     await quota.incr_and_check_global_budget("searchapi_searches", 1, 30_000, now=NOON)
     [warning] = _lines(caplog, "limit.warning")

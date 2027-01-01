@@ -19,7 +19,17 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Protocol
 
-from app.clients.searchapi import PROVIDER_NAME, FlightList, FlightQuery, Itinerary, SearchApiError, SellerList
+from app.clients.searchapi import (
+    PROVIDER_NAME,
+    FlightList,
+    FlightQuery,
+    Itinerary,
+    SearchApiError,
+    SellerList,
+    Slice,
+    flies,
+    note_left_out,
+)
 from app.schemas.trip import FlightItinerary, FlightSegment
 from app.services.fare_rules import Fare, FareChoice, FareOption, FareRule, choose_fare, fare_options
 from app.services.offers import _leg_key
@@ -130,28 +140,46 @@ async def list_leg(client: FlightSource, query: FlightQuery, chosen: Sequence[st
     assumes = {str(i): key for i, key in enumerate(chosen)}
     options: dict[str, LegOption] = {}
     tokens: dict[str, str] = {}
+    elsewhere = 0
     for itinerary in found.itineraries:
         option = _option(_leg(itinerary), itinerary.price, _price_kind(query, index), assumes)
         # A list that ignored the chosen flights would show the earlier leg's date.
         if option is None or itinerary.token is None or not option["key"].startswith(query.slices[index].depart_date):
             continue
+        if not flies(itinerary, query.slices[index]):
+            elsewhere += 1
+            continue
         known = options.get(option["key"])
         if known is None or Decimal(option["price"]) < Decimal(known["price"]):
             options[option["key"]] = option
             tokens[option["key"]] = itinerary.token
+    note_left_out(elsewhere, len(options))
     return Step(list(options.values()), tokens, found.lowest, found.airline_names)
 
 
-def names_flights(sellers: SellerList, keys: Sequence[str]) -> bool:
-    """Whether a sellers' answer is about exactly the flights in ``keys`` (it may name none)."""
+def names_flights(sellers: SellerList, keys: Sequence[str], legs: Sequence[Slice]) -> bool:
+    """Whether a sellers' answer is about exactly the flights in ``keys``, between the airports of ``legs``.
+
+    It may name no flights, or leave out their days or airports.
+    """
     named = [segment.designator for segment in sellers.segments]
-    asked = [flight for key in keys for flight in key.partition(":")[2].split(",")]
+    flights = [key.partition(":")[2].split(",") for key in keys]
     days = {segment.departure[:10] for segment in sellers.segments if segment.departure}
-    return not named or (named == asked and (not days or {key.partition(":")[0] for key in keys} <= days))
+    if not named:
+        return True
+    if named != [flight for leg in flights for flight in leg] or (days and not {key.partition(":")[0] for key in keys} <= days):
+        return False
+    start = 0
+    for leg, numbers in zip(legs, flights, strict=False):
+        first, last = sellers.segments[start], sellers.segments[start + len(numbers) - 1]
+        if first.origin not in (None, leg.origin) or last.destination not in (None, leg.destination):
+            return False
+        start += len(numbers)
+    return True
 
 
-def _check_flights(sellers: SellerList, keys: Sequence[str]) -> None:
-    if not names_flights(sellers, keys):
+def _check_flights(sellers: SellerList, keys: Sequence[str], legs: Sequence[Slice]) -> None:
+    if not names_flights(sellers, keys, legs):
         logger.warning(
             "Sellers were listed for other flights than the ones asked about",
             extra={
@@ -174,7 +202,7 @@ async def fare_for(
 ) -> FareChoice:
     """The allowed fare for the whole ticket: the ``chosen`` flights, then ``option``."""
     sellers = await client.list_sellers(query, step.tokens[option["key"]])
-    _check_flights(sellers, [*chosen, option["key"]])
+    _check_flights(sellers, [*chosen, option["key"]], query.slices)
     return choose_fare(
         sellers, rule, cabin=query.cabin, listed=Decimal(option["price"]), airline_names=names | step.airline_names
     )
@@ -199,7 +227,7 @@ async def ticket_fares(
     if token is None:
         return None
     sellers = await client.list_sellers(query, token)
-    _check_flights(sellers, chosen)
+    _check_flights(sellers, chosen, query.slices)
     return fare_options(sellers, rule, cabin=query.cabin, listed=listed, airline_names=names)
 
 
