@@ -1480,9 +1480,25 @@ export interface components {
         };
         /**
          * ExtraCost
-         * @description A cost the user added. ``bags`` is the party's checked bags, and there is one at most.
+         * @description A cost the user added, in USD for the whole party. ``bags`` is the party's checked bags.
          */
-        "ExtraCost-Input": {
+        ExtraCost: {
+            /**
+             * Kind
+             * @default other
+             * @enum {string}
+             */
+            kind: "bags" | "other";
+            /** Label */
+            label: string;
+            /** Amount */
+            amount: string;
+        };
+        /**
+         * ExtraCostIn
+         * @description One as it is sent. The limits are here alone, so a tighter one can't break reading what was saved.
+         */
+        ExtraCostIn: {
             /**
              * Kind
              * @default other
@@ -1498,31 +1514,12 @@ export interface components {
             amount: number | string;
         };
         /**
-         * ExtraCost
-         * @description A cost the user added. ``bags`` is the party's checked bags, and there is one at most.
-         */
-        "ExtraCost-Output": {
-            /**
-             * Kind
-             * @default other
-             * @enum {string}
-             */
-            kind: "bags" | "other";
-            /** Label */
-            label: string;
-            /**
-             * Amount
-             * @description In USD, for the whole party
-             */
-            amount: string;
-        };
-        /**
          * ExtraCostsUpdate
          * @description All of a trip's added costs. An empty list removes them.
          */
         ExtraCostsUpdate: {
             /** Items */
-            items: components["schemas"]["ExtraCost-Input"][];
+            items: components["schemas"]["ExtraCostIn"][];
             /**
              * Revision
              * @description The receipt's extra_costs_revision this edit was made from. None before the first save
@@ -2200,8 +2197,9 @@ export interface components {
          * ReceiptSide
          * @description The flights or the hotel.
          *
-         *     ``tracked`` has today's quote. ``bought`` has what was paid. ``no_price`` is tracked and has no price
-         *     now. ``no_dates`` is a hotel without a check-out day, which no check can price.
+         *     ``tracked`` has the newest check's quote. ``bought`` has what was paid. ``no_price`` is tracked, and the
+         *     newest check has no price for it as it is now. ``incomplete`` is a hotel without its settings or a
+         *     check-out day, which no check can price.
          */
         ReceiptSide: {
             /**
@@ -2213,7 +2211,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "tracked" | "bought" | "no_price" | "no_dates";
+            state: "tracked" | "bought" | "no_price" | "incomplete";
             /** Amount */
             amount?: string | null;
             /**
@@ -2753,7 +2751,7 @@ export interface components {
              */
             sides: components["schemas"]["ReceiptSide"][];
             /** Extra Costs */
-            extra_costs: components["schemas"]["ExtraCost-Output"][];
+            extra_costs: components["schemas"]["ExtraCost"][];
             /** Extra Costs Revision */
             extra_costs_revision?: string | null;
             /**

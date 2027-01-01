@@ -2939,7 +2939,35 @@
         "title": "ExcludedOfferCreate",
         "description": "Remove a flight combination or hotel from a trip's tracking."
       },
-      "ExtraCost-Input": {
+      "ExtraCost": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bags",
+              "other"
+            ],
+            "title": "Kind",
+            "default": "other"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "amount"
+        ],
+        "title": "ExtraCost",
+        "description": "A cost the user added, in USD for the whole party. ``bags`` is the party's checked bags."
+      },
+      "ExtraCostIn": {
         "properties": {
           "kind": {
             "type": "string",
@@ -2976,45 +3004,14 @@
           "label",
           "amount"
         ],
-        "title": "ExtraCost",
-        "description": "A cost the user added. ``bags`` is the party's checked bags, and there is one at most."
-      },
-      "ExtraCost-Output": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "bags",
-              "other"
-            ],
-            "title": "Kind",
-            "default": "other"
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 1,
-            "title": "Label"
-          },
-          "amount": {
-            "type": "string",
-            "title": "Amount",
-            "description": "In USD, for the whole party"
-          }
-        },
-        "type": "object",
-        "required": [
-          "label",
-          "amount"
-        ],
-        "title": "ExtraCost",
-        "description": "A cost the user added. ``bags`` is the party's checked bags, and there is one at most."
+        "title": "ExtraCostIn",
+        "description": "One as it is sent. The limits are here alone, so a tighter one can't break reading what was saved."
       },
       "ExtraCostsUpdate": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/ExtraCost-Input"
+              "$ref": "#/components/schemas/ExtraCostIn"
             },
             "type": "array",
             "maxItems": 20,
@@ -4465,7 +4462,7 @@
               "tracked",
               "bought",
               "no_price",
-              "no_dates"
+              "incomplete"
             ],
             "title": "State"
           },
@@ -4499,7 +4496,7 @@
           "state"
         ],
         "title": "ReceiptSide",
-        "description": "The flights or the hotel.\n\n``tracked`` has today's quote. ``bought`` has what was paid. ``no_price`` is tracked and has no price\nnow. ``no_dates`` is a hotel without a check-out day, which no check can price."
+        "description": "The flights or the hotel.\n\n``tracked`` has the newest check's quote. ``bought`` has what was paid. ``no_price`` is tracked, and the\nnewest check has no price for it as it is now. ``incomplete`` is a hotel without its settings or a\ncheck-out day, which no check can price."
       },
       "RefreshStartResponse": {
         "properties": {
@@ -5930,7 +5927,7 @@
           },
           "extra_costs": {
             "items": {
-              "$ref": "#/components/schemas/ExtraCost-Output"
+              "$ref": "#/components/schemas/ExtraCost"
             },
             "type": "array",
             "title": "Extra Costs"
