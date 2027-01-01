@@ -1,0 +1,27 @@
+{
+  "about": "Proposed by Pinpoints in P0: examples of what Pinpoints and Vacation Price Tracker (VPT) will send each other, for both apps' tests. Nothing in either app sends or reads these yet. `source` only chooses what is shown and how someone may pay, and never gives access.",
+  "version": 1,
+  "link": "https://vacation-price-tracker.ethanasm.me/trips/new",
+  "links": [
+    {"case": "a route from the website", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "with an airline, from the iPhone app", "query": "from=pinpoints_ios&type=roundtrip&origin=SFO&dest=DEN&airline=UA&nonstop=1", "draft": {"source": "pinpoints_ios", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "airline": "UA", "nonstop": true}},
+    {"case": "a month is only a suggestion", "query": "from=pinpoints&type=roundtrip&origin=BOS&dest=DEN&alliance=STAR_ALLIANCE&nonstop=1&month=04", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "BOS", "dest": "DEN", "alliance": "STAR_ALLIANCE", "nonstop": true, "month": 4}},
+    {"case": "a city's code is no airport, so it is dropped", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=NYC&nonstop=1", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "nonstop": true}},
+    {"case": "an airline by its three letters is dropped", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&airline=UAL&nonstop=1", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "a month that doesn't exist is dropped", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1&month=13", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "one way", "query": "from=pinpoints&type=oneway&origin=SFO&dest=DEN&nonstop=1", "draft": {"source": "pinpoints", "type": "oneway", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "no type is a round trip", "query": "from=pinpoints&origin=SFO&dest=DEN&nonstop=1", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "an alliance that doesn't exist is dropped", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1&alliance=STAR", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "only a hotel, to be confirmed there", "query": "from=pinpoints&hotel_city=Denver&hotel_name=Test+Hyatt+Denver&hotel_program=hyatt", "draft": {"source": "pinpoints", "type": "roundtrip", "hotel_city": "Denver", "hotel_name": "Test Hyatt Denver", "hotel_program": "hyatt"}},
+    {"case": "a name of 100 characters is kept", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1&name=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true, "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+    {"case": "a name of 101 is dropped", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1&name=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "a hotel of 121 characters is dropped", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1&hotel_name=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}},
+    {"case": "the way back to Pinpoints", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1&return_to=https%3A%2F%2Fpinpoints.ethanasm.me%2F%3Ffly%3DSFO", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true, "return_to": "https://pinpoints.ethanasm.me/?fly=SFO"}},
+    {"case": "a way back to anywhere else is dropped", "query": "from=pinpoints&type=roundtrip&origin=SFO&dest=DEN&nonstop=1&return_to=https%3A%2F%2Fpinpoints.ethanasm.me.example.com%2F", "draft": {"source": "pinpoints", "type": "roundtrip", "origin": "SFO", "dest": "DEN", "nonstop": true}}
+  ],
+  "access": [
+    {"case": "no VPT", "answer": {"active": false, "access_until": null, "in_renewal_buffer": false, "checked_at": 1800000000}, "open": [[1800000000, false]]},
+    {"case": "VPT, paid until then", "answer": {"active": true, "access_until": 1800000100, "in_renewal_buffer": false, "checked_at": 1800000000}, "open": [[1800000099, true], [1800000100, false], [1800000101, false]]},
+    {"case": "a renewal that isn't confirmed yet: VPT has already added its day", "answer": {"active": true, "access_until": 1800082800, "in_renewal_buffer": true, "checked_at": 1800000000}, "open": [[1800082799, true], [1800082800, false], [1800082801, false]]}
+  ]
+}
