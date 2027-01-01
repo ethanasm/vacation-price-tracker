@@ -1,16 +1,19 @@
 """Tests for the Expo push-send activity. The DB and Expo HTTP are both faked."""
 
+import asyncio
+import dataclasses
 import uuid
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
+from temporalio.testing import ActivityEnvironment
 from worker.activities import notifications as notif
 
 
 class _ClaimRedis:
-    """The two Redis calls a push claim makes."""
+    """The Redis calls a push claim makes."""
 
     def __init__(self):
         self.store = {}
@@ -21,8 +24,12 @@ class _ClaimRedis:
             raise RedisConnectionError("redis is gone")
         if nx and key in self.store:
             return None
+        assert ex == 24 * 60 * 60
         self.store[key] = value
         return True
+
+    async def get(self, key):
+        return self.store.get(key)
 
     async def delete(self, key):
         if self.down:
@@ -383,6 +390,24 @@ async def test_two_checks_of_one_snapshot_push_once(session_factory):
         sent = [await notif.send_push_notification_activity(str(snapshot_id)) for _ in range(2)]
     assert sent == [1, 0]
     send_mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_cut_short_push_is_sent_by_its_own_retry_only(session_factory, monkeypatch):
+    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
+    send_mock = AsyncMock(side_effect=[asyncio.CancelledError(), [{"status": "ok"}]])
+
+    async def run(workflow_run_id):
+        env = ActivityEnvironment()
+        env.info = dataclasses.replace(env.info, workflow_run_id=workflow_run_id)
+        return await env.run(notif.send_push_notification_activity, str(snapshot_id))
+
+    with patch.object(notif.ExpoPushClient, "send", send_mock):
+        with pytest.raises(asyncio.CancelledError):
+            await run("first")
+        assert await run("second") == 0
+        assert await run("first") == 1
+    assert send_mock.await_count == 2
 
 
 @pytest.mark.asyncio

@@ -636,10 +636,21 @@ def _push_claim_key(snapshot_id: uuid.UUID) -> str:
     return f"push:sent:{snapshot_id}"
 
 
-async def _claim_push(snapshot_id: uuid.UUID) -> bool:
-    """True for the first caller. Without Redis, a second push beats a missed one."""
+def _push_owner() -> str:
+    """Names this activity, the same on each of its retries."""
+    if not activity.in_activity():
+        return str(uuid.uuid4())
+    info = activity.info()
+    return f"{info.workflow_run_id}:{info.activity_id}"
+
+
+async def _claim_push(snapshot_id: uuid.UUID, owner: str) -> bool:
+    """True for the first owner, and for its retries. Without Redis, a second push beats a missed one."""
+    key = _push_claim_key(snapshot_id)
     try:
-        return bool(await redis_client.set(_push_claim_key(snapshot_id), "1", nx=True, ex=_PUSH_CLAIM_SECONDS))
+        if await redis_client.set(key, owner, nx=True, ex=_PUSH_CLAIM_SECONDS):
+            return True
+        return await redis_client.get(key) == owner
     except RedisError as exc:
         logger.warning(
             "Push claim unavailable, sending anyway",
@@ -678,7 +689,7 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
         )
         messages = [_push_message(device, title, body, trip.id) for device in devices]
 
-    if not await _claim_push(snapshot_uuid):
+    if not await _claim_push(snapshot_uuid, _push_owner()):
         return 0
 
     # Network send is outside the DB session (no row writes needed for the send).

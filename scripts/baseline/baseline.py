@@ -58,7 +58,6 @@ from app.core import spend  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.core.feature_flags import set_feature_flag  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
-from app.db.redis import redis_client  # noqa: E402
 from app.db.session import AsyncSessionLocal, async_engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.device_token import DeviceToken  # noqa: E402
@@ -126,11 +125,12 @@ class Traveler:
     async def checked(self, trip_id: str) -> None:
         """Wait for the trip's check, and for the one an edit may have asked for meanwhile."""
         handle = self.temporal.get_workflow_handle(f"price-check-{trip_id}")
-        for _ in range(600):
+        minutes = 6 if LIVE else 1
+        for _ in range(minutes * 600):
             if (await handle.describe()).status != WorkflowExecutionStatus.RUNNING:
                 return
             await asyncio.sleep(0.1)
-        raise AssertionError("The price check did not end in a minute")
+        raise AssertionError(f"The price check did not end in {minutes} minutes")
 
     async def trip(self, trip_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         found = await self.call("GET", f"/trips/{trip_id}")
@@ -579,9 +579,7 @@ async def live(web: Traveler) -> None:
             await web.call("PATCH", f"/trips/{trip['id']}", hotel_prefs={**stay, "check_out": middle})
             await report("the stay cut to three nights", trip["id"], first)
     await asyncio.sleep(5)
-    seen["searches sent"], seen["searches answered"] = len(sent), len(answers)
     seen["searches SearchApi counted"] = await account_searches() - before
-    print({name: seen[name] for name in seen if name.startswith("searches ")})
 
 
 async def main(options: argparse.Namespace) -> None:
@@ -604,7 +602,6 @@ async def main(options: argparse.Namespace) -> None:
             temporal = await Client.connect(settings.temporal_address)
             break
         await asyncio.sleep(0.2)
-    await redis_client.flushdb()
     await ensure_daily_refresh_schedule(temporal)
     api_server, api_url = await serve(app)
     worker = _worker(temporal)
@@ -622,14 +619,25 @@ async def main(options: argparse.Namespace) -> None:
         await normal_day(web, temporal, munich_id)
         await costs(user_id)
     finally:
+        if LIVE:
+            seen["searches sent"], seen["searches answered"] = len(sent), len(answers)
+            print({name: seen[name] for name in seen if name.startswith("searches ")})
         if options.out:
-            Path(options.out).write_text(json.dumps(seen, indent=2, sort_keys=True) + "\n")
+            options.out.write_text(json.dumps(seen, indent=2, sort_keys=True) + "\n")
         if options.raw:
-            Path(options.raw).write_text(json.dumps(answers))
+            options.raw.write_text(json.dumps(answers))
         await asyncio.wait_for(worker.shutdown(), 40)
         running.cancel()
         api_server.should_exit = stub_server.should_exit = True
         await asyncio.gather(running, api_server.task, stub_server.task, return_exceptions=True)  # type: ignore[attr-defined]
+
+
+def writable(name: str) -> Path:
+    """A bad path stops the run before it spends anything."""
+    path = Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("")
+    return path
 
 
 if __name__ == "__main__":
@@ -638,8 +646,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--live", type=int, metavar="SEARCHES", help="paid: real SearchApi prices, this many searches at most"
     )
-    parser.add_argument("--raw", help="with --live: keep SearchApi's answers in this file")
-    parser.add_argument("--out")
+    parser.add_argument("--raw", type=writable, help="with --live: keep SearchApi's answers in this file")
+    parser.add_argument("--out", type=writable)
     try:
         asyncio.run(main(parser.parse_args()))
     except AssertionError as exc:
