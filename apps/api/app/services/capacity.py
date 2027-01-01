@@ -12,6 +12,7 @@ Only a change that needs more than before is refused, so nobody is kept from mak
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -105,11 +106,11 @@ class Room:
                 )
         if account.period is not None and need.rest > self.before.rest:
             left = await _left(self.session, account, now)
-            if left is not None and _with_repeats(need.rest) > left:
+            if left is not None and need.rest > left:
                 self._refuse("rest", need)
                 raise TripLimitExceeded(
                     "Your plan's price checks left this month don't cover this every day. "
-                    f"Try again after {account.period[1]:%B %-d}, or pause another trip."
+                    f"Try again on {self._fits_on(need, left, account.period[1], now):%B %-d}, or pause another trip."
                 )
         own = settings.user_daily_usd_cap_micros // spend.usd(spend.FLAT_CALL_PRICES[spend.SEARCHAPI])
         if need.day > self.before.day and _with_repeats(need.day) > own:
@@ -120,6 +121,12 @@ class Room:
             raise TripLimitExceeded("We're at the most trips we can check each day right now. Please try again later.")
         if need.due_app > self.before.due_app or need.due_own > self.before.due_own:
             await self._check_today(need, exempt=account.exempt)
+
+    def _fits_on(self, need: _Need, left: int, ends: datetime, now: datetime) -> datetime:
+        """When the change can be made: each day it waits, it needs its own checks of one day less."""
+        more = need.day - self.before.day
+        days = math.ceil((need.rest - left) / more) if more > 0 else MONTH.days
+        return min(now + timedelta(days=days), ends)
 
     async def _check_today(self, need: _Need, *, exempt: bool) -> None:
         """Refuse when what is left of today, after refreshes and chat, can't pay for the checks still to run."""

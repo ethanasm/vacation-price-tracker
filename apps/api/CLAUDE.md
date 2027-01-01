@@ -314,7 +314,7 @@ account is `free` with the limits from before.
   the plan allows this period. `reserve_paid` takes each call from it first. What the
   coming daily checks need is kept back: each covered trip's own `plan_check`
   (`services/check_plan.py`) for every day until the period or the trip ends, and
-  `RETRIES_KEPT` on top, short of one check's worth for a new trip's first one. Searches
+  `RETRIES_KEPT` on top, less where a new trip's first check needs it. Searches
   today's scheduled checks still need (`Subject.kept`) are held back from chat's dollars too. It is worked out on each request, so edits count at once. A
   plan longer than a month gets one allowance a month, counted from its first day (`usage_window`). Only a subject with `daily_check` may use
   it. Use `billing_subject`, not `spend.subject_for`, in anything that can reach a paid

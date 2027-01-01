@@ -340,6 +340,15 @@ async def test_a_one_way_in_the_shared_shape_skips_unpriced_flights(wire):
     assert result.total_results == listed - 1 and result.is_round_trip is False
 
 
+async def test_a_search_leaves_out_flights_from_another_airport_and_says_so(wire, caplog):
+    page = load("ow0")
+    page["other_flights"][0]["flights"][0]["departure_airport"]["id"] = "OAK"
+    wire(page)
+    result = await SearchApiClient().search_flights(origin="SFO", destination="JFK", departure_date="2027-02-11")
+    assert result.total_results == len(page["best_flights"]) + len(page["other_flights"]) - 1
+    assert "searchapi.airports_mismatch" in [getattr(record, "event", None) for record in caplog.records]
+
+
 async def test_insights_allow_separate_tickets_since_google_needs_that(wire):
     sent = wire({"price_insights": {"lowest_price": 1415, "price_level": "low", "typical_price_range": {"low_price": 1650, "high_price": 2500}}})
     raw = await SearchApiClient().fetch_insights(ROUND_TRIP)

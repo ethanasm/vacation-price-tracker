@@ -397,21 +397,31 @@ async def _only_kept_is_left(subject: Subject, micros: int) -> bool:
     """Whether the user's dollar cap would pay for this if nothing were kept for the scheduled checks."""
     if not subject.kept.own or subject.exempt:
         return False
-    report = await _governor(_user_usd_limit()).status(_context(subject))
+    try:
+        report = await _governor(_user_usd_limit()).status(_context(subject))
+    except BackendUnavailable as exc:
+        raise _unavailable(exc) from exc
     return report[USER_USD]["remaining"] >= micros
 
 
 # --- Plan allowances ---------------------------------------------------------------
 
 
-#: In one step, so that a call cut off half way leaves no half-done count. With a second key, only the
-#: first call that names it counts: a correction whose answer was lost can be sent again.
+#: In one step, so that a call cut off half way leaves no half-done count. The second key says that this hold was made.
 HOLD_ALLOWANCE_LUA = """
-if KEYS[2] and not redis.call('SET', KEYS[2], '1', 'NX', 'EX', ARGV[4]) then return 0 end
 local used = tonumber(redis.call('GET', KEYS[1]) or '0')
-if ARGV[2] ~= '' and used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then return 0 end
+if used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then return 0 end
 redis.call('INCRBY', KEYS[1], ARGV[1])
 redis.call('EXPIREAT', KEYS[1], ARGV[3])
+redis.call('SET', KEYS[2], '1', 'EX', ARGV[4])
+return 1
+"""
+
+#: Counts once, and only for a hold that was made: it can be sent again, and for a hold whose answer never came.
+CORRECT_ALLOWANCE_LUA = """
+if redis.call('DEL', KEYS[2]) == 0 then return 0 end
+redis.call('INCRBY', KEYS[1], ARGV[1])
+redis.call('EXPIREAT', KEYS[1], ARGV[2])
 return 1
 """
 
@@ -422,14 +432,16 @@ class AllowanceStore:
     def __init__(self, redis: Any) -> None:
         self._redis = redis
 
-    async def hold(self, key: str, micros: int, limit: int, ends_at: int) -> bool:
+    async def hold(self, key: str, micros: int, limit: int, ends_at: int, hold: str) -> bool:
         """Add to the total if it stays within ``limit``. The key outlives its period by a day."""
-        return bool(await self._redis.eval(HOLD_ALLOWANCE_LUA, 1, key, micros, limit, ends_at + 86_400))
+        keys = key, f"{key}:{hold}"
+        return bool(
+            await self._redis.eval(HOLD_ALLOWANCE_LUA, 2, *keys, micros, limit, ends_at + 86_400, 2 * OWED_SECONDS)
+        )
 
-    async def add(self, key: str, micros: int, ends_at: int, once: str) -> None:
-        """Correct the total after a hold. Sending the same ``once`` again changes nothing."""
-        keys = key, f"{key}:{once}"
-        await self._redis.eval(HOLD_ALLOWANCE_LUA, 2, *keys, micros, "", ends_at + 86_400, 2 * OWED_SECONDS)
+    async def add(self, key: str, micros: int, ends_at: int, hold: str) -> None:
+        """Correct the total once for ``hold``. Nothing changes if it was corrected before or never made."""
+        await self._redis.eval(CORRECT_ALLOWANCE_LUA, 2, key, f"{key}:{hold}", micros, ends_at + 86_400)
 
     async def used(self, key: str) -> int:
         return int(await self._redis.get(key) or 0)
@@ -451,18 +463,19 @@ class MemoryAllowanceStore:
 
     def __init__(self) -> None:
         self._totals: dict[str, int] = {}
-        self._corrected: set[str] = set()
+        self._holds: set[str] = set()
 
-    async def hold(self, key: str, micros: int, limit: int, ends_at: int) -> bool:
+    async def hold(self, key: str, micros: int, limit: int, ends_at: int, hold: str) -> bool:
         if self._totals.get(key, 0) + micros > limit:
             return False
+        self._holds.add(hold)
         self._totals[key] = self._totals.get(key, 0) + micros
         return True
 
-    async def add(self, key: str, micros: int, ends_at: int, once: str) -> None:
+    async def add(self, key: str, micros: int, ends_at: int, hold: str) -> None:
         del ends_at
-        if once not in self._corrected:
-            self._corrected.add(once)
+        if hold in self._holds:
+            self._holds.remove(hold)
             self._totals[key] = self._totals.get(key, 0) + micros
 
     async def used(self, key: str) -> int:
@@ -482,12 +495,12 @@ OWED_SECONDS = 86_400
 
 @dataclass(frozen=True)
 class _Correction:
-    """A change to an allowance that Redis did not confirm."""
+    """A change to an allowance that Redis has not confirmed yet."""
 
     key: str
     micros: int
     ends_at: int
-    once: str = field(default_factory=lambda: uuid.uuid4().hex)
+    hold: str
     made_at: float = field(default_factory=time.time)
 
 
@@ -499,7 +512,7 @@ async def _make_corrections(key: str) -> None:
     """Try again what failed for ``key``, before its total is read. Raises what Redis raises."""
     for owed in [owed for owed in _owed if owed.key == key]:
         if time.time() - owed.made_at < OWED_SECONDS:
-            await _allowances.add(owed.key, owed.micros, owed.ends_at, owed.once)
+            await _allowances.add(owed.key, owed.micros, owed.ends_at, owed.hold)
         if owed in _owed:  # Another call may have made it meanwhile.
             _owed.remove(owed)
 
@@ -519,17 +532,24 @@ def _allowance_error(subject: Subject, api: str) -> AllowanceUsedUp:
     )
 
 
-async def _hold_allowance(subject: Subject, api: str, micros: int) -> None:
-    """Take ``micros`` from the plan's allowance, or refuse."""
+async def _hold_allowance(subject: Subject, api: str, micros: int) -> str:
+    """Take ``micros`` from the plan's allowance, or refuse. Returns the hold's name, to correct it by."""
+    hold = uuid.uuid4().hex
     if subject.allowance is None:
-        return
+        return hold
     key, ends_at = _allowance_key(subject, api), subject.allowance.ends_at
+    limit = subject.allowance.limit(api, daily_check=subject.daily_check)
     try:
         await _make_corrections(key)
-        if await _allowances.hold(key, micros, subject.allowance.limit(api, daily_check=subject.daily_check), ends_at):
-            return
+        try:
+            held = await _allowances.hold(key, micros, limit, ends_at, hold)
+        except BaseException:
+            _owed.append(_Correction(key, -micros, ends_at, hold))  # It may have been made.
+            raise
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
+    if held:
+        return hold
     logger.info(
         "Plan allowance used up",
         extra={"event": "spend.allowance_used_up", "user_id": subject.user_id, "api": api, "limit": "plan"},
@@ -537,15 +557,17 @@ async def _hold_allowance(subject: Subject, api: str, micros: int) -> None:
     raise _allowance_error(subject, api)
 
 
-async def _settle_allowance(subject: Subject, api: str, delta_micros: int) -> None:
-    """Correct what was held to the real cost. One that fails is made before the total is used again."""
+async def _settle_allowance(subject: Subject, api: str, delta_micros: int, hold: str) -> None:
+    """Correct what was held to the real cost. One that fails or is cut off is made before the total is used again."""
     if subject.allowance is None or not delta_micros:
         return
-    correction = _Correction(_allowance_key(subject, api), delta_micros, subject.allowance.ends_at)
+    correction = _Correction(_allowance_key(subject, api), delta_micros, subject.allowance.ends_at, hold)
+    _owed.append(correction)
     try:
-        await _allowances.add(correction.key, correction.micros, correction.ends_at, correction.once)
+        await _allowances.add(correction.key, correction.micros, correction.ends_at, correction.hold)
+        if correction in _owed:  # A read meanwhile may have made it.
+            _owed.remove(correction)
     except (RedisError, OSError) as exc:
-        _owed.append(correction)
         logger.warning(
             "Could not settle a plan's allowance",
             exc_info=exc,
@@ -807,6 +829,8 @@ class PaidReservation:
     user: Reservation | None
     backstop: Reservation
     groq: Reservation | None = None
+    #: Names what the plan's allowance holds for it.
+    hold: str = ""
     #: The UTC day the reservation was taken on, and what the ledger holds for it.
     day: str = field(default_factory=utc_day)
     recorded: int = 0
@@ -833,13 +857,15 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
         MeterUnavailable: Redis cannot answer.
     """
     subject = _require_subject(api)
-    await _hold_allowance(subject, api, estimate_micros)
+    hold = await _hold_allowance(subject, api, estimate_micros)
     try:
-        return await _reserve_limits(api, subject, estimate_micros)
+        reservation = await _reserve_limits(api, subject, estimate_micros)
     except BaseException:
         with anyio.move_on_after(KEEP_PAID_TIMEOUT_SECONDS, shield=True):
-            await _settle_allowance(subject, api, -estimate_micros)
+            await _settle_allowance(subject, api, -estimate_micros, hold)
         raise
+    reservation.hold = hold
+    return reservation
 
 
 async def _reserve_limits(api: str, subject: Subject, estimate_micros: int) -> PaidReservation:
@@ -897,6 +923,9 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
     Never raises: the call has already happened. If Redis fails here the
     reservation stays charged, which over-counts (the estimate is a ceiling).
     """
+    delta = actual_micros - reservation.recorded
+    # First: it is made later if the time a cancelled call has for this runs out.
+    await _settle_allowance(reservation.subject, reservation.api, delta, reservation.hold)
     governor = _governor(*_paid_limits())
     for held in (reservation.user, reservation.backstop, reservation.groq):
         if held is None:
@@ -909,8 +938,6 @@ async def settle_paid(reservation: PaidReservation, actual_micros: int) -> None:
                 exc_info=exc,
                 extra={"event": "spend.settle_failed", "api": reservation.api, "limit": held.limit_name},
             )
-    delta = actual_micros - reservation.recorded
-    await _settle_allowance(reservation.subject, reservation.api, delta)
     await _ledger_add(reservation.subject, reservation.day, delta)
     await _count_account_spend(reservation.api, reservation.day, delta)
     reservation.recorded = actual_micros

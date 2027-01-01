@@ -306,6 +306,7 @@ async def allowance_of(session: AsyncSession, account: Account, now: datetime | 
     start, end = account.period
     now = now or datetime.now(UTC)
     needed = most = 0
+    one_check = account.plan.check_searches
     for first_day, last_day, searches in (await checked_plans(session, account)).values():
         # A trip is checked through its last day, in UTC (``expire_past_trips``).
         ends = min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC))
@@ -314,9 +315,10 @@ async def allowance_of(session: AsyncSession, account: Account, now: datetime | 
             # One more: an edited or resumed trip is checked in the next run, whatever its day.
             runs = min(runs, daily_runs_before(ends, now, first_day) + 1)
         needed += runs * searches
+        one_check = max(one_check, searches)
         most += runs * max(searches, account.plan.check_searches)
     # The part on top leaves one check's worth: a new trip's first check needs it.
-    spare = min(math.ceil(needed * plans.RETRIES_KEPT), account.plan.searches - account.plan.check_searches - needed)
+    spare = min(math.ceil(needed * plans.RETRIES_KEPT), account.plan.searches - one_check - needed)
     price = spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
     return spend.Allowance(
         period=start.strftime("%Y%m%d%H%M"),

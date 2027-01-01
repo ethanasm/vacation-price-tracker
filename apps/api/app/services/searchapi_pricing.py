@@ -28,6 +28,7 @@ from app.clients.searchapi import (
     SellerList,
     Slice,
     flies,
+    note_left_out,
 )
 from app.schemas.trip import FlightItinerary, FlightSegment
 from app.services.fare_rules import Fare, FareChoice, FareOption, FareRule, choose_fare, fare_options
@@ -152,11 +153,7 @@ async def list_leg(client: FlightSource, query: FlightQuery, chosen: Sequence[st
         if known is None or Decimal(option["price"]) < Decimal(known["price"]):
             options[option["key"]] = option
             tokens[option["key"]] = itinerary.token
-    if elsewhere:
-        logger.warning(
-            "Left out flights between other airports than the ones asked about",
-            extra={"event": "searchapi.airports_mismatch", "left_out": elsewhere, "kept": len(options)},
-        )
+    note_left_out(elsewhere, len(options))
     return Step(list(options.values()), tokens, found.lowest, found.airline_names)
 
 

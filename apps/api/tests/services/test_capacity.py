@@ -22,6 +22,7 @@ from app.models.trip_leg import TripLeg
 from app.services import accounts, capacity, checks_due
 from app.tools.create_trip import CreateTripTool
 from app.tools.pause_resume import ResumeTripTool
+from mcp_budget_governor import BackendUnavailable
 from redis.exceptions import ConnectionError as RedisDown
 from sqlalchemy import func, select
 
@@ -461,6 +462,76 @@ async def test_a_search_stopped_before_it_was_sent_costs_nothing(test_session, m
         await client._send({"type": "x"})
     assert (await spend.plan_searches_left(payer), await spend.paid_spend_today(payer)) == (899, SEARCH)
     assert not spend._owed
+
+
+@pytest.mark.parametrize("how", ["refund hangs", "hold cancelled", "hold unanswered"])
+async def test_what_redis_never_confirmed_is_put_right_before_the_next_search(test_session, monkeypatch, how):
+    user = await _subscriber(test_session, [NINE])
+    allowance = await accounts.allowance_of(test_session, await accounts.load_account(test_session, user.id))
+    payer = spend.Subject(str(user.id), allowance=allowance, daily_check=True)
+    monkeypatch.setattr(spend, "KEEP_PAID_TIMEOUT_SECONDS", 0.01)
+    hold, waiting = spend._allowances.hold, asyncio.Event()
+
+    async def unconfirmed(*args):
+        await hold(*args)
+        if how == "hold unanswered":
+            raise RedisDown()
+        waiting.set()
+        await asyncio.Event().wait()
+
+    async def search():
+        with spend.bill_to(payer):
+            async with spend.paid_call(spend.SEARCHAPI) as charge:
+                charge.sent = False
+                waiting.set()
+                await asyncio.Event().wait()
+
+    with monkeypatch.context() as patched:
+        if how == "refund hangs":
+            patched.setattr(spend._allowances, "add", lambda *_: asyncio.Event().wait())
+        else:
+            patched.setattr(spend._allowances, "hold", unconfirmed)
+        task = asyncio.create_task(search())
+        if how != "hold unanswered":
+            await waiting.wait()
+            task.cancel()
+        with pytest.raises((asyncio.CancelledError, MeterUnavailable)):
+            await task
+        assert len(spend._owed) == 1
+    assert [await spend.plan_searches_left(payer) for _ in range(2)] == [900, 900]
+    assert not spend._owed
+
+
+async def test_a_meter_lost_while_working_out_the_refusal_is_still_a_lost_meter(monkeypatch):
+    subject = spend.Subject("one", kept=spend.Kept(app=125, own=125, wait=6))
+    real, asked = spend._governor, []
+
+    def governor(*limits):
+        made = real(*limits)
+        asked.append(made)
+        if len(asked) > 1:
+            made.status = AsyncMock(side_effect=BackendUnavailable("user_usd", RuntimeError("down")))
+        return made
+
+    monkeypatch.setattr(spend, "_governor", governor)
+    with pytest.raises(MeterUnavailable):
+        await spend.ensure_paid_budget(subject)
+
+
+async def test_a_refusal_for_this_month_says_when_it_will_fit(api, test_session, monkeypatch):
+    """Three trips of 27 a day in all need 810 of 30 days. Each day that the third waits saves its own 9."""
+    user = await _signed_in(api, test_session, [NINE] * 3)
+    trip_id = (await test_session.scalars(select(Trip.id).order_by(Trip.created_at.desc()).limit(1))).one()
+    url = f"/v1/trips/{trip_id}/status"
+    assert api.patch(url, json={"status": "paused"}).status_code == 200
+    allowance = await accounts.allowance_of(test_session, await accounts.load_account(test_session, user.id))
+    payer = spend.Subject(str(user.id), allowance=allowance, daily_check=True)
+    await spend._hold_allowance(payer, spend.SEARCHAPI, 90 * SEARCH)
+    assert api.patch(url, json={"status": "active"}).status_code == 200
+    assert api.patch(url, json={"status": "paused"}).status_code == 200
+    await spend._hold_allowance(payer, spend.SEARCHAPI, 10 * SEARCH)
+    refused = api.patch(url, json={"status": "active"}).json()["detail"]
+    assert f"Try again on {NOW + timedelta(days=2):%B %-d}," in refused
 
 
 async def test_a_refused_request_never_takes_a_scheduled_checks_place():

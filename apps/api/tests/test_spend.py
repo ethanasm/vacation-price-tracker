@@ -1009,7 +1009,7 @@ async def test_forgetting_a_user_in_memory_works_like_redis():
     for user_id in ("gone", "stays"):
         await ledger.add("20261230", user_id, 5)
         await ledger.mark_capped("20261230", user_id)
-        await allowances.add(CacheKeys.allowance(user_id, "1", "groq"), 5, 0, user_id)
+        await allowances.hold(CacheKeys.allowance(user_id, "1", "groq"), 5, 5, 0, user_id)
     await ledger.forget("gone")
     await allowances.forget("gone")
     assert await ledger.by_user("20261230") == {"stays": 5, spend.DELETED_ACCOUNT: 5}

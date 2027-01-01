@@ -618,7 +618,7 @@ async def test_settling_corrects_the_allowance():
 @pytest.mark.asyncio
 async def test_chat_stops_when_its_allowance_is_used():
     subject = _subject(3)
-    await spend._allowances.add(spend._allowance_key(subject, GROQ), spend.usd(0.1), subject.allowance.ends_at, "1")
+    await spend._hold_allowance(subject, GROQ, subject.allowance.chat_micros)
     with pytest.raises(AllowanceUsedUp, match="assistant"):
         await spend.ensure_paid_budget(subject)
 
@@ -648,8 +648,10 @@ async def test_the_redis_store_counts_and_expires_after_the_period(monkeypatch):
     redis.eval.return_value = 0
     redis.get.return_value = None
     store = spend.AllowanceStore(redis)
-    assert (await store.hold("k", 7, 6, 1_000), await store.used("k")) == (False, 0)
-    redis.eval.assert_awaited_once_with(spend.HOLD_ALLOWANCE_LUA, 1, "k", 7, 6, 1_000 + 86_400)
+    assert (await store.hold("k", 7, 6, 1_000, "h"), await store.used("k")) == (False, 0)
+    redis.eval.assert_awaited_once_with(spend.HOLD_ALLOWANCE_LUA, 2, "k", "k:h", 7, 6, 1_000 + 86_400, 2 * 86_400)
+    await store.add("k", -7, 1_000, "h")
+    redis.eval.assert_awaited_with(spend.CORRECT_ALLOWANCE_LUA, 2, "k", "k:h", -7, 1_000 + 86_400)
 
     redis.eval.side_effect = redis.get.side_effect = ConnectionError("down")
     monkeypatch.setattr(spend, "_allowances", store)
@@ -658,7 +660,9 @@ async def test_the_redis_store_counts_and_expires_after_the_period(monkeypatch):
         await spend._hold_allowance(subject, SEARCHAPI, 1)
     with pytest.raises(MeterUnavailable):
         await spend._allowance_left(subject, SEARCHAPI)
-    await spend._settle_allowance(subject, SEARCHAPI, 1)  # best effort
+    await spend._settle_allowance(subject, SEARCHAPI, 1, "h")  # Kept for later.
+    assert [(owed.micros, owed.hold) for owed in spend._owed][-1] == (1, "h")
+    spend._owed.clear()
 
 
 def test_a_subscribers_month_costs_less_than_apple_leaves():

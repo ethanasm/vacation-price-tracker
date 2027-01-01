@@ -151,6 +151,13 @@ async def test_a_paid_month_of_31_days(test_session, trips, expected):
 
 
 @pytest.mark.asyncio
+async def test_a_trial_of_a_dearer_trip_has_its_first_check(test_session):
+    found = await _month(test_session, [[1] * 4], days=14, plan=plans.TRIAL)
+    each = found["checks"] // 14
+    assert (each > plans.TRIAL.check_searches, found["free"] >= each, found["skipped"]) == (True, True, 0), found
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("repeats", [19, 42])
 async def test_searches_sent_twice_cost_no_check(test_session, repeats):
     """One in twenty is billed twice, after everything else was used on the first day."""

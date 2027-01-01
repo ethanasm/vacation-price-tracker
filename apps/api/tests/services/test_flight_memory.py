@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -160,6 +161,22 @@ async def test_an_answer_that_is_not_believed_is_asked_again_not_remembered():
     await check(google, redis, [key(0, "UA2"), key(1, "UA8")])
     priced, _, _ = await check(google, redis, [key(0, "UA2"), key(1, "UA9")], lists=RECENT)
     assert priced.price.price == Decimal(710)
+
+
+async def test_a_list_of_flights_between_other_airports_is_not_remembered():
+    google, redis = Google(dict(FARES)), Redis()
+    real = google.list_flights
+
+    async def elsewhere(query, token=None):
+        found = await real(query, token)
+        moved = [replace(i, segments=(replace(i.segments[0], origin="OAK"),)) for i in found.itineraries]
+        return replace(found, itineraries=tuple(moved))
+
+    google.list_flights = elsewhere  # type: ignore[method-assign]
+    await check(google, redis)
+    google.list_flights = real  # type: ignore[method-assign]
+    priced, memory, _ = await check(google, redis, lists=RECENT, sellers=RECENT)
+    assert (priced.price.price, memory.reused) == (950, 0)
 
 
 async def test_everything_works_without_redis():

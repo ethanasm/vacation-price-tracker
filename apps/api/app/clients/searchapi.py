@@ -220,6 +220,14 @@ def flies(itinerary: Itinerary, leg: Slice) -> bool:
     return itinerary.segments[0].origin == leg.origin and itinerary.segments[-1].destination == leg.destination
 
 
+def note_left_out(count: int, kept: int) -> None:
+    if count:
+        logger.warning(
+            "Left out flights between other airports than the ones asked about",
+            extra={"event": "searchapi.airports_mismatch", "left_out": count, "kept": kept},
+        )
+
+
 @dataclass(frozen=True)
 class FlightList:
     itineraries: tuple[Itinerary, ...]
@@ -850,6 +858,7 @@ class SearchApiClient:
         )
         found = await self.list_flights(query)
         listed = [i for i in found.itineraries if flies(i, slices[0])]
+        note_left_out(len(found.itineraries) - len(listed), len(listed))
         flights = [f for i in listed if (f := _search_flight(i, bool(return_date), found.page_url)) is not None]
         if sort == "duration":
             flights.sort(key=lambda f: f.duration_minutes or 10**6)
