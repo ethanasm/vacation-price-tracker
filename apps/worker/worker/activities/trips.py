@@ -13,6 +13,7 @@ from app.models.user import User
 from app.services.accounts import load_account, load_accounts, uncovered_trips
 from app.services.check_plan import HAS_SIDE_TO_TRACK
 from app.services.checks_due import INACTIVE_STATUSES, failed_checks, resting_trips
+from app.services.comparisons import forget_old
 from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import func, update
 from sqlmodel import select
@@ -58,7 +59,17 @@ async def expire_past_trips() -> int:
             count,
             extra={"event": "trip.expire.ok", "count": count},
         )
-        return count
+    await _forget_old_comparisons()
+    return count
+
+
+async def _forget_old_comparisons() -> None:
+    """Once a day, and never in the way of the day's checks."""
+    try:
+        async with AsyncSessionLocal() as session:
+            await forget_old(session)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not empty old comparisons", exc_info=exc, extra={"event": "comparison.forget_failed"})
 
 
 @activity.defn

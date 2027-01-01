@@ -2,9 +2,9 @@
 
 Two new tables that the code from before doesn't know, so it runs on this schema too.
 
-Revision ID: 030_hotel_cancellations
-Revises: 029_push_sent_once
-Create Date: 2027-01-01 02:00:00.000000
+Revision ID: 031_hotel_cancellations
+Revises: 030_week_comparisons
+Create Date: 2027-01-01 03:00:00.000000
 """
 
 from collections.abc import Sequence
@@ -12,8 +12,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "030_hotel_cancellations"
-down_revision: str | None = "029_push_sent_once"
+revision: str = "031_hotel_cancellations"
+down_revision: str | None = "030_week_comparisons"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

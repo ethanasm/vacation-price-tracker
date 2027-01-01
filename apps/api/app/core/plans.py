@@ -87,8 +87,11 @@ class Plan:
     check_searches: int = 9
     #: Searches a day, per ticket, for flight combinations beyond the picked ones.
     extra_searches: int = 10
+    #: The most comparisons of dates in a period. Fewer fit when daily checks need the searches, so no
+    #: screen may promise this number.
+    comparisons: int = 3
 
 
 STANDARD = Plan(trips=3, searches=900, chat_usd=0.25)
 #: One trip for ``TRIAL_DAYS``, the length set in both stores: 126 searches of daily checks, and the rest for refreshes and picks.
-TRIAL = Plan(trips=1, searches=200, chat_usd=0.10)
+TRIAL = Plan(trips=1, searches=200, chat_usd=0.10, comparisons=2)

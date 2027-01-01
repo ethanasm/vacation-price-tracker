@@ -16,6 +16,7 @@ from temporalio.worker.workflow_sandbox import (
 
 from worker.activities.cancellation_reminders import send_cancellation_reminders_activity
 from worker.activities.chat_records import delete_chat_records_activity
+from worker.activities.compare_weeks import close_comparison_activity, compare_weeks_activity
 from worker.activities.fare_history import price_more_combinations_activity, sweep_should_wait_activity
 from worker.activities.health_check import run_health_check_activity
 from worker.activities.notifications import (
@@ -52,6 +53,7 @@ from worker.schedule_bootstrap import (
     ensure_retry_schedule,
 )
 from worker.workflows.cancellation_reminders import SendCancellationRemindersWorkflow
+from worker.workflows.compare_weeks import CompareWeeksWorkflow
 from worker.workflows.delete_chat_records import DeleteChatRecordsWorkflow
 from worker.workflows.fare_sweep import FareSweepWorkflow
 from worker.workflows.health_check import RunHealthCheckWorkflow
@@ -110,6 +112,7 @@ def _worker(client: Client) -> Worker:
             RecheckSubscriptionsWorkflow,
             DeleteChatRecordsWorkflow,
             SendCancellationRemindersWorkflow,
+            CompareWeeksWorkflow,
         ],
         activities=[
             get_active_trips,
@@ -136,6 +139,8 @@ def _worker(client: Client) -> Worker:
             recheck_subscriptions_activity,
             delete_chat_records_activity,
             send_cancellation_reminders_activity,
+            compare_weeks_activity,
+            close_comparison_activity,
         ],
         graceful_shutdown_timeout=timedelta(seconds=30),
         workflow_runner=sandbox_runner,

@@ -17,6 +17,7 @@ from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.models.user_activity_day import UserActivityDay
+from app.models.week_comparison import WeekComparison
 
 __all__ = [
     "CancellationReminder",
@@ -42,4 +43,5 @@ __all__ = [
     "UsedTrial",
     "User",
     "UserActivityDay",
+    "WeekComparison",
 ]

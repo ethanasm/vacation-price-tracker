@@ -1663,7 +1663,7 @@ export interface components {
             revision: string;
             /**
              * Reminders
-             * @description The ones still to come and the ones already sent
+             * @description The ones still to come, and what became of the others
              */
             reminders: components["schemas"]["ReminderOut"][];
         };

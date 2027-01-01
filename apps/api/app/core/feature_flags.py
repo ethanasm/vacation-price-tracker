@@ -31,6 +31,7 @@ class FeatureFlags:
     SUBSCRIPTIONS = "subscriptions"
     SPACED_CHECKS = "spaced_checks"
     HOTEL_CANCELLATION_REMINDERS = "hotel_cancellation_reminders"
+    COMPARE_WEEKS = "compare_weeks"
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,11 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
     FeatureFlagSpec(
         FeatureFlags.HOTEL_CANCELLATION_REMINDERS,
         "Save a booked hotel's free cancellation deadline and remind before it. Off adds no new ones; saved ones still remind.",
+        False,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.COMPARE_WEEKS,
+        "Find the cheapest dates for a round trip (/v1/comparisons). Off starts none; saved trips stay.",
         False,
     ),
 )

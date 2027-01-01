@@ -55,7 +55,12 @@ class Provider:
         self.undated_hotels: set[str] = set()
 
 
+CALENDARS = {"google_flights_calendar": "flight_calendar", "google_hotels_price_calendar": "hotel_calendar"}
+
+
 def step_of(params: dict[str, str]) -> str:
+    if params["engine"] in CALENDARS:
+        return CALENDARS[params["engine"]]
     if params["engine"] != "google_flights":
         return {"google_hotels": "hotel_list", "google_hotels_property": "hotel_rooms"}[params["engine"]]
     if "booking_token" in params:
@@ -136,6 +141,10 @@ def flights_answer(provider: Provider, params: dict[str, str]) -> dict[str, Any]
 def hotels_answer(provider: Provider, params: dict[str, str]) -> dict[str, Any]:
     nights = (date.fromisoformat(params["check_out_date"]) - date.fromisoformat(params["check_in_date"])).days
     stay = STAYS[nights] + provider.stay_change
+    if params["engine"] == "google_hotels_property":
+        total = {"extracted_price": stay + dict(HOTELS)[params["property_token"]]}
+        offer = {"source": "Booking.com", "link": "https://hotel.example/book", "num_guests": 2, "total_price": total}
+        return {"property": {"all_offers": [offer]}}
     rows = []
     # One hotel a page, so a check that reads three pages asks three times.
     page = int(params.get("next_page_token", 0))
@@ -149,6 +158,36 @@ def hotels_answer(provider: Provider, params: dict[str, str]) -> dict[str, Any]:
         rows.append(row)
     more = {"next_page_token": str(page + 1)} if page + 1 < len(HOTELS) else {}
     return {"properties": rows, "pagination": more}
+
+
+def _days(first: str, last: str) -> list[date]:
+    start, end = date.fromisoformat(first), date.fromisoformat(last)
+    return [date.fromordinal(day) for day in range(start.toordinal(), end.toordinal() + 1)]
+
+
+def calendar_answer(provider: Provider, params: dict[str, str]) -> dict[str, Any]:
+    """Rough prices by day. Flights look cheapest on September 20, and nothing flies on the 21st."""
+    if params["engine"] == "google_hotels_price_calendar":
+        nights = int(params["nights"])
+        extra = dict(HOTELS)[params["property_token"]]
+        days = _days(params["check_in_date_start"], params["check_in_date_end"])
+        return {
+            "calendar": [
+                {
+                    "check_in_date": str(day),
+                    "check_out_date": str(date.fromordinal(day.toordinal() + nights)),
+                    "total_price": {"extracted_price": STAYS[nights] + extra},
+                }
+                for day in days
+            ]
+        }
+    rows: list[dict[str, Any]] = []
+    for out in _days(params["outbound_date_start"], params["outbound_date_end"]):
+        for back in _days(params["return_date_start"], params["return_date_end"]):
+            row: dict[str, Any] = {"departure": str(out), "return": str(back)}
+            row |= {"has_no_flights": True} if out.day == 21 else {"price": 1500 + 10 * abs(out.day - 20)}
+            rows.append(row)
+    return {"calendar": rows}
 
 
 def chat_answer(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -204,6 +243,8 @@ def stub_app(provider: Provider) -> FastAPI:
             return {"error": "Google Flights didn't return any results for this query."}
         if params["engine"] == "google_flights":
             return flights_answer(provider, params)
+        if params["engine"] in CALENDARS:
+            return calendar_answer(provider, params)
         # Worked out before the wait: a slow answer is an old one.
         answer = hotels_answer(provider, params)
         await asyncio.sleep(provider.slow.get(params["check_in_date"], 0))
