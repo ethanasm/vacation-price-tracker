@@ -499,7 +499,9 @@ export interface paths {
          *     every price. The purchase is kept as a record; undo it to track the side
          *     again. The alert is adjusted at read time, and its dedup marker cleared so
          *     it re-arms against the new number. Alerts already waiting for the digest
-         *     were priced with the bought side, so they are dropped.
+         *     were priced with the bought side, so they are dropped. A hotel's
+         *     ``cancellation`` is saved with it: when the deadline is refused, nothing is
+         *     marked as bought.
          */
         post: operations["mark_bought_v1_trips__trip_id__purchases_post"];
         delete?: never;
@@ -1146,6 +1148,8 @@ export interface components {
             price: string;
             /** Includes */
             includes?: string[];
+            /** Free Cancellation Until */
+            free_cancellation_until?: string | null;
             /**
              * Sold By Airline
              * @default false
@@ -2202,6 +2206,8 @@ export interface components {
              * @description The stable_key of the offer it was bought from, when there was one
              */
             offer_key?: string | null;
+            /** @description A hotel's free cancellation deadline, saved together with the purchase or not at all */
+            cancellation?: components["schemas"]["CancellationUpdate"] | null;
         };
         /**
          * ReceiptSide
@@ -2616,6 +2622,8 @@ export interface components {
             /** Alert Blocked */
             alert_blocked?: string | null;
             hotel_cancellation?: components["schemas"]["HotelCancellationOut"] | null;
+            /** Reminder Channels */
+            reminder_channels?: ("email" | "push")[];
             /** Tickets */
             tickets?: components["schemas"]["TripTicketOut"][];
             /** Flight Basis Key */

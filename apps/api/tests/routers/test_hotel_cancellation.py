@@ -9,11 +9,12 @@ from app.models.hotel_cancellation import CancellationReminder, HotelCancellatio
 from app.services import hotel_cancellation as service
 from sqlmodel import select
 
-from tests.routers.test_purchases import _bought, _detail, _trip, _undo, api, refresh_mock  # noqa: F401
+from tests.routers.test_purchases import _bought, _detail, _mark, _trip, _undo, api, refresh_mock  # noqa: F401
 from tests.test_trips import _authorize_client, _create_user
 
 # V24's hotel: 6 PM in Berlin on September 18 is 16:00 UTC.
 NOW = datetime(2027, 7, 1, 12, tzinfo=UTC)
+SOON = (datetime.now(UTC).date() + timedelta(days=60)).isoformat()
 BERLIN = {"date": "2027-09-18", "time": "18:00", "time_zone": "Europe/Berlin", "remind": True}
 
 
@@ -265,6 +266,55 @@ async def test_someone_else_cannot_touch_it(api, booked, test_session):  # noqa:
     _authorize_client(api, await _create_user(test_session, email="other@example.com"))
     assert _save(api, booked).status_code == 404
     assert _remove(api, booked, saved).status_code == 404
+
+
+async def _mark_with(api, test_session, email: str, kind: str = "hotel", **changes):  # noqa: F811
+    """Mark a side as bought with its deadline in the same request."""
+    await set_feature_flag(test_session, FeatureFlags.HOTEL_CANCELLATION_REMINDERS, True)
+    trip_id = await _trip(api, test_session, email)
+    return trip_id, _mark(api, trip_id, kind, cancellation=BERLIN | {"date": SOON} | changes)
+
+
+async def test_a_purchase_and_its_deadline_are_saved_as_one(api, test_session):  # noqa: F811
+    trip_id, response = await _mark_with(api, test_session, "together@example.com")
+    assert response.status_code == 201, response.text
+    purchase = response.json()["data"]
+    saved = _detail(api, trip_id)["trip"]["hotel_cancellation"]
+    assert saved["purchase_id"] == purchase["id"]
+    assert saved["revision"] == purchase["cancellation_revision"]
+    assert [hours for hours, _ in _due(saved)] == [72, 24]
+    # An edit goes on from there.
+    assert _saved(api, (trip_id, purchase["id"]), date=SOON, remind=False, revision=saved["revision"])["reminders"] == []
+    # Changing something else about the trip answers with it too.
+    renamed = api.patch(f"/v1/trips/{trip_id}", json={"name": "Munich again"}).json()["data"]
+    assert renamed["hotel_cancellation"]["purchase_id"] == purchase["id"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"date": "2027-03-28", "time": "02:30"}, "local-time-skipped"),
+        ({"date": "2027-10-31", "time": "02:30"}, "local-time-repeated"),
+        ({"date": "2026-09-18"}, "cutoff-passed"),
+    ],
+)
+async def test_a_refused_deadline_leaves_the_hotel_tracked(api, test_session, changes, why):  # noqa: F811
+    trip_id, response = await _mark_with(api, test_session, "refused@example.com", **changes)
+    assert (response.status_code, response.json()["type"].rsplit("/", 1)[-1]) == (422, why)
+    trip = _detail(api, trip_id)["trip"]
+    assert (trip["purchases"], trip["track_hotels"], trip["hotel_cancellation"]) == ([], True, None)
+
+
+async def test_flights_have_no_deadline(api, test_session):  # noqa: F811
+    _, response = await _mark_with(api, test_session, "flights@example.com", kind="flight")
+    assert response.status_code == 422
+
+
+async def test_the_trip_says_how_a_reminder_would_arrive(api, booked, test_session):  # noqa: F811
+    await set_feature_flag(test_session, FeatureFlags.EMAIL_NOTIFICATIONS, True)
+    assert _detail(api, booked[0])["trip"]["reminder_channels"] == ["email"]
+    await set_feature_flag(test_session, FeatureFlags.EMAIL_NOTIFICATIONS, False)
+    assert _detail(api, booked[0])["trip"]["reminder_channels"] == []
 
 
 async def test_with_the_flag_off_none_is_added_and_a_saved_one_can_still_change(api, booked, test_session):  # noqa: F811

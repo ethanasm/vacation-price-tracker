@@ -189,6 +189,7 @@ async def test_the_hotel_tracked_or_picked_with_too_small_a_price_last(api, test
         ("Tiny", False, False),
     ]
     assert ticket["options"][0]["includes"] == ["Free cancellation until Jun 15"]
+    assert ticket["options"][0]["free_cancellation_until"] == "Jun 15"
     assert ticket["options"][1]["includes"] == ["Price is for 1 guest, not 2"]
     assert _pick_hotel(api, trip_id, KAMA).status_code == 200
     assert _ask(api, trip_id, "hotel").json()["data"]["tickets"][0]["title"] == "Kama"
