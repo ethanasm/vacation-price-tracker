@@ -129,26 +129,6 @@ async def get_all_user_ids_with_active_trips() -> list[str]:
     return user_ids
 
 
-async def trips_to_check(session: Any) -> list[Trip]:
-    """Every trip the daily check covers: active, something left to track, and an owner whose plan covers it."""
-    rows = (
-        await session.execute(
-            select(Trip, User)
-            .join(User, User.id == Trip.user_id)
-            .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
-        )
-    ).all()
-    accounts = await load_accounts(session, [user for _, user in rows])
-    uncovered = await uncovered_trips(session, accounts.values())
-    return [
-        trip
-        for trip, user in rows
-        if may_use_app(email=user.email, approved=user.approved)
-        and accounts[user.id].may_check
-        and trip.id not in uncovered
-    ]
-
-
 @activity.defn
 async def get_trips_to_retry() -> list[str]:
     """Trips of admitted users whose newest check since midnight UTC failed on a side, or that had none.
@@ -166,7 +146,22 @@ async def get_trips_to_retry() -> list[str]:
         return []
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     async with AsyncSessionLocal() as session:
-        trip_ids = [trip.id for trip in await trips_to_check(session)]
+        rows = (
+            await session.execute(
+                select(Trip.id, User)
+                .join(User, User.id == Trip.user_id)
+                .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
+            )
+        ).all()
+        accounts = await load_accounts(session, [user for _, user in rows])
+        uncovered = await uncovered_trips(session, accounts.values())
+        trip_ids = [
+            trip_id
+            for trip_id, user in rows
+            if may_use_app(email=user.email, approved=user.approved)
+            and accounts[user.id].may_check
+            and trip_id not in uncovered
+        ]
         failed = await failed_checks(session, trip_ids, midnight)
         retry = [str(trip_id) for trip_id in trip_ids if trip_id in failed]
     logger.info(

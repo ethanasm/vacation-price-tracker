@@ -35,7 +35,7 @@ async def db(worker_db, monkeypatch):
         return worker_db, user.id
 
 
-async def _trip(db, checks: list[tuple[datetime, str]], *, created: datetime = RUN - 10 * DAY) -> None:
+async def _trip(db, checks: list[tuple[datetime, str]], *, created: datetime = RUN - 10 * DAY, **fields) -> uuid.UUID:
     """A trip with one saved check for each time: "priced", "empty" or "failed"."""
     factory, user_id = db
     async with factory() as session:
@@ -45,6 +45,7 @@ async def _trip(db, checks: list[tuple[datetime, str]], *, created: datetime = R
             origin_airport="SFO",
             destination_code="OGG",
             depart_date=date(2027, 6, 1),
+            **fields,
             created_at=created,
             updated_at=created,
         )
@@ -60,6 +61,26 @@ async def _trip(db, checks: list[tuple[datetime, str]], *, created: datetime = R
                 )
             )
         await session.commit()
+        return trip.id
+
+
+@pytest.fixture(autouse=True)
+def skips(monkeypatch):
+    """The trips a search limit left out, by day."""
+    saved: dict[str, set[str]] = {}
+
+    class Redis:
+        async def smembers(self, key):
+            return saved.get(key, set())
+
+        async def sadd(self, key, value):
+            saved.setdefault(key, set()).add(value)
+
+        async def expire(self, key, seconds):
+            assert key in saved
+
+    monkeypatch.setattr(dc, "redis_client", Redis())
+    return saved
 
 
 def _lines(caplog, event):
@@ -74,8 +95,8 @@ async def test_a_good_day_is_one_line_of_counts(db, caplog):
     await _trip(db, [(RUN + MINUTE, "empty")])  # Checked, and nobody sells the flights.
     await _trip(db, [], created=RUN + MINUTE)  # Made after the run, so not due yet.
 
-    result = await dc.check_price_checks({"trips_skipped": 0}, NOW)
-    await dc.check_price_checks(None, NOW + MINUTE)
+    result = await dc.check_price_checks(True, NOW)
+    await dc.check_price_checks(False, NOW + MINUTE)
 
     assert (result["status"], "alert" in result) == ("ok", False)
     [line] = _lines(caplog, "checks.daily")
@@ -86,13 +107,14 @@ async def test_a_good_day_is_one_line_of_counts(db, caplog):
 
 
 @pytest.mark.asyncio
-async def test_one_bad_morning_is_counted_by_cause(db):
+async def test_one_bad_morning_is_counted_by_cause(db, skips):
     await _trip(db, [(RUN + MINUTE, "priced")])
     await _trip(db, [(RUN - DAY, "priced"), (RUN + MINUTE, "failed")])
     await _trip(db, [(RUN - DAY, "priced")])
-    await _trip(db, [(RUN - DAY, "priced")])
+    skipped = await _trip(db, [(RUN - DAY, "priced")])
+    skips["checks:skipped:2027-01-05"] = {str(skipped)}
 
-    result = await dc.check_price_checks({"trips_skipped": 1}, NOW)
+    result = await dc.check_price_checks(True, NOW)
 
     assert result["status"] == "ok"
     counts = result["detail"]
@@ -113,7 +135,7 @@ async def test_a_trip_missed_two_days_in_a_row_needs_a_look(db):
     await _trip(db, [(RUN - 2 * DAY, "priced")])
     await _trip(db, [], created=RUN - MINUTE)  # Due once, so missed once.
 
-    result = await dc.check_price_checks(None, NOW)
+    result = await dc.check_price_checks(True, NOW)
 
     assert (result["status"], result["alert"], result["detail"]["missed_twice"]) == ("warn", "action", 2)
 
@@ -121,13 +143,61 @@ async def test_a_trip_missed_two_days_in_a_row_needs_a_look(db):
 @pytest.mark.asyncio
 async def test_no_price_for_a_day_is_urgent(db):
     await _trip(db, [(RUN - 2 * DAY, "priced"), (RUN + MINUTE, "failed")])
-    result = await dc.check_price_checks(None, NOW)
+    result = await dc.check_price_checks(True, NOW)
     assert (result["status"], result["alert"]) == ("fail", "urgent")
 
 
 @pytest.mark.asyncio
+async def test_trips_a_search_limit_left_out_raise_no_alert(db, skips):
+    await _trip(db, [(RUN + MINUTE, "priced")])
+    for days_checked in ([(RUN - 2 * DAY, "priced")], [(RUN - 2 * DAY, "priced"), (RUN + MINUTE, "failed")]):
+        trip = str(await _trip(db, days_checked))
+        skips.setdefault("checks:skipped:2027-01-04", set()).add(trip)
+        skips.setdefault("checks:skipped:2027-01-05", set()).add(trip)
+    result = await dc.check_price_checks(True, NOW)
+    assert (result["status"], result["detail"]["skipped"], result["detail"]["missed_twice"]) == ("ok", 1, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_check_is_noted_and_redis_being_down_stops_nothing(db, skips, monkeypatch):
+    trip = await _trip(db, [(RUN - 2 * DAY, "priced")])
+    await dc.note_skipped(str(trip))
+    assert list(skips.values()) == [{str(trip)}]
+
+    monkeypatch.setattr(
+        dc, "redis_client", AsyncMock(smembers=AsyncMock(side_effect=OSError), sadd=AsyncMock(side_effect=OSError))
+    )
+    monkeypatch.setattr(limits._store, "first", AsyncMock(side_effect=OSError))
+    await dc.note_skipped(str(trip))
+    assert (await dc.check_price_checks(True, NOW))["alert"] == "urgent"
+
+
+@pytest.mark.asyncio
+async def test_an_edit_after_the_run_hides_neither_its_price_nor_counts_as_missed(db):
+    await _trip(db, [(RUN + MINUTE, "priced")], created=RUN + 2 * MINUTE)
+    await _trip(db, [(RUN - DAY, "priced"), (RUN + MINUTE, "empty")])
+    result = await dc.check_price_checks(False, NOW)
+    assert (result["status"], result["detail"]["due"]) == ("ok", 1)
+
+
+@pytest.mark.asyncio
+async def test_a_hotel_with_no_check_out_day_is_never_due(db):
+    await _trip(db, [], track_flights=False)
+    await _trip(db, [], track_flights=False, return_date=date(2027, 6, 8))
+    assert (await dc.check_price_checks(True, NOW))["detail"]["due"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_outlasts_the_fallback_gets_a_second_line(db, caplog):
+    caplog.set_level(logging.INFO)
+    for finished in (False, False, True, True):
+        await dc.check_price_checks(finished, NOW)
+    assert [line.run_finished for line in _lines(caplog, "checks.daily")] == [False, True]
+
+
+@pytest.mark.asyncio
 async def test_nothing_due_is_fine(db):
-    result = await dc.check_price_checks(None, NOW)
+    result = await dc.check_price_checks(True, NOW)
     assert (result["status"], result["detail"]["due"]) == ("ok", 0)
 
 
@@ -184,7 +254,15 @@ async def test_searches_refused_at_the_cap_are_not_counted_as_sent(account):
 
 @pytest.mark.asyncio
 async def test_most_of_the_month_used_needs_a_look(account):
-    assert (await account(8_000, 1, 1))["alert"] == "action"
+    result = await account(8_000, 1, 1)
+    assert (result["status"], "alert" in result) == ("warn", False)
+
+
+@pytest.mark.asyncio
+async def test_our_count_growing_faster_is_shown_and_not_an_alert(account):
+    await account(100, 10, 1)
+    result = await account(110, 90, 2)
+    assert (result["status"], result["detail"]["used_since"], result["detail"]["counted_since"]) == ("ok", 10, 90)
 
 
 @pytest.mark.asyncio

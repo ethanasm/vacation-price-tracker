@@ -91,7 +91,8 @@ def usage_window(start: datetime, until: datetime, now: datetime) -> tuple[datet
 
     Counted from the first day each time, so January 31 gives February 28 and then March 31.
     """
-    if until <= _months_on(start, 1) + timedelta(hours=plans.UNCONFIRMED_HOURS):
+    # By length: a plan bought on the 31st runs from February 28 to March 31, which is no longer than a month.
+    if until - start <= timedelta(days=31, hours=plans.UNCONFIRMED_HOURS):
         return start, until
     month = (now.year - start.year) * 12 + now.month - start.month
     while month > 0 and _months_on(start, month) > now:

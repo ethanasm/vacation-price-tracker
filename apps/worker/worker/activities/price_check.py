@@ -49,6 +49,7 @@ from sqlmodel import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from worker.activities.daily_checks import note_skipped
 from worker.activities.search_plan import trip_plan
 from worker.types import (
     NEEDS_TICKETS,
@@ -206,6 +207,7 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
                 "needed": needed,
             },
         )
+        await note_skipped(trip["trip_id"])
         return {"admitted": False, "reason": "provider_budget"}
     return {"admitted": True, "reason": None}
 

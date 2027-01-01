@@ -253,5 +253,6 @@ async def test_a_providers_own_month_is_logged_once_a_day_and_warned_about_once(
     # No limit to compare with, and a store that is down.
     await limits.report_daily(limits.SEARCHES_MONTH, 5, 0, "p", NOON)
     monkeypatch.setattr(limits._store, "first", AsyncMock(side_effect=RuntimeError("down")))
-    await limits.report_daily(limits.SEARCHES_MONTH, 5, 10, "p", NOON)
-    assert len(_lines(caplog, "limit.usage_failed")) == 1
+    await limits.report_daily(limits.SEARCHES_MONTH, 9, 10, "p", NOON)
+    assert _lines(caplog, "limit.usage")[-1].used == 9  # Said twice rather than not at all.
+    assert len(_lines(caplog, "limit.usage_failed")) == 2

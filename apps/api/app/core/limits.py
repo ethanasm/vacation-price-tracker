@@ -239,8 +239,12 @@ async def observe(name: str, used: int, cap: int, *, model: str | None = None, n
 
 
 async def first_today(line: str, now: datetime) -> bool:
-    """Whether a once-a-day ``line`` has not been logged this UTC day yet. Marks it logged."""
-    return await _store.first(_period("day", now), line)
+    """Whether a once-a-day ``line`` has not been logged this UTC day yet. Marks it logged. True when that can't be read."""
+    try:
+        return await _store.first(_period("day", now), line)
+    except Exception as exc:
+        _log_failure(line, exc)
+        return True
 
 
 async def report_daily(name: str, used: int, cap: int, period: str, now: datetime) -> None:

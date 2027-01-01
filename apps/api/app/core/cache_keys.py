@@ -91,6 +91,11 @@ class CacheKeys:
         return f"flights:tokens:{search}:{flights}"
 
     @staticmethod
+    def checks_skipped(day: str) -> str:
+        """Set of trip ids whose check a search limit left out on one UTC day."""
+        return f"checks:skipped:{day}"
+
+    @staticmethod
     def searchapi_reading() -> str:
         """SearchApi's own count and ours when the two were last compared."""
         return "searchapi:reading"

@@ -476,7 +476,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             _refresh_run_check(temporal_client, refresh_summary),
             _check_error_volume(),
             _check_backup(),
-            _run_daily_check("price_checks", check_price_checks(refresh_summary, now)),
+            _run_daily_check("price_checks", check_price_checks(refresh_summary is not None, now)),
             _run_daily_check("searchapi_account", check_searchapi_account(now)),
         )
     )
