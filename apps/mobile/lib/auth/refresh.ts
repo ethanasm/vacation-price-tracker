@@ -43,3 +43,25 @@ export async function requestSessionRefresh(opts: {
   }
   return { ok: true, accessToken: body.access_token, refreshToken: body.refresh_token };
 }
+
+/**
+ * Ends the session on the server, so a copy this phone couldn't erase is worth nothing.
+ * Best effort: signing out doesn't wait for it, and works without a connection.
+ */
+export async function revokeSession(opts: {
+  apiUrl: string;
+  session: { accessToken: string; refreshToken: string };
+  fetchImpl?: typeof fetch;
+}): Promise<boolean> {
+  const doFetch = opts.fetchImpl ?? fetch;
+  try {
+    const res = await doFetch(`${opts.apiUrl.replace(/\/+$/, '')}/v1/auth/logout`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.session.accessToken}` },
+      body: JSON.stringify({ refresh_token: opts.session.refreshToken }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

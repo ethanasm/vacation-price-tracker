@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { Plane, LogOut, Settings } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -47,8 +48,12 @@ export function AppHeader() {
   const router = useRouter();
 
   const handleSignOut = async () => {
-    await logout();
-    router.push("/");
+    try {
+      // The layout leaves for the landing page.
+      await logout();
+    } catch {
+      toast.error("Couldn't sign you out", { description: "Please try again." });
+    }
   };
 
   return (

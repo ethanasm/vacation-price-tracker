@@ -128,7 +128,11 @@ const CSRF_HEADER_NAME = "X-CSRF-Token";
 // =============================================================================
 
 export class AuthError extends Error {
-  constructor(message = "Authentication failed") {
+  /** `unreachable`: nobody answered, so the session may well still be good. */
+  constructor(
+    message = "Authentication failed",
+    readonly unreachable = false,
+  ) {
     super(message);
     this.name = "AuthError";
   }
@@ -447,20 +451,21 @@ export async function fetchWithAuth(
     response = await fetch(fullUrl, fetchOptions);
   } catch {
     // Network error (server down, CORS, etc.)
-    throw new AuthError("Unable to connect to server");
+    throw new AuthError("Unable to connect to server", true);
   }
 
   // If 401, try to refresh the token and retry once
   if (response.status === 401) {
-    if ((await refreshAccessToken()) !== "renewed") {
-      throw new AuthError("Session expired. Please sign in again.");
+    const refreshed = await refreshAccessToken();
+    if (refreshed !== "renewed") {
+      throw new AuthError("Session expired. Please sign in again.", refreshed === "unreachable");
     }
 
     // Retry the original request
     try {
       response = await fetch(fullUrl, fetchOptions);
     } catch {
-      throw new AuthError("Unable to connect to server");
+      throw new AuthError("Unable to connect to server", true);
     }
 
     // If still 401 after refresh, throw AuthError
@@ -497,7 +502,7 @@ export const api = {
       const response = await fetchWithAuth("/v1/auth/me");
 
       if (!response.ok) {
-        throw new AuthError("Failed to get user info");
+        throw new AuthError("Failed to get user info", response.status >= 500 || response.status === 429);
       }
 
       return response.json();
@@ -511,13 +516,15 @@ export const api = {
     },
 
     /**
-     * Log out the current user.
+     * Log out the current user. Rejects when the server didn't do it: the cookies are
+     * still there then, and the account would be back on the next page.
      */
     async logout(): Promise<void> {
-      await fetch(`${API_BASE_URL}/v1/auth/logout`, withCsrfHeaders({
+      const response = await fetch(`${API_BASE_URL}/v1/auth/logout`, withCsrfHeaders({
         method: "POST",
         credentials: "include",
       }));
+      if (!response.ok) throw new ApiError(response.status, "Failed to sign out");
     },
   },
 

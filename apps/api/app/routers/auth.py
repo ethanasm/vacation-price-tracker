@@ -516,8 +516,10 @@ async def refresh_token(
 
 @router.post("/v1/auth/logout")
 async def logout(request: Request, db: AsyncSession = Depends(get_db)):
-    """Logs the user out by clearing cookies and invalidating the refresh token."""
-    refresh_token_value = request.cookies.get(CookieNames.REFRESH_TOKEN)
+    """Ends one session: clears the cookies and revokes the refresh token. Web sends it
+    in the cookie, the app in the body (``{"refresh_token": ...}``)."""
+    body_token = await _extract_refresh_body_token(request)
+    refresh_token_value = body_token or request.cookies.get(CookieNames.REFRESH_TOKEN)
     if refresh_token_value:
         try:
             payload = jwt.decode(
@@ -528,11 +530,15 @@ async def logout(request: Request, db: AsyncSession = Depends(get_db)):
             user_id = uuid.UUID(payload.get(JWTClaims.SUBJECT))
             # Revoke only this session's refresh token; other devices stay in.
             # The grace record goes with it so a retired token can't be
-            # replayed to resurrect the session after an explicit logout.
-            await redis_client.delete(
-                _refresh_token_key(user_id, payload),
-                _grace_key(user_id, payload),
-            )
+            # replayed to resurrect the session after an explicit logout. A
+            # refresh may have replaced the token just before, and its answer
+            # may still be on the way: that replacement ends too.
+            revoked = [_refresh_token_key(user_id, payload), _grace_key(user_id, payload)]
+            replacement = await _grace_replacement(user_id, payload, refresh_token_value)
+            if replacement:
+                replaced = jwt.decode(replacement, options={"verify_signature": False})
+                revoked.append(_refresh_token_key(user_id, replaced))
+            await redis_client.delete(*revoked)
             result = await db.execute(select(User).where(User.id == user_id))
             user = result.scalars().first()
             if user:

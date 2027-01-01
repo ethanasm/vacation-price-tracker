@@ -39,10 +39,27 @@ export async function loadSession(store: SecureStoreLike): Promise<SessionData |
   return { accessToken, refreshToken, user };
 }
 
-export async function clearSession(store: SecureStoreLike): Promise<void> {
-  await Promise.all([
-    store.deleteItemAsync(ACCESS_KEY),
-    store.deleteItemAsync(REFRESH_KEY),
-    store.deleteItemAsync(USER_KEY),
-  ]);
+/** Erases one value. When it can't be deleted, blanking it does as well: loadSession ignores blanks. */
+async function erase(store: SecureStoreLike, key: string): Promise<boolean> {
+  const tries = [
+    () => store.deleteItemAsync(key),
+    () => store.deleteItemAsync(key),
+    () => store.setItemAsync(key, ''),
+  ];
+  for (const attempt of tries) {
+    try {
+      await attempt();
+      return true;
+    } catch {
+      // Try the next way.
+    }
+  }
+  // Nothing stored is as good as erased.
+  return store.getItemAsync(key).then((value) => !value, () => false);
+}
+
+/** Erases the session. False when a part of it is, or may be, still on the phone. */
+export async function clearSession(store: SecureStoreLike): Promise<boolean> {
+  const erased = await Promise.all([ACCESS_KEY, REFRESH_KEY, USER_KEY].map((key) => erase(store, key)));
+  return erased.every(Boolean);
 }

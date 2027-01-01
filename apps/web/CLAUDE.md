@@ -73,6 +73,13 @@ rendered by `ItinerarySection` and `SegmentRow` in
 Flight numbers arrive complete from the API (`FlightSegment` /
 `FlightItinerary` schemas) — the web app does not build them.
 
+## Signing out
+
+`AuthContext`'s `signedOut` says a session is known to be over, and only then does
+`app/trips/layout.tsx` blank the page and leave. A server that can't be reached is not a
+sign-out. Ending a session calls `markSignOut()` (`lib/sign-out-mark.ts`), which clears the
+other open tabs at once; a tab that slept through it looks when it comes back into view.
+
 ## Error UX
 
 Transient errors → toasts (error boundaries). Load failures → empty states. Live

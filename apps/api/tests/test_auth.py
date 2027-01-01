@@ -755,6 +755,36 @@ class TestLogout:
             CacheKeys.refresh_token_grace(str(user.id), token_jti),
         )
 
+    @pytest.mark.asyncio
+    async def test_logout_from_the_app_ends_a_session_that_was_just_refreshed(
+        self, test_session, mock_redis, monkeypatch
+    ):
+        """The app sends its token in the body. The answer to a refresh that ran just before never counts."""
+        import json
+
+        user_id = str(uuid.uuid4())
+        presented, replacement = (create_refresh_token(data={JWTClaims.SUBJECT: user_id}) for _ in range(2))
+        old, new = (
+            jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])[JWTClaims.JWT_ID]
+            for token in (presented, replacement)
+        )
+        mock_redis.get.side_effect = [
+            json.dumps({"presented": presented, "replacement": replacement}),
+            replacement,
+        ]
+        monkeypatch.setattr(auth_module, "redis_client", mock_redis)
+        request = _make_request("/v1/auth/logout", method="POST")
+        request._body = json.dumps({"refresh_token": presented}).encode()
+
+        response = await auth_module.logout(request, db=test_session)
+
+        assert response.status_code == 200
+        mock_redis.delete.assert_called_once_with(
+            CacheKeys.refresh_token(user_id, old),
+            CacheKeys.refresh_token_grace(user_id, old),
+            CacheKeys.refresh_token(user_id, new),
+        )
+
 
 class TestAuthMe:
     """Test /v1/auth/me endpoint."""
