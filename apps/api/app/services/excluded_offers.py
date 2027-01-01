@@ -20,6 +20,7 @@ from app.models.trip import Trip
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_prefs import TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
+from app.services.hotel_identity import hotel_name_key, same_hotel
 from app.services.offers import OfferKind
 
 MAX_EXCLUSIONS_PER_TRIP = 200
@@ -48,6 +49,9 @@ class PickedHotel:
     key: str
     name: str
 
+    def matches(self, stable_key: str | None) -> bool:
+        return same_hotel(stable_key, self.key, self.name)
+
 
 @dataclass(frozen=True)
 class Exclusions:
@@ -55,12 +59,20 @@ class Exclusions:
 
     flights: frozenset[str] = frozenset()
     hotels: frozenset[str] = frozenset()
+    # The names of the removed hotels, for checks from sources that know a hotel by its name alone.
+    hotel_names: frozenset[str] = frozenset()
     # A tuple, not a list, so the dataclass stays hashable. Ordered by kind.
     bought: tuple[BoughtSide, ...] = ()
     picked_hotel: PickedHotel | None = None
 
     def __bool__(self) -> bool:
         return bool(self.flights or self.hotels or self.bought or self.picked_hotel)
+
+    def removes_hotel(self, stable_key: str | None, name: str) -> bool:
+        """Whether the user removed this hotel. One removed by name, before properties were told apart, goes by name."""
+        if stable_key is None:
+            return False
+        return stable_key in self.hotels or stable_key in self.hotel_names or hotel_name_key(name) in self.hotels
 
     def bought_kind(self, kind: OfferKind) -> BoughtSide | None:
         """The purchase for ``kind``, or None when that side isn't bought."""
@@ -89,6 +101,10 @@ def _bought_sides(rows: Iterable[TripPurchase]) -> tuple[BoughtSide, ...]:
     return tuple(bought_side(row) for row in sorted(known, key=lambda row: _KINDS.index(row.kind)))
 
 
+def _names(labels: Iterable[str]) -> frozenset[str]:
+    return frozenset(key for label in labels if (key := hotel_name_key(label)) is not None)
+
+
 def picked_hotel(prefs: TripHotelPrefs | None) -> PickedHotel | None:
     if prefs is None or not prefs.picked_hotel_key:
         return None
@@ -108,6 +124,7 @@ def exclusions_from_rows(
     return Exclusions(
         flights=frozenset(row.offer_key for row in excluded_rows if row.kind == "flight"),
         hotels=frozenset(row.offer_key for row in excluded_rows if row.kind == "hotel"),
+        hotel_names=_names(row.label for row in excluded_rows if row.kind == "hotel"),
         bought=_bought_sides(purchase_rows),
         picked_hotel=picked_hotel(hotel_prefs),
     )
@@ -121,16 +138,19 @@ async def load_exclusions(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) 
     if not trip_ids:
         return {}
     result = await session.execute(
-        select(TripExcludedOffer.trip_id, TripExcludedOffer.kind, TripExcludedOffer.offer_key).where(
-            TripExcludedOffer.trip_id.in_(trip_ids)  # type: ignore[attr-defined]
-        )
+        select(
+            TripExcludedOffer.trip_id, TripExcludedOffer.kind, TripExcludedOffer.offer_key, TripExcludedOffer.label
+        ).where(TripExcludedOffer.trip_id.in_(trip_ids))  # type: ignore[attr-defined]
     )
     flights: dict[uuid.UUID, set[str]] = {}
     hotels: dict[uuid.UUID, set[str]] = {}
-    for trip_id, kind, offer_key in result.all():
+    labels: dict[uuid.UUID, list[str]] = {}
+    for trip_id, kind, offer_key, label in result.all():
         target = flights if kind == "flight" else hotels if kind == "hotel" else None
         if target is not None:
             target.setdefault(trip_id, set()).add(offer_key)
+        if kind == "hotel":
+            labels.setdefault(trip_id, []).append(label)
 
     purchases = await session.execute(
         select(TripPurchase).where(TripPurchase.trip_id.in_(trip_ids))  # type: ignore[attr-defined]
@@ -155,6 +175,7 @@ async def load_exclusions(session: AsyncSession, trip_ids: Sequence[uuid.UUID]) 
         trip_id: Exclusions(
             flights=frozenset(flights.get(trip_id, ())),
             hotels=frozenset(hotels.get(trip_id, ())),
+            hotel_names=_names(labels.get(trip_id, ())),
             bought=_bought_sides(purchase_rows.get(trip_id, ())),
             picked_hotel=picks.get(trip_id),
         )

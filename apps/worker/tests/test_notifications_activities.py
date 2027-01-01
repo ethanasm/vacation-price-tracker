@@ -1331,7 +1331,7 @@ async def _two_stay_checks(factory, trip_id, first, second):
 async def test_alert_follows_the_picked_hotel_not_the_cheapest(session_factory):
     await _set_email_flag(session_factory, True)
     _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True)
-    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    await _pick_hotel(session_factory, trip_id, "h2:kama", "Kama")
     _, newest = await _two_stay_checks(
         session_factory, trip_id, {"ritz": 200, "kama": 260}, {"ritz": 150, "kama": 260}
     )
@@ -1345,7 +1345,7 @@ async def test_alert_follows_the_picked_hotel_not_the_cheapest(session_factory):
 async def test_a_drop_in_the_picked_hotel_alerts_and_says_what_moved(session_factory):
     await _set_email_flag(session_factory, True)
     _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
-    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    await _pick_hotel(session_factory, trip_id, "h2:kama", "Kama")
     _, newest = await _two_stay_checks(
         session_factory, trip_id, {"ritz": 200, "kama": 260}, {"ritz": 200, "kama": 240}
     )
@@ -1361,7 +1361,7 @@ async def test_a_drop_in_the_picked_hotel_alerts_and_says_what_moved(session_fac
 async def test_a_check_without_the_picked_hotel_never_alerts(session_factory):
     await _set_email_flag(session_factory, True)
     _, trip_id = await _seed_trip(session_factory)
-    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    await _pick_hotel(session_factory, trip_id, "h2:kama", "Kama")
     _, newest = await _two_stay_checks(session_factory, trip_id, {"ritz": 200, "kama": 260}, {"ritz": 150})
 
     assert await wn.evaluate_notifications_activity(str(newest)) is False
@@ -1403,7 +1403,7 @@ async def test_a_drop_across_a_check_without_the_pick_is_against_the_last_that_l
 ):
     await _set_email_flag(session_factory, True)
     _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
-    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    await _pick_hotel(session_factory, trip_id, "h2:kama", "Kama")
     await _two_stay_checks(session_factory, trip_id, {"kama": 260}, {"ritz": 150})
     newest = await _add_snapshot(
         session_factory, trip_id, total=300 + newest_price, flight=300, hotel=newest_price,
@@ -1419,7 +1419,7 @@ async def test_a_drop_across_a_check_without_the_pick_is_against_the_last_that_l
 async def test_the_first_check_that_lists_the_pick_is_no_drop(session_factory):
     await _set_email_flag(session_factory, True)
     _, trip_id = await _seed_trip(session_factory, notify_without_threshold=True, threshold=Decimal("0"))
-    await _pick_hotel(session_factory, trip_id, "h1:kama", "Kama")
+    await _pick_hotel(session_factory, trip_id, "h2:kama", "Kama")
     _, newest = await _two_stay_checks(session_factory, trip_id, {"ritz": 900}, {"kama": 200})
     assert await wn.evaluate_notifications_activity(str(newest)) is False
 
@@ -1429,7 +1429,7 @@ def test_an_earlier_fare_gives_no_total_without_the_picked_hotel():
         trip_id=uuid.uuid4(), total_price=Decimal("450"), flight_price=Decimal("300"), hotel_price=Decimal("150"),
         raw_data=_stays_raw(ritz=150),
     )
-    picked = Exclusions(picked_hotel=PickedHotel(key="h1:kama", name="Kama"))
+    picked = Exclusions(picked_hotel=PickedHotel(key="h2:kama", name="Kama"))
     fare = Decimal("280")
     assert wn._price_at_fare(previous, wn.ThresholdType.TRIP_TOTAL, picked, fare) is None
     assert wn._price_at_fare(previous, wn.ThresholdType.FLIGHT_TOTAL, picked, fare) == fare

@@ -163,7 +163,8 @@ async def remove_cancellation(
         return False
     if row.revision != revision:
         raise CancellationChanged()
-    purchase.cancellation_revision = row.revision
+    # A new one, so that an edit or opt-in still on its way from the deadline just removed is refused.
+    purchase.cancellation_revision = uuid.uuid4()
     # By hand as well as by the foreign key, which the tests' SQLite does not enforce.
     await db.execute(delete(CancellationReminder).where(CancellationReminder.cancellation_id == row.id))
     await db.delete(row)

@@ -31,13 +31,9 @@ export const flightStableKey = (flight: ApiFlightOffer): string => {
     .join("+");
 };
 
-/**
- * Build a stable hotel key from the hotel name (normalized).
- * This key remains stable across API responses for the "same" hotel.
- */
+/** Stable hotel key: the server's, which tells two hotels of one name apart, or else the normalized name. */
 export const hotelStableKey = (hotel: ApiHotelOffer): string => {
-  // Normalize: lowercase, trim, remove extra whitespace
-  return (hotel.name ?? "").toLowerCase().trim().replace(/\s+/g, " ");
+  return hotel.stable_key || (hotel.name ?? "").toLowerCase().trim().replace(/\s+/g, " ");
 };
 
 export const parsePrice = (value: string | null | undefined): number | null => {

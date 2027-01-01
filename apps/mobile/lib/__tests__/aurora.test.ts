@@ -425,6 +425,10 @@ test('hotelStableKey normalizes the hotel name', () => {
   assert.equal(hotelStableKey({ id: 'h', name: '  The   Riverhouse ' } as HotelOffer), 'the riverhouse');
 });
 
+test('hotelStableKey tells two hotels of one name apart by the server key', () => {
+  assert.equal(hotelStableKey({ id: 'h', name: 'Hyatt', stable_key: 'h2:1.5' } as HotelOffer), 'h2:1.5');
+});
+
 test('flightDisplayLabel joins flight numbers per leg, with fallbacks', () => {
   assert.equal(flightDisplayLabel(roundTrip), 'UA670 / UA702');
   const flat = { id: 'x', flight_number: 'AS3361', itineraries: [] } as unknown as FlightOffer;

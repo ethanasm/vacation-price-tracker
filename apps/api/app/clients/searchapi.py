@@ -272,6 +272,8 @@ class HotelSeller:
     free_cancellation_until: str | None = None
     guests: int | None = None
     """How many guests the price is for, which can be fewer than asked."""
+    hotel: str | None = None
+    """The hotel's name, as Google gives it for the property asked about."""
 
     def too_small(self, adults: int) -> bool:
         return self.guests is not None and self.guests < adults
@@ -402,6 +404,7 @@ def parse_hotel_sellers(data: Mapping[str, Any], adults: int = 2) -> list[HotelS
             link=BookingLink(url) if url and url.startswith("https://") else None,
             free_cancellation_until=_text(_dict(offer.get("free_cancellation_until")).get("date")),
             guests=offer.get("num_guests") if isinstance(offer.get("num_guests"), int) else None,
+            hotel=_text(listed.get("name")),
         )
         found[seller] = min(found.get(seller, offered), offered, key=rank)
     return sorted(found.values(), key=rank)

@@ -760,7 +760,7 @@ async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(a
     found = await pc.fetch_hotels_activity(_hotel_trip())
     assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS
 
-    pick = {"picked_hotel_key": "h1:inn 43", "preferred_room_types": ["suite"]}
+    pick = {"picked_hotel_key": "h2:Inn 43", "preferred_room_types": ["suite"]}
     found = await pc.fetch_hotels_activity(_hotel_trip(**pick))
     assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS + 1
     assert "Inn 43" in [offer["name"] for offer in found["offers"]]

@@ -41,7 +41,7 @@ from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavai
 from app.schemas.hotel_search import HotelSearchResult
 from app.services.compare_dates import Stay, Window
 from app.services.fare_rules import Fare, FareRule
-from app.services.offers import hotel_name_key
+from app.services.hotel_identity import hotel_name_key, property_key
 from app.services.searchapi_pricing import PricedTicket, price_ticket
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ class HotelWish(BaseModel):
     """A named hotel (``token``), or any in ``city`` with at least ``min_stars``."""
 
     city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    token: str | None = Field(default=None, max_length=300)
+    token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = None
     name: str | None = Field(default=None, max_length=290)  # Its pick key adds a prefix and is 300 at most.
     min_stars: int | None = Field(default=None, ge=1, le=5)
     # The same ranges as a trip's (``schemas.trip``).
@@ -90,7 +90,7 @@ class HotelWish(BaseModel):
 
     @model_validator(mode="after")
     def named(self) -> HotelWish:
-        """A trip picks its hotel by name, so a token alone could not be tracked.
+        """A trip shows its picked hotel by name when a check doesn't list it, so a token alone is not enough.
 
         A name alone could be another hotel's: nothing would be looked up by it, and the cheapest in the city saved.
         """
@@ -498,11 +498,13 @@ class _Run:
                     break
                 continue
             offer = next((s for s in sellers if not s.too_small(wish.adults_per_room)), None)
-            if offer is not None:
+            # A traveler's own words for a hotel don't prove which one the token is: the seller list says.
+            name = (offer and offer.hotel) or (hotel.name if wish.token is None else None)
+            if offer is not None and name:
                 return HotelStay(
                     token=hotel.token,
-                    name=hotel.name,
-                    key=hotel_name_key(hotel.name),
+                    name=name,
+                    key=property_key(hotel.token),
                     check_in=check_in,
                     check_out=check_out,
                     nights=(check_out - check_in) // timedelta(days=1),

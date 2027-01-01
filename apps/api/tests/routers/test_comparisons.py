@@ -147,8 +147,9 @@ async def test_a_comparison_starts_once_and_opens_anywhere(api, test_session):
         {"nights": 2}, {"nights": 15}, {"last_day": str(FIRST + timedelta(days=60))}, {"last_day": str(FIRST - timedelta(days=1))},
         {"first_day": "2026-01-01", "last_day": "2026-01-10"}, {"destination": "SFO"}, {"adults": 3}, {"hotel": {"city": " "}},
         {"hotel": {"city": "Munich", "token": "t"}}, {"hotel": {"city": "Munich", "name": "Kama"}},
+        {"hotel": {"city": "Munich", "name": "Kama", "token": "  "}},
     ],
-    ids=["short", "long", "61 days", "backwards", "past", "same airport", "no bed", "no city", "nameless hotel", "hotel by name only"],
+    ids=["short", "long", "61 days", "backwards", "past", "same airport", "no bed", "no city", "nameless hotel", "hotel by name only", "blank token"],
 )  # fmt: skip
 async def test_what_cannot_be_searched_is_refused_before_it_is_saved(api, test_session, change):
     assert api.post(URL, json=_ask(**change)).status_code == 422

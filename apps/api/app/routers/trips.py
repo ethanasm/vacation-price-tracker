@@ -111,7 +111,7 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
 )
 from app.services.purchases import effective_alert, has_side_to_track, rearm_if_changed
 from app.services.receipts import add_receipts
-from app.services.snapshot_prices import filter_offers, snapshot_prices
+from app.services.snapshot_prices import filter_hotels, filter_offers, snapshot_prices
 from app.services.temporal import (
     cancel_workflows,
     get_refresh_progress,
@@ -344,7 +344,7 @@ def _snapshot_to_response(snapshot: PriceSnapshot, exclusions: Exclusions | None
     flight_offers, hotel_offers = parsed
     if exclusions:
         flight_offers = filter_offers(flight_offers, exclusions.flights)
-        hotel_offers = filter_offers(hotel_offers, exclusions.hotels)
+        hotel_offers = filter_hotels(hotel_offers, exclusions)
         if exclusions.bought_kind("flight") is not None:
             flight_offers = []
         if exclusions.bought_kind("hotel") is not None:

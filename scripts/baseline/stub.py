@@ -144,7 +144,7 @@ def hotels_answer(provider: Provider, params: dict[str, str]) -> dict[str, Any]:
     if params["engine"] == "google_hotels_property":
         total = {"extracted_price": stay + dict(HOTELS)[params["property_token"]]}
         offer = {"source": "Booking.com", "link": "https://hotel.example/book", "num_guests": 2, "total_price": total}
-        return {"property": {"all_offers": [offer]}}
+        return {"property": {"name": params["property_token"], "all_offers": [offer]}}
     rows = []
     # One hotel a page, so a check that reads three pages asks three times.
     page = int(params.get("next_page_token", 0))

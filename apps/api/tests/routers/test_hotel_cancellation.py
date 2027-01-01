@@ -220,10 +220,13 @@ async def test_a_late_copy_of_a_request_changes_nothing(api, booked):  # noqa: F
     assert _remove(api, booked, edited).status_code == 204
     assert _save(api, booked).status_code == 409
     assert _save(api, booked, date="2027-09-21", revision=first["revision"]).status_code == 409
+    # An edit and an opt-in made from what was on screen just before the removal.
+    assert _save(api, booked, date="2027-09-22", revision=edited["revision"]).status_code == 409
+    assert _save(api, booked, date="2027-09-21", revision=edited["revision"]).status_code == 409
     assert now() is None
 
     [purchase] = _detail(api, booked[0])["trip"]["purchases"]
-    assert purchase["cancellation_revision"] == edited["revision"]
+    assert purchase["cancellation_revision"] != edited["revision"]
     again = _saved(api, booked, date="2027-09-25", revision=purchase["cancellation_revision"])
     assert _remove(api, booked, edited).status_code == 409
     assert _save(api, booked).status_code == 409

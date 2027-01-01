@@ -101,6 +101,22 @@ class TestLifespan:
 
             mock_conn.run_sync.assert_not_called()
 
+    async def test_a_failed_hotel_step_is_told_and_the_api_starts(self, caplog):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from app.main import lifespan
+
+        with (
+            patch("app.main.init_temporal_client", AsyncMock()),
+            patch("app.main.close_temporal_client", AsyncMock()),
+            patch("app.main.settings.environment", "production"),
+            patch("app.main.adopt_named_picks", AsyncMock(side_effect=RuntimeError("down"))),
+        ):
+            async with lifespan(MagicMock()):
+                pass
+        [told] = [r for r in caplog.records if getattr(r, "event", "") == "hotels.picks_adopted.failed"]
+        assert told.alert == "action"
+
 
 class TestHealthEndpoint:
     """Test health check endpoint."""

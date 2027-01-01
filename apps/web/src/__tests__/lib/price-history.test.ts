@@ -351,3 +351,10 @@ describe("fittedDomain", () => {
     expect(fittedDomain([], ["minFlight"])).toBeUndefined();
   });
 });
+
+describe("hotelStableKey", () => {
+  it("tells two hotels of one name apart by the server's key, and falls back to the name", () => {
+    expect(hotelStableKey({ id: "a", name: "Hyatt", stable_key: "h2:1.5" } as never)).toBe("h2:1.5");
+    expect(hotelStableKey({ id: "a", name: "  The   Inn " } as never)).toBe("the inn");
+  });
+});

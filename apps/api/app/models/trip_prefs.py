@@ -82,7 +82,7 @@ class TripHotelPrefs(SQLModel, table=True):
     # last dates, which is the behavior for round trips.
     check_in: date | None = Field(default=None, sa_column=Column(Date, nullable=True))
     check_out: date | None = Field(default=None, sa_column=Column(Date, nullable=True))
-    # The hotel the user picked, by its ``h1:`` stable key, and its name for when
+    # The hotel the user picked, by its stable key (``services/hotel_identity.py``), and its name for when
     # a check no longer lists it. Null tracks the cheapest hotel.
     picked_hotel_key: str | None = Field(default=None, sa_column=Column(String(300), nullable=True))
     picked_hotel_name: str | None = Field(default=None, sa_column=Column(String(300), nullable=True))

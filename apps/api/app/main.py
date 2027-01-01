@@ -60,6 +60,7 @@ from app.routers import (
     user_access,
     users,
 )
+from app.services.hotel_identity import adopt_named_picks
 
 init_observability("vpt-api")
 logger = logging.getLogger(__name__)
@@ -105,6 +106,16 @@ async def lifespan(app: FastAPI):
             "Feature-flag seeding skipped",
             exc_info=exc,
             extra={"event": "feature_flags.seed.skip"},
+        )
+
+    try:
+        async with AsyncSessionLocal() as session:
+            await adopt_named_picks(session)
+    except Exception as exc:
+        logger.warning(
+            "Hotel picks saved by name have no price: giving them their property failed",
+            exc_info=exc,
+            extra={"event": "hotels.picks_adopted.failed", "alert": "action"},
         )
 
     # Initialize Temporal client
