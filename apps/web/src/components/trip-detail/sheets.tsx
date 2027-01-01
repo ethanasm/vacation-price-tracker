@@ -20,6 +20,7 @@ import {
 import type { TripDetail } from "@/lib/api";
 import type { BudgetLine } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
+import { formatMoney } from "@/lib/purchases";
 import {
   chartShape,
   lowestOf,
@@ -270,7 +271,7 @@ export function BillSheet({
               <hr />
               <div className={styles.pair}>
                 <span>Estimated total</span>
-                <b>{formatPrice(estimate)}</b>
+                <b>{formatMoney(estimate)}</b>
               </div>
             </>
           )}

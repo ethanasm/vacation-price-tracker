@@ -53,6 +53,9 @@ export function BoughtGroup({
 }>) {
   const hotel = purchase.kind === "hotel";
   const legs = hotel ? [] : (trip.legs ?? []);
+  const roundTrip = trip.is_round_trip && legs.length <= 2;
+  const flights = roundTrip ? "Round-trip flights" : "Flights";
+  const title = hotel ? "Hotel" : flights;
   const saved = hotel ? (trip.hotel_cancellation ?? null) : null;
   const lines = saved && deadlineLines(saved, Date.now());
   const unreachable =
@@ -61,7 +64,7 @@ export function BoughtGroup({
     channelWords(trip.reminder_channels) === null;
   return (
     <Group
-      title={hotel ? "Hotel" : "Flights"}
+      title={title}
       icon={hotel ? <BedDouble /> : <Plane />}
       price={null}
       paid={formatMoney(purchase.price)}

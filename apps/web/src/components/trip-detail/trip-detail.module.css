@@ -468,6 +468,8 @@
 
 .done {
   display: inline-flex;
+  flex: 1 1 0;
+  min-width: 8rem;
   align-items: center;
   gap: 6px;
   min-height: 46px;
@@ -1233,6 +1235,10 @@
   margin: 2px 0;
 }
 
+.sheet.wide {
+  max-height: 96dvh;
+}
+
 /* ---------- comparing ---------- */
 
 .picker {
@@ -1983,7 +1989,6 @@
 
   .sheet.wide {
     width: min(546px, 94vw);
-    max-height: 96dvh;
   }
 
   .sheetHead {
@@ -2066,6 +2071,7 @@
   }
 
   .bench,
+  .budget,
   .tools {
     margin-inline: 30px;
   }
@@ -2127,6 +2133,7 @@
   }
 
   .bench,
+  .budget,
   .tools {
     margin-inline: 30px;
   }
