@@ -104,9 +104,9 @@ def property_token(key: str) -> str | None:
     own = key.removeprefix(PROPERTY)
     if re.fullmatch(r"[0-9a-f]{64}", own):
         return None  # Too long a token to keep: only its hash is known.
-    if (numbered := re.fullmatch(r"1\.(\d+)", own)) is None:
+    if (numbered := re.fullmatch(r"1\.([0-9]+)", own)) is None:
         # Any other number is no hotel's. What isn't a number is a token we couldn't read.
-        return None if re.fullmatch(r"\d+\.\d+", own) else own
+        return None if re.fullmatch(r"[0-9]+\.[0-9]+", own) else own or None
     number = b"\x08" + _as_varint(int(numbered[1]))
     whole = b"\x0a" + _as_varint(len(number)) + number + b"\x10\x01"
     return base64.urlsafe_b64encode(whole).decode().rstrip("=")

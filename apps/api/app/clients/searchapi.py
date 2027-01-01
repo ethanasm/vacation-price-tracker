@@ -20,7 +20,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -880,16 +880,11 @@ class SearchApiClient:
     # -- hotels -------------------------------------------------------------
 
     async def _read_hotel_pages(
-        self, params: dict[str, str], pages: int, hotels: dict[str, HotelSearchHotel], unlisted: Callable[[], bool]
+        self, params: dict[str, str], pages: int, hotels: dict[str, HotelSearchHotel]
     ) -> str | None:
-        """Adds each page's hotels to ``hotels``, and returns why a later page failed.
-
-        The last page is left unread while the picked hotel is ``unlisted``: that search goes to the hotel itself.
-        """
+        """Adds each page's hotels to ``hotels``, and returns why a later page failed."""
         token = None
         for page in range(pages):
-            if page and page == pages - 1 and unlisted():
-                break
             try:
                 data = await self._get({**params, "next_page_token": token} if token else params)
             except SearchApiError as exc:
@@ -903,6 +898,27 @@ class SearchApiClient:
             token = _text(_dict(data.get("pagination")).get("next_page_token"))
             if token is None:
                 break
+        return None
+
+    async def _price_pick(
+        self, picked: str, token: str, hotels: dict[str, HotelSearchHotel], stay: tuple[str, str, int]
+    ) -> str | None:
+        """Gives the picked hotel its price from its own page, listed or not, and returns why that failed.
+
+        The list's price can differ from it, so using both would show a drop that never was. Without one of its
+        own, the hotel is left out.
+        """
+        listed = [hotels.pop(hotel_id) for hotel_id in list(hotels) if property_key(hotel_id) == picked]
+        try:
+            hotel = _parse_hotel(_dict((await self._property(token, *stay)).get("property")))
+        except SearchApiRequestError:
+            # Logged as searchapi.request.refused. Asking again gives the same answer, so the check counts.
+            return None
+        except SearchApiError as exc:
+            return str(exc)
+        if hotel is not None and property_key(hotel.id) == picked:
+            prices = {"price_total": hotel.price_total, "price_per_night": hotel.price_per_night}
+            hotels[hotel.id] = listed[0].model_copy(update=prices) if listed else hotel
         return None
 
     async def search_hotels(
@@ -927,7 +943,7 @@ class SearchApiClient:
         prices are for one room, which callers must say. When a later page fails, the
         pages before it are returned with ``error`` set. A city has thousands of
         hotels, so the one whose key is ``picked`` is asked for by itself, in place
-        of the last page, when the pages before don't list it. With ``MOCK_PRICES``
+        of the last of several pages. With ``MOCK_PRICES``
         on, nothing is sent and the hotels are made up.
         """
         if settings.mock_prices:
@@ -948,18 +964,9 @@ class SearchApiClient:
             params["hotel_class"] = ",".join(str(stars) for stars in range(min_stars, 6))
         hotels: dict[str, HotelSearchHotel] = {}
         pick = property_token(picked) if picked else None
-
-        def unlisted() -> bool:
-            return pick is not None and all(property_key(hotel_id) != picked for hotel_id in hotels)
-
-        error = await self._read_hotel_pages(params, max_pages, hotels, unlisted)
-        if pick is not None and unlisted():
-            try:
-                hotel = _parse_hotel(_dict((await self._property(pick, checkin, checkout, adults)).get("property")))
-            except SearchApiError as exc:
-                hotel, error = None, str(exc)
-            if hotel is not None and property_key(hotel.id) == picked:
-                hotels[hotel.id] = hotel
+        error = await self._read_hotel_pages(params, max(1, max_pages - 1) if pick else max_pages, hotels)
+        if picked and pick:
+            error = await self._price_pick(picked, pick, hotels, (checkin, checkout, adults)) or error
         found = list(hotels.values())
         if sort in ("price", "price_low", "cheapest"):
             found.sort(key=lambda h: h.price_total or h.price_per_night)

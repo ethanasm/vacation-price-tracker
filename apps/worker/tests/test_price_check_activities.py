@@ -755,11 +755,11 @@ def test_filter_hotels_no_prefs_returns_all():
     assert len(result) == 2
 
 
-def test_a_picked_hotel_without_stars_passes_the_star_filter():
+def test_a_picked_hotel_passes_the_star_filter():
     hotels = [{"id": "Pick", "name": "Pick"}, {"id": "Other", "name": "Other"}, {"id": "Low", "name": "Low", "star_rating": 3}]
     prefs = {"min_star_rating": 4, "picked_hotel_key": "h2:Pick"}
     assert [hotel["name"] for hotel in pc._filter_hotels(hotels, prefs)] == ["Pick"]
-    assert pc._filter_hotels(hotels, {**prefs, "picked_hotel_key": "h2:Low"}) == []
+    assert pc._filter_hotels(hotels, {**prefs, "picked_hotel_key": "h2:Low"}) == [hotels[2]]
 
 
 def test_filter_hotels_by_min_star_rating():

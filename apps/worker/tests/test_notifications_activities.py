@@ -1294,6 +1294,22 @@ async def test_a_new_hotel_source_never_alerts_again_and_later_drops_do(session_
     assert await wn.evaluate_notifications_activity(str(await check(2, 790, "searchapi"))) is True
 
 
+@pytest.mark.asyncio
+async def test_a_hotel_just_picked_is_not_compared_with_its_price_in_the_list(session_factory):
+    _, trip_id = await _seed_trip(session_factory, threshold=Decimal(0), notify_without_threshold=True)
+    await _pick_hotel(session_factory, trip_id, "h2:kama", "Kama")
+    alerted = []
+    for day, (price, picked) in enumerate([(900, None), (800, "h2:kama"), (790, "h2:kama")]):
+        raw = _stays_raw(kama=price)
+        raw["hotels"]["picked"] = picked
+        made = BASE_TIME + timedelta(days=day)
+        sid = await _add_snapshot(
+            session_factory, trip_id, total=300 + price, flight=300, hotel=price, created_at=made, raw_data=raw
+        )
+        alerted.append(await wn.evaluate_notifications_activity(str(sid)))
+    assert alerted == [False, False, True]
+
+
 # --------------------------------------------------------------------------- #
 # The picked hotel, and what an alert says moved
 # --------------------------------------------------------------------------- #

@@ -136,6 +136,7 @@ async def test_a_pick_saved_by_name_gets_its_property_when_only_one_is_meant(tes
         ("h2:not a token we know", "not a token we know"),
         (identity.property_key("x" * 201), None),
         ("h2:2.55", None),
+        ("h2:", None),
         ("h1:park", None),
     ],
 )

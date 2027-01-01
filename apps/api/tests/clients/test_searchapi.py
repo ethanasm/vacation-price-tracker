@@ -393,36 +393,35 @@ PICKED_TOKEN, PICKED = "ChgInujXld-oyobwARoLL2cvMXRkY2ZienAQAQ", "h2:1.172975271
 PICKED_PAGE = {"type": "hotel", "property_token": PICKED_TOKEN, "name": "Holiday Inn", "total_price": {"extracted_price": 410}}
 
 
-async def test_a_picked_hotel_no_page_lists_is_asked_for_in_place_of_the_last_page(wire):
+@pytest.mark.parametrize("listed_at", [None, 350])
+async def test_a_picked_hotel_has_the_price_of_its_own_page_listed_or_not(wire, listed_at):
     page = {**load("hotels"), "pagination": {"next_page_token": "more"}}
-    sent = wire(page, page, {"property": PICKED_PAGE})
+    row = {**PICKED_PAGE, "amenities": ["Pool"], "total_price": {"extracted_price": listed_at}}
+    sent = wire({**page, "properties": [*page["properties"], row]}, page, {"property": PICKED_PAGE})
     result = await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, sort="price", picked=PICKED)
-    assert [h.price_total for h in result.hotels if h.id == PICKED_TOKEN] == [Decimal(410)]
+    [pick] = [h for h in result.hotels if h.id == PICKED_TOKEN]
+    assert (pick.price_total, pick.price_per_night) == (Decimal(410), Decimal(410))
+    assert pick.amenities == (["Pool"] if listed_at else [])
     assert len(sent.requests) == 3 and sent.params["property_token"] == "CgsInujXld-oyobwARAB"
     assert (sent.params["check_in_date"], sent.params["check_out_date"]) == ("2027-06-10", "2027-06-20")
 
 
 @pytest.mark.parametrize(
-    "answer", [{"property": {**PICKED_PAGE, "total_price": None}}, {"property": {**PICKED_PAGE, "property_token": "other"}}, {}]
+    ("answer", "failed"),
+    [
+        ({"property": {**PICKED_PAGE, "total_price": None}}, False),
+        ({"property": {**PICKED_PAGE, "property_token": "other"}}, False),
+        ({}, False),
+        ((400, {}), False),  # Refused, so it would be refused again: the check still counts.
+        ((429, {}), True),
+    ],
 )
-async def test_a_picked_hotel_without_a_price_for_the_stay_stays_out(wire, answer):
-    wire({**load("hotels"), "pagination": {}}, answer)
-    result = await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, picked=PICKED)
-    assert result.hotels and result.error is None and "Holiday Inn" not in {h.name for h in result.hotels}
-
-
-async def test_a_picked_hotel_that_is_listed_costs_no_search_of_its_own(wire):
+async def test_a_picked_hotel_without_a_price_of_its_own_stays_out(wire, answer, failed):
     page = load("hotels")
-    listed = {**page, "properties": [*page["properties"], PICKED_PAGE], "pagination": {"next_page_token": "more"}}
-    sent = wire(listed, page, {**page, "pagination": {}})
-    await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, picked=PICKED)
-    assert [r.url.params["engine"] for r in sent.requests] == ["google_hotels"] * 3
-
-
-async def test_a_failed_question_about_the_picked_hotel_keeps_the_list_and_says_so(wire):
-    wire({**load("hotels"), "pagination": {}}, (429, {}))
+    wire({**page, "properties": [*page["properties"], PICKED_PAGE], "pagination": {}}, answer)
     result = await SearchApiClient().search_hotels(**HOTEL_ARGS, max_pages=3, picked=PICKED)
-    assert result.hotels and result.error
+    assert result.hotels and bool(result.error) is failed
+    assert "Holiday Inn" not in {h.name for h in result.hotels}
 
 
 async def test_rooms_come_with_stay_totals_cheapest_first(wire):
