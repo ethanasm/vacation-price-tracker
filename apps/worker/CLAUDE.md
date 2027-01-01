@@ -45,6 +45,7 @@ midnight UTC.
 | `daily-price-refresh` | `DAILY_REFRESH_CRON` | `0 5 * * *` | `ScheduledRefreshAllUsersWorkflow` | Refresh every active trip, then chain the user price-drop digest. |
 | `retry-failed-checks` | `RETRY_FAILED_CRON` | `0 9,15 * * *` | `RetryFailedChecksWorkflow` | Check again the trips whose last check failed (one price source, so an outage has no fallback). |
 | `delete-chat-records` | `DELETE_CHAT_RECORDS_CRON` | `30 8 * * *` | `DeleteChatRecordsWorkflow` | Delete Langfuse records of deleted accounts, and any over 21 days old. Made only when Langfuse keys are set. |
+| `send-cancellation-reminders` | `CANCELLATION_REMINDERS_CRON` | `*/5 * * * *` | `SendCancellationRemindersWorkflow` | Send the hotel cancellation reminders that are due. |
 | `daily-health-check` | `DAILY_HEALTH_CRON` | `0 6 * * *` | `RunHealthCheckWorkflow` | Run system health checks and email an ops summary to `ADMIN_EMAILS`. |
 
 The health check is **chained**: `ScheduledRefreshAllUsersWorkflow` starts
@@ -197,6 +198,14 @@ follows the flight picks, or a pick would move the hotel price.
 **Subscriptions** (`RecheckSubscriptionsWorkflow`, every half hour once `BILLING_MODE` is on).
 Reads from RevenueCat each account whose subscription just ended or wasn't read for 20 hours,
 so a webhook that never arrived locks nobody out and keeps nobody in.
+
+**Hotel cancellation reminders** (`SendCancellationRemindersWorkflow`, every five minutes,
+`activities/cancellation_reminders.py`). Sends due `cancellation_reminders` rows by email and push, to whichever
+is on, and looks up no price. One channel getting through is enough; when none does, the next run tries again until the deadline.
+When both are due only the 24-hour one goes out. An account whose subscription ended still gets them, and one
+that was turned off doesn't. The text names the deadline, never the time left, because a retry must send Resend the same
+words. Events: `reminders.cancellation.run` (counts of due, sent, late, failed), `.refused` and `.missed`, which is an error with
+`alert: urgent` unless the user had every channel off.
 
 **Chat records** (`DeleteChatRecordsWorkflow`, daily, `activities/chat_records.py`).
 Reads this environment's Langfuse traces and deletes the ones whose account is gone or that are over

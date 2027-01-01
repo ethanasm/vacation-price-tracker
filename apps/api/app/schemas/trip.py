@@ -14,6 +14,7 @@ from app.core.constants import (
     ThresholdType,
     TripStatus,
 )
+from app.schemas.hotel_cancellation import HotelCancellationOut
 from app.schemas.insights import SideInsight
 
 
@@ -512,6 +513,8 @@ class TripDetail(TripResponse):
     # Why the alert in force can't reach the user (display copy); None when it
     # can, or when there is no alert.
     alert_blocked: str | None = None
+    # Until when the booked hotel can be cancelled for free, once the user saved it.
+    hotel_cancellation: HotelCancellationOut | None = None
     # The trip's flights with each one's newest option board (None with the
     # multi_city_trips flag off, or before a check lists it).
     legs: list["TripLegDetail"] = Field(default_factory=list)  # type: ignore[assignment]

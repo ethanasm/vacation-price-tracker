@@ -1,4 +1,4 @@
-"""V01 to V03: what VPT does today, seen from the API, the database and the providers. Run by run.sh.
+"""V01 to V03, and the hotel reminders of V24 and V25: what VPT does today, seen from the API, the database and the providers. Run by run.sh.
 
 The API and the worker run here, in one process whose clock starts at
 2027-03-01 12:00 UTC and is moved by hand. Requests go over HTTP.
@@ -70,7 +70,12 @@ from stub import Provider, step_of, stub_app  # noqa: E402
 from temporalio import activity  # noqa: E402
 from temporalio.client import Client, WorkflowExecutionStatus  # noqa: E402
 from worker.__main__ import _worker  # noqa: E402
-from worker.schedule_bootstrap import SCHEDULE_ID, ensure_daily_refresh_schedule  # noqa: E402
+from worker.schedule_bootstrap import (  # noqa: E402
+    REMINDERS_SCHEDULE_ID,
+    SCHEDULE_ID,
+    ensure_daily_refresh_schedule,
+    ensure_reminders_schedule,
+)
 
 async_engine.echo = False
 logging.getLogger().setLevel(logging.ERROR)
@@ -504,6 +509,66 @@ async def full_month(web: Traveler, user_id: uuid.UUID, trip_id: str) -> None:
     await ends(21)
 
 
+async def reminders(temporal: Client) -> None:
+    """Fire the five-minute schedule once and wait for its run."""
+    kind = "WorkflowType='SendCancellationRemindersWorkflow'"
+    before = {run.run_id async for run in temporal.list_workflows(kind)}
+    await temporal.get_schedule_handle(REMINDERS_SCHEDULE_ID).trigger()
+    for _ in range(300):
+        async for run in temporal.list_workflows(kind):
+            if run.run_id not in before:
+                await temporal.get_workflow_handle(run.id).result()
+                return
+        await asyncio.sleep(0.1)
+    raise AssertionError("The reminder run did not start")
+
+
+async def hotel_deadline(api_url: str, user_id: uuid.UUID, temporal: Client, trip_id: str) -> None:
+    print("V24, V25 a booked hotel's free cancellation deadline")
+    web, searches = Traveler(api_url, user_id, temporal), len(sent)
+    hotel = await web.call(
+        "POST", f"/trips/{trip_id}/purchases", kind="hotel", price="2110", purchased_on="2027-03-03", label="Torbräu"
+    )
+    path = f"/trips/{trip_id}/purchases/{hotel['id']}/cancellation"
+    expect("reminders from buying alone", len(await rows("select id from cancellation_reminders")), 0)
+    async with AsyncSessionLocal() as session:
+        await set_feature_flag(session, "hotel_cancellation_reminders", True)
+    berlin = {"date": "2027-09-18", "time": "18:00", "time_zone": "Europe/Berlin", "remind": True}
+    wrong = await web.call("PUT", path, **{**berlin, "date": "2027-09-20"})
+    saved = await web.call("PUT", path, **berlin, revision=wrong["revision"])
+    expect(
+        "reminders due",
+        [each["due_at"] for each in saved["reminders"]],
+        ["2027-09-15T16:00:00Z", "2027-09-17T16:00:00Z"],
+    )
+
+    def told() -> list[int]:
+        return [
+            sum("Torbräu" in message[part] for message in box)
+            for box, part in ((provider.emails, "html"), (provider.pushes, "body"))
+        ]
+
+    for name, moment, wanted in (
+        ("a minute early", datetime(2027, 9, 15, 15, 59, tzinfo=UTC), [0, 0]),
+        ("72 hours before", datetime(2027, 9, 15, 16, 0, 1, tzinfo=UTC), [1, 1]),
+        ("24 hours before", datetime(2027, 9, 17, 16, 0, 1, tzinfo=UTC), [2, 2]),
+        ("after the deadline", datetime(2027, 9, 18, 16, 0, 1, tzinfo=UTC), [2, 2]),
+    ):
+        clock.set(moment)
+        await reminders(temporal)
+        await reminders(temporal)
+        expect(f"emails and pushes {name}, after two runs", told(), wanted)
+    expect("the push opens the trip", provider.pushes[-1]["data"], {"trip_id": trip_id})
+    expect("searches for reminders", len(sent) - searches, 0)
+
+    async with AsyncSessionLocal() as session:
+        # The plan ended in March. Its reminders still went out, and only a plan opens the trip.
+        await set_feature_flag(session, "subscriptions", False)
+    await Traveler(api_url, user_id, temporal).call("DELETE", f"/trips/{trip_id}/purchases/{hotel['id']}")
+    left = await rows("select id from cancellation_reminders union all select id from hotel_cancellations")
+    expect("deadlines and reminders after undoing the purchase", len(left), 0)
+
+
 async def settle(temporal: Client) -> None:
     """Let the sweeps end: the searches of other combinations come after the checks."""
     for _ in range(300):
@@ -604,6 +669,7 @@ async def main(options: argparse.Namespace) -> None:
             break
         await asyncio.sleep(0.2)
     await ensure_daily_refresh_schedule(temporal)
+    await ensure_reminders_schedule(temporal)
     api_server, api_url = await serve(app)
     worker = _worker(temporal)
     running = asyncio.create_task(worker.run())
@@ -619,6 +685,7 @@ async def main(options: argparse.Namespace) -> None:
         await full_month(web, user_id, munich_id)
         await normal_day(web, temporal, munich_id)
         await costs(user_id)
+        await hotel_deadline(api_url, user_id, temporal, munich_id)
     finally:
         if LIVE:
             seen["searches sent"], seen["searches answered"] = len(sent), len(answers)

@@ -87,6 +87,17 @@ class NotificationStatus(StrEnum):
     FAILED = "failed"
 
 
+class ReminderStatus(StrEnum):
+    """What became of a hotel cancellation reminder."""
+
+    PENDING = "pending"
+    SENT = "sent"
+    #: Not needed any more: a later one is due too, or the account may not use the app.
+    SKIPPED = "skipped"
+    #: The deadline passed before it could be sent.
+    MISSED = "missed"
+
+
 # =============================================================================
 # FLIGHT PREFERENCES CONSTANTS (Phase 1)
 # =============================================================================

@@ -105,6 +105,22 @@ the SQLite test DB.
   `trip.alert_blocked` says why no alert can reach the user (`services/alert_reach.py`,
   which must match what the worker sends).
 
+## Hotel cancellation deadlines
+
+`PUT` and `DELETE /v1/trips/{id}/purchases/{purchase_id}/cancellation` (`services/hotel_cancellation.py`)
+keep until when a booked hotel can be cancelled for free; trip detail carries it as `hotel_cancellation`.
+The screens wait for the design, so no client uses it yet.
+
+- **Only the user's own answer counts**: day, time and the hotel's time zone. SearchApi's
+  `free_cancellation_until` is a day without a time. It may be shown as a hint and never saves a deadline.
+- The cutoff is kept as typed (`cutoff_local`, `time_zone`) and as a moment (`cutoff_at`). A time the clocks
+  skip is refused, and one that comes twice needs `repeated_time`.
+- Reminders are due 72 and 24 elapsed hours before. Times already past are never written. An edit replaces
+  the pending ones and keeps the sent ones.
+- `revision` changes on every save, and an edit made from an older one is a 409. Repeating the same save is fine.
+- The `hotel_cancellation_reminders` flag (off) only stops new deadlines. Saved ones can still be changed
+  and still remind: turning it off must not silence a reminder someone counts on.
+
 ## Error handling
 
 - A global exception handler returns **RFC 7807 Problem Details** JSON.

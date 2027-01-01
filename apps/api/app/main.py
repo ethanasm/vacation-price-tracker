@@ -47,6 +47,7 @@ from app.routers import (
     device_tokens,
     feature_flags,
     features,
+    hotel_cancellation,
     insights,
     notifications,
     review_sign_in,
@@ -182,6 +183,7 @@ app.include_router(chat.router, tags=["chat"], dependencies=_LOCKED)
 app.include_router(sse.router, tags=["sse"], dependencies=_LOCKED)
 app.include_router(trips.router, tags=["trips"], dependencies=_LOCKED)
 app.include_router(trip_legs.router, dependencies=_LOCKED)
+app.include_router(hotel_cancellation.router)
 app.include_router(booking.router)
 app.include_router(insights.router, tags=["insights"], dependencies=_LOCKED)
 app.include_router(notifications.router)

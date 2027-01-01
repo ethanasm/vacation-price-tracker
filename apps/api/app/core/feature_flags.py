@@ -30,6 +30,7 @@ class FeatureFlags:
     MANUAL_REFRESH = "manual_refresh"
     SUBSCRIPTIONS = "subscriptions"
     SPACED_CHECKS = "spaced_checks"
+    HOTEL_CANCELLATION_REMINDERS = "hotel_cancellation_reminders"
 
 
 @dataclass(frozen=True)
@@ -80,11 +81,19 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
         "Check a trip every third day until 90 days before departure, then daily. Off checks every trip daily.",
         False,
     ),
+    FeatureFlagSpec(
+        FeatureFlags.HOTEL_CANCELLATION_REMINDERS,
+        "Save a booked hotel's free cancellation deadline and remind before it. Off adds no new ones; saved ones still remind.",
+        False,
+    ),
 )
 
 # Flags every signed-in client may read (``GET /v1/features``). The rest stay
 # admin-only. The server enforces each flag regardless of what a client reads.
-CLIENT_VISIBLE_FLAGS: tuple[str, ...] = (FeatureFlags.MULTI_CITY_TRIPS,)
+CLIENT_VISIBLE_FLAGS: tuple[str, ...] = (
+    FeatureFlags.MULTI_CITY_TRIPS,
+    FeatureFlags.HOTEL_CANCELLATION_REMINDERS,
+)
 
 # Flags that change which flight prices a trip is compared against. Flipping one
 # starts a new price series, so every alert's last-notified marker is cleared

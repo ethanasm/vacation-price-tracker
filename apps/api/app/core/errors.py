@@ -215,6 +215,31 @@ class PurchaseNotFound(NotFoundError):
     detail = "Purchase not found."
 
 
+class CancellationRemindersOff(ConflictError):
+    type = problem_type("cancellation-reminders-off")
+    detail = "Cancellation reminders are turned off right now."
+
+
+class CancellationChanged(ConflictError):
+    type = problem_type("cancellation-changed")
+    detail = "This cancellation deadline was changed somewhere else. Load the trip again and redo your edit."
+
+
+class CutoffPassed(UnprocessableEntityError):
+    type = problem_type("cutoff-passed")
+    detail = "That time has already passed where the hotel is."
+
+
+class LocalTimeSkipped(UnprocessableEntityError):
+    type = problem_type("local-time-skipped")
+    detail = "That time doesn't exist where the hotel is: the clocks go forward that night. Check the booking."
+
+
+class LocalTimeRepeated(UnprocessableEntityError):
+    type = problem_type("local-time-repeated")
+    detail = "That time comes twice where the hotel is: the clocks go back that night. Choose the first or the second."
+
+
 class PicksDisabled(ConflictError):
     type = problem_type("picks-disabled")
     detail = "Picking flights is turned off right now."

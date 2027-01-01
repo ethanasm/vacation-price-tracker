@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VPT's baseline run (V01 to V03) on a throwaway stack: real Postgres, Redis, Temporal,
+# VPT's baseline run (V01 to V03, V24 and V25) on a throwaway stack: real Postgres, Redis, Temporal,
 # API and worker, with SearchApi, Groq, Resend and Expo replaced by local stand-ins.
 #
 #   scripts/baseline/run.sh                       # must pass

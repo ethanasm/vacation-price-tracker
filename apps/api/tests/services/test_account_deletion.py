@@ -11,9 +11,11 @@ from app.core import spend
 from app.core.constants import CookieNames, HeaderNames, JWTClaims, ThresholdType
 from app.core.security import create_access_token
 from app.models import (
+    CancellationReminder,
     Conversation,
     DeviceToken,
     FeatureFlag,
+    HotelCancellation,
     Message,
     NotificationOutbox,
     NotificationRule,
@@ -49,6 +51,8 @@ USER_OWNED_MODELS = (
     TripFlightPrefs,
     TripHotelPrefs,
     TripExcludedOffer,
+    CancellationReminder,
+    HotelCancellation,
     TripPurchase,
     Trip,
     Message,
@@ -95,6 +99,19 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
         )
     )
     conversation = _stamp(Conversation(user_id=user.id, title="Planning"))
+    hotel = _stamp(
+        TripPurchase(trip_id=trip.id, kind="hotel", price=Decimal("500"), purchased_on=date(2027, 1, 2), label="Inn")
+    )
+    deadline = _stamp(
+        HotelCancellation(
+            trip_id=trip.id,
+            purchase_id=hotel.id,
+            cutoff_local=datetime(2027, 5, 1, 18),
+            time_zone="Europe/Paris",
+            cutoff_at=datetime(2027, 5, 1, 16, tzinfo=UTC),
+            remind=True,
+        )
+    )
     rows = [
         user,
         trip,
@@ -102,6 +119,16 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
         ticket,
         leg,
         conversation,
+        hotel,
+        deadline,
+        _stamp(
+            CancellationReminder(
+                trip_id=trip.id,
+                cancellation_id=deadline.id,
+                hours_before=24,
+                due_at=datetime(2027, 4, 30, 16, tzinfo=UTC),
+            )
+        ),
         _stamp(TripFlightPrefs(trip_id=trip.id)),
         _stamp(TripHotelPrefs(trip_id=trip.id)),
         _stamp(
@@ -112,11 +139,6 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
         _stamp(SnapshotTicketFares(snapshot_id=snapshot.id, ticket_id=ticket.id, trip_id=trip.id, fares={"": "1"})),
         _stamp(SnapshotLegOffers(snapshot_id=snapshot.id, leg_id=leg.id, trip_id=trip.id, offers=[])),
         _stamp(TripExcludedOffer(trip_id=trip.id, kind="flight", offer_key="AS1", label="AS 1")),
-        _stamp(
-            TripPurchase(
-                trip_id=trip.id, kind="flight", price=Decimal("400.00"), purchased_on=date(2027, 1, 2), label="AS 1"
-            )
-        ),
         _stamp(
             NotificationRule(
                 trip_id=trip.id, threshold_type=ThresholdType.TRIP_TOTAL, threshold_value=Decimal("800.00")
@@ -228,7 +250,7 @@ async def test_delete_user_rows_removes_everything_for_that_user_only(test_sessi
     remaining_trip = (await test_session.execute(select(Trip.id))).scalar_one()
     assert remaining_user == keeper.id
     assert remaining_trip == keeper_trip.id
-    for model in (PriceSnapshot, TripLeg, TripTicket, NotificationRule, TripPurchase, TripExcludedOffer):
+    for model in (PriceSnapshot, TripLeg, TripTicket, NotificationRule, TripPurchase, HotelCancellation):
         assert (await test_session.execute(select(model.trip_id))).scalar_one() == keeper_trip.id
     assert (await test_session.execute(select(Conversation.user_id))).scalar_one() == keeper.id
     assert (await test_session.execute(select(DeviceToken.user_id))).scalar_one() == keeper.id

@@ -529,6 +529,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Hotel Cancellation
+         * @description Save until when the booked hotel can be cancelled for free, and whether to remind.
+         *
+         *     The user confirms the day, the time and the hotel's time zone. 409 when it was
+         *     changed since ``revision``; 422 for a time that has passed, doesn't exist that
+         *     night, or comes twice without saying which.
+         */
+        put: operations["save_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_put"];
+        post?: never;
+        /**
+         * Remove Hotel Cancellation
+         * @description Forget the deadline and stop its reminders. Nothing to forget is fine too.
+         */
+        delete: operations["remove_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/trips/{trip_id}/booking-options": {
         parameters: {
             query?: never;
@@ -955,6 +983,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[HotelCancellationOut] */
+        APIResponse_HotelCancellationOut_: {
+            data: components["schemas"]["HotelCancellationOut"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[InsightsResponse] */
         APIResponse_InsightsResponse_: {
             data: components["schemas"]["InsightsResponse"];
@@ -1164,6 +1200,44 @@ export interface components {
          * @enum {string}
          */
         CabinClass: "economy" | "premium_economy" | "business" | "first";
+        /**
+         * CancellationUpdate
+         * @description Until when the booked hotel can be cancelled for free, as the user read it on the booking.
+         */
+        CancellationUpdate: {
+            /**
+             * Date
+             * Format: date
+             * @description The last day, where the hotel is
+             */
+            date: string;
+            /**
+             * Time
+             * Format: time
+             * @description The time that day, where the hotel is, as HH:MM
+             */
+            time: string;
+            /**
+             * Time Zone
+             * @description The hotel's IANA time zone, such as Europe/Berlin
+             */
+            time_zone: string;
+            /**
+             * Repeated Time
+             * @description Which one is meant, for a time that comes twice the night the clocks go back
+             */
+            repeated_time?: ("first" | "second") | null;
+            /**
+             * Remind
+             * @description Whether to remind the user 72 and 24 hours before
+             */
+            remind: boolean;
+            /**
+             * Revision
+             * @description The revision this edit was made from. None for a deadline not saved before
+             */
+            revision?: string | null;
+        };
         /**
          * ChatMessageResponse
          * @description Response model for a single chat message in history.
@@ -1552,6 +1626,46 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HotelCancellationOut */
+        HotelCancellationOut: {
+            /**
+             * Purchase Id
+             * Format: uuid
+             */
+            purchase_id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Time
+             * Format: time
+             */
+            time: string;
+            /** Time Zone */
+            time_zone: string;
+            /** Repeated Time */
+            repeated_time?: ("first" | "second") | null;
+            /**
+             * Cutoff At
+             * Format: date-time
+             * @description The same moment in UTC
+             */
+            cutoff_at: string;
+            /** Remind */
+            remind: boolean;
+            /**
+             * Revision
+             * Format: uuid
+             */
+            revision: string;
+            /**
+             * Reminders
+             * @description The ones still to come and the ones already sent
+             */
+            reminders: components["schemas"]["ReminderOut"][];
         };
         /**
          * HotelOffer
@@ -2031,6 +2145,23 @@ export interface components {
             /** Error */
             error?: string | null;
         };
+        /** ReminderOut */
+        ReminderOut: {
+            /** Hours Before */
+            hours_before: number;
+            /**
+             * Due At
+             * Format: date-time
+             */
+            due_at: string;
+            status: components["schemas"]["ReminderStatus"];
+        };
+        /**
+         * ReminderStatus
+         * @description What became of a hotel cancellation reminder.
+         * @enum {string}
+         */
+        ReminderStatus: "pending" | "sent" | "skipped" | "missed";
         /**
          * RoomSelectionMode
          * @description Hotel room selection preference modes.
@@ -2370,6 +2501,7 @@ export interface components {
             alert_adjustment?: components["schemas"]["AlertAdjustment"] | null;
             /** Alert Blocked */
             alert_blocked?: string | null;
+            hotel_cancellation?: components["schemas"]["HotelCancellationOut"] | null;
             /** Tickets */
             tickets?: components["schemas"]["TripTicketOut"][];
             /** Flight Basis Key */
@@ -3474,6 +3606,72 @@ export interface operations {
         };
     };
     undo_purchase_v1_trips__trip_id__purchases__purchase_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                purchase_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                purchase_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancellationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_HotelCancellationOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_delete: {
         parameters: {
             query?: never;
             header?: never;
