@@ -21,6 +21,7 @@ from app.core.config import settings
 from app.core.constants import NotificationStatus, TripStatus
 from app.core.feature_flags import list_feature_flags
 from app.core.quota import global_budget_used
+from app.core.schedules import last_daily_run
 from app.core.spend import GLOBAL_USD
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
@@ -35,6 +36,7 @@ from temporalio import activity
 from temporalio.client import Client
 
 from worker.activities.daily_checks import check_price_checks, check_searchapi_account
+from worker.activities.search_plan import tracked_trips
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +107,10 @@ async def _check_data_freshness() -> CheckResult:
                     select(func.count()).select_from(PriceSnapshot).where(PriceSnapshot.created_at >= cutoff)
                 )
             ).scalar_one()
-        detail = {"snapshots_24h": count}
+            detail = {"snapshots_24h": count}
+            needs = await tracked_trips(session) if count == 0 else []
+        if needs and not any(need.due_on(last_daily_run(datetime.now(UTC)).date()) for need in needs):
+            return _result("data_freshness", "ok", "No trip was due for a check in the last 24h", detail)
         if count == 0:
             return _result(
                 "data_freshness",

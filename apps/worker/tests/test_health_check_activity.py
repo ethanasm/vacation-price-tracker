@@ -777,3 +777,12 @@ async def test_daily_check_lines_say_how_soon_to_look(configured, monkeypatch, c
     lines = {record.event: record for record in caplog.records if getattr(record, "event", "").startswith("health.")}
     assert lines["health.check.price_checks.fail"].alert == "urgent"
     assert "health.check.searchapi_account.error" in lines
+
+
+@pytest.mark.asyncio
+async def test_a_day_with_no_trip_due_is_not_stale(configured, monkeypatch):
+    await _seed(configured, snapshots_24h=0)
+    for due, status in ((False, "ok"), (True, "fail")):
+        need = SimpleNamespace(due_on=lambda _day, due=due: due)
+        monkeypatch.setattr(hc, "tracked_trips", AsyncMock(return_value=[need]))
+        assert (await hc._check_data_freshness())["status"] == status

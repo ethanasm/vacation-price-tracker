@@ -84,7 +84,7 @@ async def test_expire_past_trips_returns_rowcount_and_commits(monkeypatch):
 @pytest.mark.asyncio
 async def test_get_active_trips(monkeypatch):
     trip_ids = [uuid.uuid4(), uuid.uuid4()]
-    session = DummySession(trip_ids)
+    session = DummySession([(trip_id, date(2027, 12, 1)) for trip_id in trip_ids])
     monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(session))
 
     result = await trips_activity.get_active_trips(str(uuid.uuid4()))
@@ -365,3 +365,37 @@ async def test_the_check_carries_the_owners_allowance_and_stops_when_it_ended(on
 
     lapsed = await price_check.load_trip_details(one_of_each["lapsed"][1])
     assert await price_check.admit_price_check_activity(lapsed) == {"admitted": False, "reason": "not_covered"}
+
+
+@pytest.mark.asyncio
+async def test_spaced_trips_are_checked_and_retried_only_on_their_days(one_of_each, db_factory, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.feature_flag import FeatureFlag
+    from worker.activities.search_plan import searches_due, tracked_trips
+
+    monkeypatch.setattr(trips_activity, "check_to_come", lambda now: False)
+    user_id, trip_id = one_of_each["paying"]
+    now = datetime.now(UTC)
+
+    async def days_away(days: int) -> tuple[bool, bool, bool, bool]:
+        """Whether the daily run, a retry, the searches still needed and a refresh by hand take the trip in."""
+        async with db_factory() as session:
+            (await session.get(Trip, uuid.UUID(trip_id))).depart_date = now.date() + timedelta(days=days)
+            await session.commit()
+            needs = [need for need in await tracked_trips(session) if str(need.trip_id) == trip_id]
+            # Before the day's run, when every trip it will check counts.
+            needed = await searches_due(session, needs, now.replace(hour=0, minute=0, second=1))
+        return (
+            trip_id in await trips_activity.get_active_trips(user_id, True),
+            trip_id in await trips_activity.get_trips_to_retry(),
+            needed > 0,
+            trip_id in await trips_activity.get_active_trips(user_id),
+        )
+
+    assert await days_away(91) == (True, True, True, True)  # The flag is off.
+    async with db_factory() as session:
+        session.add(FeatureFlag(name="spaced_checks", description="", enabled=True))
+        await session.commit()
+    for days, due in ((94, False), (93, True), (92, False), (91, False), (90, True), (89, True)):
+        assert await days_away(days) == (due, due, due, True), days

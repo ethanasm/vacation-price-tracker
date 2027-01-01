@@ -29,6 +29,7 @@ class FeatureFlags:
     CHAT = "chat"
     MANUAL_REFRESH = "manual_refresh"
     SUBSCRIPTIONS = "subscriptions"
+    SPACED_CHECKS = "spaced_checks"
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,11 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
     FeatureFlagSpec(
         FeatureFlags.SUBSCRIPTIONS,
         "Trials, subscriptions and their limits for accounts created from now on. Accounts from before stay free.",
+        False,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.SPACED_CHECKS,
+        "Check a trip every third day until 90 days before departure, then daily. Off checks every trip daily.",
         False,
     ),
 )

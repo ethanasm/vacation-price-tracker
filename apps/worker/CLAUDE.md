@@ -88,6 +88,14 @@ SearchApi's own count of the month, which costs no search, and warns when it and
 since the last look (`searchapi.account.counted`). A check that needs someone carries
 `alert: urgent` or `alert: action` in its log line. Subject: `[VPT health] OK|FAIL|WARN|UNKNOWN`.
 
+### Spaced checks (`spaced_checks` flag, off)
+
+With the flag on, a trip more than 90 days from departure is checked every third day, counted back from
+departure (`core/schedules.py`, `due_on`), and every day from day 90. Nothing is stored. The daily run,
+the retries, the searches still needed today, the searches a plan sets aside and the health check all ask
+the same function. Refreshing by hand, edits and new picks check at any time. Exempt accounts stay daily.
+The website says "It checks every morning", so that text has to change before the flag goes on.
+
 ### PriceCheckWorkflow
 Single trip, saga-style (Temporal handles retries/compensation).
 

@@ -184,7 +184,7 @@ async def test_refresh_all_trips_workflow(monkeypatch):
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
     monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
     monkeypatch.setattr(
-        refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="run-1", workflow_id="refresh-abc")
+        refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="run-1", workflow_id="refresh-abc", parent=None)
     )
 
     workflow = RefreshAllTripsWorkflow()
@@ -224,7 +224,7 @@ async def test_refresh_all_counts_priced_and_skipped_trips(monkeypatch):
 
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
     monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
-    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w"))
+    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w", parent=None))
 
     result = await RefreshAllTripsWorkflow().run("user-1")
     assert result == {"total": 5, "successful": 5, "failed": 0, "priced": 2, "empty": 1, "skipped": 1}
@@ -244,6 +244,7 @@ async def test_refresh_all_trips_returns_empty(monkeypatch):
     monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
     # A run recorded before the patch replays the unconditional clear.
     monkeypatch.setattr(refresh_module.workflow, "patched", lambda _patch_id: False)
+    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w", parent=None))
 
     workflow = RefreshAllTripsWorkflow()
     result = await workflow.run("user-2")
@@ -1152,7 +1153,7 @@ async def test_refresh_counts_no_trip_as_priced_when_every_snapshot_has_no_price
 
     monkeypatch.setattr(price_check_module.workflow, "execute_activity", fake_execute_activity)
     monkeypatch.setattr(refresh_module.workflow, "execute_child_workflow", fake_execute_child_workflow)
-    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w"))
+    monkeypatch.setattr(refresh_module.workflow, "info", lambda: SimpleNamespace(run_id="r", workflow_id="w", parent=None))
 
     result = await refresh_module.RefreshAllTripsWorkflow().run("user-1")
 
@@ -1312,3 +1313,23 @@ async def test_workflow_prices_the_flights_turned_on_with_a_hotel_edit(monkeypat
     await PriceCheckWorkflow().run("trip-tickets")
     assert captured["hotels"] == 2 and len(captured["tickets"]) == 2
     assert len(captured["saves"][1]["ticket_results"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_only_the_daily_run_leaves_out_trips_not_due_today(monkeypatch):
+    import worker.workflows.refresh_all_trips as refresh_module
+
+    asked = []
+
+    async def fake_execute_activity(activity, *_args, **kwargs):
+        if activity is refresh_module.get_active_trips:
+            asked.append(kwargs["args"])
+        return []
+
+    monkeypatch.setattr(refresh_module.workflow, "execute_activity", fake_execute_activity)
+    monkeypatch.setattr(refresh_module.workflow, "patched", lambda _patch_id: True)
+    for parent in (None, SimpleNamespace(workflow_id="daily")):
+        info = SimpleNamespace(run_id="r", workflow_id="w", parent=parent)
+        monkeypatch.setattr(refresh_module.workflow, "info", lambda info=info: info)
+        await RefreshAllTripsWorkflow().run("user")
+    assert asked == [["user", False], ["user", True]]

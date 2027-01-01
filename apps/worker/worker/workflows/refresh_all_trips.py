@@ -57,7 +57,8 @@ class RefreshAllTripsWorkflow:
         try:
             trip_ids = await workflow.execute_activity(
                 get_active_trips,
-                user_id,
+                # The daily run starts this as a child; someone refreshing starts it alone, and gets every trip.
+                args=[user_id, workflow.info().parent is not None],
                 start_to_close_timeout=timedelta(seconds=30),
             )
 

@@ -12,6 +12,7 @@ import pytest_asyncio
 from app.clients.searchapi import AccountUse
 from app.core import limits
 from app.core.config import settings
+from app.models.feature_flag import FeatureFlag
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.user import User
@@ -44,8 +45,7 @@ async def _trip(db, checks: list[tuple[datetime, str]], *, created: datetime = R
             name=uuid.uuid4().hex,
             origin_airport="SFO",
             destination_code="OGG",
-            depart_date=date(2027, 6, 1),
-            **fields,
+            **{"depart_date": date(2027, 6, 1)} | fields,
             created_at=created,
             updated_at=created,
         )
@@ -193,6 +193,22 @@ async def test_a_run_that_outlasts_the_fallback_gets_a_second_line(db, caplog):
     for finished in (False, False, True, True):
         await dc.check_price_checks(finished, NOW)
     assert [line.run_finished for line in _lines(caplog, "checks.daily")] == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_spaced_trips_are_due_and_missed_by_their_own_days(db):
+    async with db[0]() as session:
+        session.add(FeatureFlag(name="spaced_checks", description="", enabled=True))
+        await session.commit()
+    due, between = date(2027, 1, 5) + 93 * DAY, date(2027, 1, 5) + 92 * DAY
+    await _trip(db, [(RUN + MINUTE, "priced")])
+    await _trip(db, [(RUN - 2 * DAY, "priced")], depart_date=between)
+    await _trip(db, [(RUN - 3 * DAY, "priced")], depart_date=due)  # Missed once: nothing was due since.
+    counts = (await dc.check_price_checks(True, NOW))["detail"]
+    assert (counts["due"], counts["late"], counts["missed_twice"]) == (2, 1, 0)
+    await _trip(db, [(RUN - 4 * DAY, "priced")], depart_date=due)
+    result = await dc.check_price_checks(True, NOW)
+    assert (result["alert"], result["detail"]["missed_twice"]) == ("action", 1)
 
 
 @pytest.mark.asyncio

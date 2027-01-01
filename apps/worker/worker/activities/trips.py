@@ -14,7 +14,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.user import User
-from app.services.accounts import load_accounts, uncovered_trips
+from app.services.accounts import load_account, load_accounts, uncovered_trips
 from app.services.check_plan import HAS_SIDE_TO_TRACK
 from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import func, update
@@ -70,7 +70,8 @@ async def expire_past_trips() -> int:
 
 
 @activity.defn
-async def get_active_trips(user_id: str) -> list[str]:
+async def get_active_trips(user_id: str, scheduled: bool = False) -> list[str]:
+    """The user's trips to check. ``scheduled`` leaves out those the daily run does not check today."""
     logger.info(
         "Fetching active trips for user_id=%s",
         user_id,
@@ -78,13 +79,17 @@ async def get_active_trips(user_id: str) -> list[str]:
     )
     async with AsyncSessionLocal() as session:
         result = await session.execute(
-            select(Trip.id).where(
+            select(Trip.id, Trip.depart_date).where(
                 Trip.user_id == uuid.UUID(user_id),
                 Trip.status.notin_(INACTIVE_STATUSES),
                 HAS_SIDE_TO_TRACK,
             )
         )
-        trip_ids = [str(trip_id) for trip_id in result.scalars().all()]
+        rows = result.all()
+        if scheduled:
+            account, today = await load_account(session, user_id), datetime.now(UTC).date()
+            rows = [row for row in rows if account.due_on(row[1], today)]
+        trip_ids = [str(row[0]) for row in rows]
         logger.info(
             "Found %d active trips for user_id=%s",
             len(trip_ids),
@@ -148,19 +153,20 @@ async def get_trips_to_retry() -> list[str]:
     async with AsyncSessionLocal() as session:
         rows = (
             await session.execute(
-                select(Trip.id, User)
+                select(Trip.id, Trip.depart_date, User)
                 .join(User, User.id == Trip.user_id)
                 .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
             )
         ).all()
-        accounts = await load_accounts(session, [user for _, user in rows])
+        accounts = await load_accounts(session, [user for *_, user in rows])
         uncovered = await uncovered_trips(session, accounts.values())
         trip_ids = [
             trip_id
-            for trip_id, user in rows
+            for trip_id, depart, user in rows
             if may_use_app(email=user.email, approved=user.approved)
             and accounts[user.id].may_check
             and trip_id not in uncovered
+            and accounts[user.id].due_on(depart, now.date())
         ]
         failed = await failed_checks(session, trip_ids, midnight)
         retry = [str(trip_id) for trip_id in trip_ids if trip_id in failed]

@@ -33,7 +33,7 @@ from app.core.config import settings
 from app.core.constants import SEARCHAPI, TripStatus
 from app.core.errors import AllowanceUsedUp, MeterUnavailable, SubscriptionRequired, TripLimitExceeded
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
-from app.core.schedules import daily_runs_before
+from app.core.schedules import daily_runs_before, due_on
 from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
 from app.models.user import User
@@ -62,6 +62,12 @@ class Account:
     until: datetime | None = None
     subscription: Subscription | None = None
     exempt: bool = False
+    #: Whether its trips far from departure are checked every third day (the ``spaced_checks`` flag).
+    spaced: bool = False
+
+    def due_on(self, depart: date, day: date) -> bool:
+        """Whether the daily run of ``day`` checks a trip that departs on ``depart``."""
+        return not self.spaced or due_on(depart, day)
 
     @property
     def may_check(self) -> bool:
@@ -210,7 +216,10 @@ async def load_accounts(session: AsyncSession, users: Sequence[User]) -> dict[uu
 
         ordered = sorted(await _counted(session, rows.scalars()), key=rank)
         found = {row.user_id: row for row in ordered}
-    return {user.id: account_of(user, found.get(user.id), on=on, now=now) for user in users}
+    spaced = await is_feature_enabled(session, FeatureFlags.SPACED_CHECKS)
+    accounts = [account_of(user, found.get(user.id), on=on, now=now) for user in users]
+    # Nobody saves on an exempt account, so its trips stay on daily checks.
+    return {account.user_id: replace(account, spaced=spaced and not account.exempt) for account in accounts}
 
 
 async def running_subscriptions(session: AsyncSession, user_id: uuid.UUID) -> list[Subscription]:
@@ -262,25 +271,25 @@ async def uncovered_trips(session: AsyncSession, accounts: Iterable[Account]) ->
     return {trip_id for trip_id, user_id, nth in rows if nth > plan_trips[user_id]}
 
 
-async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, int]]:
-    """The last day and the searches a check needs, for each trip the plan covers and that has a side to track."""
+async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, date, int]]:
+    """The first and last day and the searches a check needs, for each trip the plan covers and that has a side to track."""
     if account.plan is None:
         return {}
     rows = await session.execute(
-        select(Trip.id, func.coalesce(Trip.return_date, Trip.depart_date))
+        select(Trip.id, Trip.depart_date, func.coalesce(Trip.return_date, Trip.depart_date))
         .where(Trip.user_id == account.user_id, Trip.status.in_(CHECKED))
         .order_by(Trip.created_at, Trip.id)
         .limit(account.plan.trips)
     )
-    last_days = {trip_id: day for trip_id, day in rows}
-    shapes = await check_shapes(session, list(last_days))
-    return {trip_id: (last_days[trip_id], plan_check(shape).searches) for trip_id, shape in shapes.items()}
+    days = {trip_id: (first, last) for trip_id, first, last in rows}
+    shapes = await check_shapes(session, list(days))
+    return {trip_id: (*days[trip_id], plan_check(shape).searches) for trip_id, shape in shapes.items()}
 
 
 async def refresh_searches(session: AsyncSession, user_id: uuid.UUID) -> int:
     """Searches that checking every trip of the user once takes."""
     found = await _checked_plans(session, await load_account(session, user_id))
-    return sum(searches for _, searches in found.values())
+    return sum(searches for *_, searches in found.values())
 
 
 async def allowance_of(session: AsyncSession, account: Account, now: datetime | None = None) -> spend.Allowance | None:
@@ -293,9 +302,10 @@ async def allowance_of(session: AsyncSession, account: Account, now: datetime | 
     start, end = account.period
     now = now or datetime.now(UTC)
     needed = most = 0
-    for last_day, searches in (await _checked_plans(session, account)).values():
+    for first_day, last_day, searches in (await _checked_plans(session, account)).values():
         # A trip is checked through its last day, in UTC (``expire_past_trips``).
-        runs = daily_runs_before(min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC)), now)
+        ends = min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC))
+        runs = daily_runs_before(ends, now, first_day if account.spaced else None)
         needed += runs * searches
         most += runs * max(searches, account.plan.check_searches)
     # The part on top never takes the last searches: a new trip's first check needs some.
