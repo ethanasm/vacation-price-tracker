@@ -31,11 +31,12 @@ async def put_extra_costs(
 ):
     """Replace the trip's added costs; an empty list removes them. 409 when they changed since ``revision``."""
     trip = await _owned_trip(db, trip_id, current_user)
-    if await save_extra_costs(db, trip.id, payload):
+    saved = await save_extra_costs(db, trip.id, payload)
+    if saved:
         logger.info(
             "Saved a trip's added costs",
             extra={"event": "trips.extra_costs.saved", "trip_id": str(trip_id), "count": len(payload.items)},
         )
-        await db.refresh(trip)
+    await db.refresh(trip)
     data, _ = await trip_detail_response(db, trip)
     return APIResponse(data=data)

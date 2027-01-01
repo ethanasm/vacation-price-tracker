@@ -1,13 +1,18 @@
 """A trip's receipt, and the costs a user adds to it."""
 
-from datetime import timedelta
+import uuid
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from app.core.constants import ThresholdType
 from app.core.feature_flags import FeatureFlags, set_feature_flag
+from app.models.snapshot_ticket import SnapshotTicketFares
 from app.models.trip_extra_costs import TripExtraCosts
 from app.models.trip_prefs import TripHotelPrefs
+from app.services import receipts
+from app.services.ticket_fares import search_digest, ticket_search
+from app.services.trip_legs import flight_basis_key, load_live, picks_key
 from sqlmodel import select
 
 from tests.routers.test_excluded_offers import _snapshot, _stay_hotel
@@ -27,12 +32,29 @@ from tests.test_trips import _authorize_client, _build_trip_payload, _create_use
 TAXI = {"kind": "other", "label": "Taxi", "amount": "80.00"}
 
 
+async def _check(test_session, trip_id: str, fares: dict | None = None, **kwargs):
+    """A check of the trip's flights as they are now, with more ``fares`` it found, by picks key."""
+    snapshot = await _snapshot(test_session, trip_id, **kwargs)
+    shape = (await load_live(test_session, [uuid.UUID(trip_id)]))[uuid.UUID(trip_id)]
+    snapshot.flight_basis_key = flight_basis_key(shape)
+    search = ticket_search(search_digest(1, {}))
+    for ticket in shape.tickets:
+        test_session.add(
+            SnapshotTicketFares(
+                snapshot_id=snapshot.id, ticket_id=ticket.id, trip_id=snapshot.trip_id, created_at=snapshot.created_at,
+                fares={picks_key(shape.legs_of(ticket.id)): "300", **(fares or {}), "search": search},
+            )
+        )  # fmt: skip
+    await test_session.commit()
+    return snapshot
+
+
 @pytest.fixture
 async def priced(api, test_session):  # noqa: F811
     """A trip at $300 for flights and $200 for the hotel, with the feature on."""
     await set_feature_flag(test_session, FeatureFlags.TRIP_RECEIPT, True)
     trip_id = await _trip(api, test_session, "receipt@example.com")
-    await _snapshot(test_session, trip_id)
+    await _check(test_session, trip_id)
     return trip_id
 
 
@@ -103,7 +125,7 @@ async def test_a_missing_price_leaves_no_total(api, priced, test_session):  # no
     hotel = _detail(api, priced)["price_history"][0]["hotel_offers"][0]["stable_key"]
     assert api.put(f"/v1/trips/{priced}/hotel-pick", json={"key": hotel}).status_code == 200
     _saved(api, priced, TAXI)
-    await _snapshot(test_session, priced, age=timedelta(seconds=-5), hotels=[_stay_hotel("Kama", 250)])
+    await _check(test_session, priced, age=timedelta(seconds=-5), hotels=[_stay_hotel("Kama", 250)])
     receipt = _receipt(api, priced)
     assert _states(receipt) == [("flight", "tracked", 300), ("hotel", "no_price", None)]
     assert _money(receipt) == [None, 0, 80, None, None]
@@ -118,16 +140,16 @@ async def test_before_the_first_price_there_are_no_totals(api, test_session):  #
     assert receipt["next_check_at"] is not None
 
 
-async def test_a_hotel_without_a_check_out_is_named_and_mutes_a_total_alert(api, test_session):  # noqa: F811
+async def test_a_hotel_without_a_check_out_leaves_no_total(api, test_session):  # noqa: F811
     await set_feature_flag(test_session, FeatureFlags.TRIP_RECEIPT, True)
     one_way = _build_trip_payload() | {"is_round_trip": False, "return_date": None}
     trip_id = await _trip(api, test_session, "oneway@example.com", payload=one_way)
-    snapshot = await _snapshot(test_session, trip_id, hotels=[])
+    snapshot = await _check(test_session, trip_id, hotels=[])
     snapshot.hotel_price, snapshot.total_price = None, snapshot.flight_price
     await test_session.commit()
     receipt = _receipt(api, trip_id)
-    assert _states(receipt) == [("flight", "tracked", 300), ("hotel", "no_dates", None)]
-    assert _money(receipt) == [300, 0, 0, 300, None]
+    assert _states(receipt) == [("flight", "tracked", 300), ("hotel", "incomplete", None)]
+    assert _money(receipt) == [None, 0, 0, None, None]
 
 
 @pytest.mark.parametrize(
@@ -160,14 +182,83 @@ async def test_an_old_request_changes_nothing(api, priced):  # noqa: F811
     assert _receipt(api, priced)["extra_costs"] == []
 
 
-async def test_two_first_saves_at_once_keep_one(api, priced, test_session, monkeypatch):  # noqa: F811
-    from sqlalchemy.exc import IntegrityError
+@pytest.fixture
+def meanwhile(monkeypatch, test_session):
+    """Another device saves between this request's read and its write."""
+    read = receipts._saved_costs
 
-    async def lost():
-        raise IntegrityError("insert", {}, Exception("unique"))
+    def saves(*items) -> None:
+        async def first_read(db, trip_id):
+            found = await read(db, trip_id)
+            monkeypatch.setattr(receipts, "_saved_costs", read)
+            row = await test_session.get(TripExtraCosts, trip_id) or TripExtraCosts(trip_id=trip_id)
+            row.items, row.revision = list(items), uuid.uuid4()
+            test_session.add(row)
+            await test_session.commit()
+            test_session.expunge(row)
+            return found
 
-    monkeypatch.setattr(test_session, "commit", lost)
-    assert _save(api, priced, TAXI).status_code == 409
+        monkeypatch.setattr(receipts, "_saved_costs", first_read)
+
+    return saves
+
+
+@pytest.mark.parametrize("first_save", [True, False])
+async def test_of_two_saves_at_once_one_is_kept(api, priced, meanwhile, first_save):  # noqa: F811
+    revision = None if first_save else _saved(api, priced, TAXI)["extra_costs_revision"]
+    parking, lounge = TAXI | {"label": "Parking"}, TAXI | {"label": "Lounge"}
+    meanwhile(parking)
+    assert _save(api, priced, lounge, revision=revision).status_code == 409
+    assert _receipt(api, priced)["extra_costs"] == [parking]
+
+
+async def test_the_same_save_twice_at_once_is_fine(api, priced, meanwhile):  # noqa: F811
+    meanwhile(TAXI)
+    assert _money(_saved(api, priced, TAXI)) == [500, 0, 80, 580, 500]
+
+
+async def _set_pick(test_session, trip_id: str, key: str | None) -> None:
+    shape = (await load_live(test_session, [uuid.UUID(trip_id)]))[uuid.UUID(trip_id)]
+    shape.legs[0].picked_key = key
+    await test_session.commit()
+
+
+async def test_a_changed_pick_is_priced_only_by_a_check_that_found_it(api, priced, test_session):  # noqa: F811
+    await _check(test_session, priced, {"2027-05-04:UA1|-": "410"}, age=timedelta(seconds=-5))
+    await _set_pick(test_session, priced, "2027-05-04:UA1")
+    assert _money(_receipt(api, priced)) == [610, 0, 0, 610, 610]
+    await _set_pick(test_session, priced, "2027-05-04:UA2")
+    receipt = _receipt(api, priced)
+    assert _states(receipt) == [("flight", "no_price", None), ("hotel", "tracked", 200)]
+    assert _money(receipt) == [None, 0, 0, None, None]
+
+
+async def test_back_to_an_earlier_pick_has_no_price_until_it_is_checked(api, priced, test_session):  # noqa: F811
+    await _set_pick(test_session, priced, "2027-05-04:UA2")
+    await _check(test_session, priced, age=timedelta(seconds=-5), flight_price="380")
+    assert _money(_receipt(api, priced))[0] == 580
+    await _set_pick(test_session, priced, None)  # Priced $300 by the check before.
+    assert _states(_receipt(api, priced))[0] == ("flight", "no_price", None)
+
+
+@pytest.mark.parametrize(
+    "edit", [{"depart_date": (date.today() + timedelta(days=31)).isoformat()}, {"adults": 2}]
+)
+async def test_an_edited_search_has_no_price_until_it_is_checked(api, priced, edit):  # noqa: F811
+    answer = api.patch(f"/v1/trips/{priced}", json=edit)
+    assert answer.status_code == 200, answer.text
+    receipt = answer.json()["data"]["receipt"]
+    assert _states(receipt)[0] == ("flight", "no_price", None)
+    assert _money(receipt) == [None, 0, 0, None, None]
+    assert _receipt(api, priced) == receipt
+
+
+async def test_with_multi_city_off_the_last_price_stands(api, test_session):  # noqa: F811
+    await set_feature_flag(test_session, FeatureFlags.TRIP_RECEIPT, True)
+    await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
+    trip_id = await _trip(api, test_session, "off@example.com")
+    await _snapshot(test_session, trip_id)
+    assert _money(_receipt(api, trip_id))[0] == 500
 
 
 @pytest.mark.parametrize(

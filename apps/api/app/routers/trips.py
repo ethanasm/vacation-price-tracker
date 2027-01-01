@@ -498,7 +498,7 @@ async def list_trips(
         )
         for trip, snapshot in rows
     ]
-    await add_receipts(db, user_id, [(row[0], shown) for row, shown in zip(rows, trips, strict=True)], datetime.now(UTC))
+    await add_receipts(db, user_id, [(*row, shown) for row, shown in zip(rows, trips, strict=True)], datetime.now(UTC))
 
     return APIResponse(
         data=trips,
@@ -603,7 +603,7 @@ async def add_trip(
         await _start_cooldown_quietly(trip.id)
 
     detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
-    await add_receipts(db, user_id, [(trip, detail)], datetime.now(UTC))
+    await add_receipts(db, user_id, [(trip, None, detail)], datetime.now(UTC))
     return detail
 
 
@@ -901,7 +901,7 @@ async def update_trip(
     )
     if detail.alert is not None:
         detail.alert_blocked = await alert_blocked_reason(db, trip.user_id)
-    await add_receipts(db, trip.user_id, [(trip, detail)], datetime.now(UTC))
+    await add_receipts(db, trip.user_id, [(trip, snapshot, detail)], datetime.now(UTC))
     return APIResponse(data=detail)
 
 
@@ -1121,7 +1121,7 @@ async def trip_detail_response(
         detail.hotel_check = hotel_check_state(trip, check_running, datetime.now(UTC))
     if trip.track_flights and not exclusions.bought_kind("flight"):
         _total_current_flights(detail, latest_snapshot.flight_basis_key if latest_snapshot else None)
-    await add_receipts(db, trip.user_id, [(trip, detail)], datetime.now(UTC))
+    await add_receipts(db, trip.user_id, [(trip, latest_snapshot, detail)], datetime.now(UTC))
     detail.flight_basis_key = view.flight_basis_key
     detail.flight_series_since = view.flight_series_since
     detail.separated_from_price = view.separated_from_price
@@ -1224,7 +1224,7 @@ async def update_trip_status(
     shown = _build_trip_response(
         trip, latest_snapshot, exclusions, alert_rule=rules.get(trip.id), hotel_prefs=hotel_prefs
     )
-    await add_receipts(db, user_id, [(trip, shown)], datetime.now(UTC))
+    await add_receipts(db, user_id, [(trip, latest_snapshot, shown)], datetime.now(UTC))
     return APIResponse(data=shown)
 
 

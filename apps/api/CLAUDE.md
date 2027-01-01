@@ -113,8 +113,10 @@ today's quotes, what was paid, and the costs the user adds with `PUT /v1/trips/{
 
 - **Only quotes are prices.** Added costs live in `trip_extra_costs`, and no price, history, verdict or alert
   may read that table: an edit must never look like a price drop.
-- It is built last, from the prices the response already shows (`add_receipts`), so the two can't differ. Any new
-  place that answers with a trip calls it too.
+- `add_receipts` works it out from what is stored, for every route that answers with a trip, so the list and the
+  trip page always agree. A new such route calls it too.
+- **A quote is the newest check's, for the flights and hotel of now.** After a changed pick, date or traveler it
+  is `no_price` until a check has answered, even where the page still shows an older price with its date.
 - A tracked side without a price leaves `tracked_total` and `estimated_total` empty. Never total the other side alone.
 - `alert_price` is what the worker compares with the alert (`evaluate_notifications_activity`); change both together.
 - `next_check_at` (`checks_due.next_checks`) follows the same rules as the daily run and its retries. Say that

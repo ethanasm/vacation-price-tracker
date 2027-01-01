@@ -98,14 +98,18 @@ async def test_nothing_is_checked_after_the_last_day(test_session):
     assert await _next(test_session, trip, RUN + timedelta(hours=1)) is None
 
 
-@pytest.mark.parametrize(("renews", "left", "found"), [(True, 1, True), (False, 1, False), (False, 72, True)])
-async def test_a_plan_that_ends_first_means_no_check(test_session, renews, left, found):
+@pytest.mark.parametrize(
+    ("renews", "unpaid", "left", "found"),
+    [(True, False, 1, True), (False, False, 1, False), (False, False, 72, True), (True, True, 1, False)],
+)
+async def test_a_plan_that_ends_first_means_no_check(test_session, renews, unpaid, left, found):
     now = datetime.now(UTC)
     trip = await _trip(test_session, now.date() + timedelta(days=40))
     test_session.add(FeatureFlag(name="subscriptions", description="", enabled=True))
     test_session.add(
         Subscription(
             user_id=trip.user_id, store="stripe", product_id="m", is_trial=False, last_event_at=now, will_renew=renews,
+            payment_failed_at=now if unpaid else None,
             period_started_at=now - timedelta(days=20), expires_at=now + timedelta(hours=left),
         )
     )  # fmt: skip

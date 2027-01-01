@@ -253,7 +253,9 @@ async def next_checks(
     open_trips = {
         trip.id: trip for trip in trips if trip.status not in INACTIVE_STATUSES and trip.id not in uncovered
     }
-    plan_ends = account.subscription is not None and account.until is not None and not account.subscription.will_renew
+    paying = account.subscription
+    # A failed payment closes the account at the same moment, whatever the store still hopes for.
+    plan_ends = paying is not None and (not paying.will_renew or paying.payment_failed_at is not None)
     found: dict[uuid.UUID, datetime] = {}
 
     def waiting(run: datetime) -> dict[uuid.UUID, date]:
