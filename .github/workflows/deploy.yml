@@ -124,6 +124,22 @@ jobs:
         # retries cover the boot window.
         run: pnpm prod:health:ready
 
+      # Each deploy leaves a full database dump in backups/, so dozens of deploys
+      # a day would fill a small disk long before the nightly backup deletes them
+      # at 30 days. Runs after the health gate, so a failed deploy never deletes
+      # a backup. Nightly dumps aren't touched.
+      - name: Keep only the newest pre-migration backups
+        working-directory: /opt/vacation-price-tracker
+        env:
+          KEEP: ${{ vars.PRE_MIGRATE_BACKUPS_KEEP || '10' }}
+        # Prod is already live and healthy here, so a cleanup problem only warns.
+        run: |
+          set -euo pipefail
+          [ -f scripts/prune-pre-migrate-backups.sh ] || { echo "No backup cleanup in this commit, skipping"; exit 0; }
+          if ! bash scripts/prune-pre-migrate-backups.sh backups "$KEEP"; then
+            echo "::warning::could not delete old pre-migration backups (PRE_MIGRATE_BACKUPS_KEEP=$KEEP)"
+          fi
+
       # Only while deploys run on the mobile-e2e box. Once DEPLOY_RUNNER_LABELS
       # sends them elsewhere, mobile.yml refreshes that backend itself, and this
       # step finds no e2e stack and skips.

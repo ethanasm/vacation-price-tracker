@@ -8,6 +8,8 @@ on:
     paths: &scripts_paths
       - "scripts/backup-postgres.mjs"
       - "scripts/__tests__/backup-postgres.test.mjs"
+      - "scripts/prune-pre-migrate-backups.sh"
+      - "scripts/__tests__/prune-pre-migrate-backups.test.mjs"
       - ".github/workflows/scripts.yml"
   pull_request:
     paths: *scripts_paths
@@ -26,4 +28,6 @@ jobs:
         with:
           node-version: 22
       - name: Backup script tests
-        run: node --test scripts/__tests__/backup-postgres.test.mjs
+        run: >-
+          node --test scripts/__tests__/backup-postgres.test.mjs
+          scripts/__tests__/prune-pre-migrate-backups.test.mjs
