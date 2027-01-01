@@ -11,7 +11,7 @@ from app.core.errors import SubscriptionRequired, TripLimitExceeded
 from app.db.redis import redis_client
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
-from app.services import accounts, guards
+from app.services import accounts, capacity, guards
 from app.services.excluded_offers import load_trip_exclusions
 from app.services.purchases import has_side_to_track
 from app.services.temporal import trigger_price_check_workflow
@@ -141,10 +141,13 @@ class ResumeTripTool(BaseTool):
 
         try:
             await accounts.hold_room_for_trip(db, user_uuid, new=False)
+            room = await capacity.measure(db, user_uuid)
+            async with db.begin_nested():  # A refusal takes back only this: the chat goes on.
+                trip.status = TripStatus.ACTIVE
+                db.add(trip)
+                await room.check()
         except (SubscriptionRequired, TripLimitExceeded) as exc:
             return self.error(str(exc.detail))
-        trip.status = TripStatus.ACTIVE
-        db.add(trip)
         await db.commit()
 
         # Nothing left to track: resuming starts no check

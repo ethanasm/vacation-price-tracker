@@ -28,6 +28,7 @@ from app.models.notification_outbox import NotificationOutbox
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.user import User
+from app.services.checks_due import tracked_trips
 from app.services.email_render import CheckResult, render_health_digest
 from sqlalchemy import func, text
 from sqlmodel import select
@@ -35,7 +36,6 @@ from temporalio import activity
 from temporalio.client import Client
 
 from worker.activities.daily_checks import check_price_checks, check_searchapi_account
-from worker.activities.search_plan import tracked_trips
 
 logger = logging.getLogger(__name__)
 

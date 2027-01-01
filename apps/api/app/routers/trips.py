@@ -75,7 +75,7 @@ from app.schemas.trip import (
     TripStatusUpdate,
     TripUpdate,
 )
-from app.services import accounts, guards
+from app.services import accounts, capacity, guards
 from app.services.alert_reach import alert_blocked_reason
 from app.services.excluded_offers import (
     EMPTY_EXCLUSIONS,
@@ -528,6 +528,7 @@ async def create_trip(
     await _refuse_multi_city_when_off(db, specs)
 
     await accounts.hold_room_for_trip(db, user_id, new=True)
+    room = await capacity.measure(db, user_id)
 
     existing = await db.execute(
         select(Trip.id).where(Trip.user_id == user_id, Trip.name == payload.name)
@@ -569,6 +570,7 @@ async def create_trip(
         shape = await ensure_trip_legs(db, trip)
 
     try:
+        await room.check()
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -827,6 +829,7 @@ async def update_trip(
     specs = _leg_specs(payload.legs)
     await _refuse_multi_city_when_off(db, specs)
 
+    room = await capacity.measure(db, user_id)
     flight_fields_before = _flight_search_fields(trip)
     hotel_prefs_before = (
         await db.execute(select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip.id))
@@ -852,6 +855,7 @@ async def update_trip(
     needs_recheck = await _apply_recheck_changes(db, trip, changed_positions, refared, rehotel)
 
     try:
+        await room.check()
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -1185,10 +1189,14 @@ async def update_trip_status(
     if not trip:
         raise TripNotFound()
 
+    room = None
     if payload.status == TripStatus.ACTIVE and trip.status not in accounts.CHECKED:
         await accounts.hold_room_for_trip(db, user_id, new=False)
+        room = await capacity.measure(db, user_id)
     trip.status = payload.status
     db.add(trip)
+    if room is not None:  # A pause always goes through, even when it lets another trip in.
+        await room.check()
     await db.commit()
     await db.refresh(trip)
 
@@ -1461,6 +1469,7 @@ async def pick_hotel(
     trip = await _owned_trip(db, trip_id, current_user)
     if await _find_purchase(db, trip.id, "hotel") is not None:
         raise ConflictError("This trip's hotel is already booked.")
+    room = await capacity.measure(db, trip.user_id)
     if payload.key is None:
         await _clear_hotel_pick(db, trip.id)
     else:
@@ -1475,6 +1484,7 @@ async def pick_hotel(
             await _hotel_pick_changed(db, trip.id)
         prefs.picked_hotel_key = payload.key
         prefs.picked_hotel_name = name[:300]
+    await room.check()
     await db.commit()
     await db.refresh(trip)
     logger.info(
@@ -1577,9 +1587,11 @@ async def undo_purchase(
         raise PurchaseNotFound()
 
     kind = row.kind
+    room = await capacity.measure(db, trip.user_id)
     await db.delete(row)
     setattr(trip, _TRACK_FIELD[kind], True)  # type: ignore[index]
     await clear_alert_marker(db, trip_uuid)
+    await room.check()
     await db.commit()
     logger.info(
         "Undid a purchase; the side is tracked again",

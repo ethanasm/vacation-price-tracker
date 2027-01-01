@@ -310,7 +310,7 @@ async def test_a_lapsed_account_is_not_checked_and_paying_ones_go_first(one_of_e
 
 @pytest.mark.asyncio
 async def test_a_lapsed_accounts_trips_are_not_waited_for_or_retried(one_of_each, db_factory):
-    from worker.activities.search_plan import tracked_trips
+    from app.services.checks_due import tracked_trips
 
     async with db_factory() as session:
         waited_for = {str(need.trip_id) for need in await tracked_trips(session)}
@@ -321,8 +321,8 @@ async def test_a_lapsed_accounts_trips_are_not_waited_for_or_retried(one_of_each
 async def test_trips_past_the_plan_are_not_checked(one_of_each, db_factory, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
+    from app.services.checks_due import tracked_trips
     from worker.activities import price_check
-    from worker.activities.search_plan import tracked_trips
 
     monkeypatch.setattr(trips_activity, "check_to_come", lambda now: False)
     monkeypatch.setattr(price_check, "AsyncSessionLocal", db_factory)
@@ -374,7 +374,7 @@ async def test_spaced_trips_are_checked_and_retried_only_on_their_days(one_of_ea
     from app.models.feature_flag import FeatureFlag
     from app.models.price_snapshot import PriceSnapshot
     from app.models.trip_leg import TripLeg, TripTicket
-    from worker.activities.search_plan import searches_due, tracked_trips
+    from app.services.checks_due import searches_due, tracked_trips
 
     monkeypatch.setattr(trips_activity, "check_to_come", lambda now: False)
     user_id, trip_id = one_of_each["paying"]

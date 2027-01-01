@@ -83,7 +83,7 @@ def wire(monkeypatch):
                 wire.refunded += not charge.unanswered
                 raise
 
-        async def budget(metric, amount, limit):
+        async def budget(metric, amount, limit, **_):
             assert (metric, amount, limit) == ("searchapi_searches", 1, settings.searchapi_daily_searches)
             return within, 1
 
@@ -386,6 +386,17 @@ async def test_rooms_come_with_stay_totals_cheapest_first(wire):
     assert rooms[0].price_total <= Decimal(2624)
     assert [r.price_total for r in rooms] == sorted(r.price_total for r in rooms)
     assert sent.params["engine"] == "google_hotels_property"
+
+
+async def test_prices_for_other_nights_than_asked_are_refused(wire):
+    stay = {"checkin": "2027-06-10", "checkout": "2027-06-17"}
+    asked = {"check_in_date": "2027-06-10", "check_out_date": "2027-06-17"}
+    wire({**load("rooms"), "search_parameters": asked})
+    assert await SearchApiClient().list_rooms(hotel_id="hotel-1", **stay)
+    sent = wire(*[{**load("rooms"), "search_parameters": {**asked, "check_out_date": "2027-06-18"}}] * 3)
+    with pytest.raises(SearchApiTransientError, match="other hotel nights"):
+        await SearchApiClient().list_rooms(hotel_id="hotel-1", **stay)
+    assert sent.charged and sent.refunded == 0  # SearchApi bills an answer, whatever is in it.
 
 
 def test_a_room_two_sellers_list_is_kept_once_at_its_lower_price():

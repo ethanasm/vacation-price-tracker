@@ -20,6 +20,7 @@ from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.snapshot_ticket import SnapshotTicketFares
 from app.models.trip import Trip
+from app.services.checks_due import searches_due, tracked_trips
 from app.services.flight_memory import RECENT, FlightMemory
 from app.services.searchapi_sweep import Sweep
 from app.services.ticket_fares import SEARCH
@@ -28,7 +29,6 @@ from temporalio import activity
 
 from worker.activities.fare_store import save_fares
 from worker.activities.price_check import _owner_subject, billed_to, load_trip_details
-from worker.activities.search_plan import searches_due, tracked_trips
 from worker.activities.ticket_pricing import (
     fare_rule,
     searchapi_ticket_query,

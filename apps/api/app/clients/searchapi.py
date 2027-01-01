@@ -580,9 +580,13 @@ class SearchApiClient:
         self._searches = searches
 
     async def _charge_app(self) -> None:
+        subject = spend.current_subject()
+        keep = subject.kept.app if subject is not None else 0
         within, _ = await incr_and_check_global_budget(
-            spend.SEARCHAPI_SEARCHES, 1, settings.searchapi_daily_searches
+            spend.SEARCHAPI_SEARCHES, 1, settings.searchapi_daily_searches, keep=keep
         )
+        if not within and keep:
+            raise GlobalBudgetExceeded("Today's remaining price checks are kept for everyone's daily update. Try again after it.")
         if not within:
             raise GlobalBudgetExceeded("Price checks reached today's search limit. They start again at midnight UTC.")
 
@@ -626,7 +630,13 @@ class SearchApiClient:
                     "answered": answered,
                 },
             )
-        return self._read(response)
+        data = self._read(response)
+        try:
+            _check_stay(params, _dict(data.get("search_parameters")))
+        except SearchApiTransientError:
+            charge.unanswered = True  # SearchApi bills an answer, whatever is in it.
+            raise
+        return data
 
     @staticmethod
     def _read(response: httpx.Response) -> dict[str, Any]:
@@ -949,6 +959,13 @@ class SearchApiClient:
             "currency": "USD",
         }
         return await self._get(params)
+
+
+def _check_stay(params: Mapping[str, str], read_as: Mapping[str, Any]) -> None:
+    """Refuse hotel prices for other nights than the ones asked for. SearchApi repeats the dates it used."""
+    for name in ("check_in_date", "check_out_date"):
+        if name in params and read_as.get(name) not in (None, params[name]):
+            raise SearchApiTransientError("SearchApi answered for other hotel nights than asked")
 
 
 def _search_flight(itinerary: Itinerary, round_trip: bool, page_url: str | None) -> FlightSearchFlight | None:

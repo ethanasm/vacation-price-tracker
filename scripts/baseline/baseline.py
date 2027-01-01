@@ -64,12 +64,12 @@ from app.models.device_token import DeviceToken  # noqa: E402
 from app.models.subscription import Subscription  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.services.accounts import allowance_of, load_account  # noqa: E402
+from app.services.checks_due import tracked_trips  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from stub import Provider, step_of, stub_app  # noqa: E402
 from temporalio import activity  # noqa: E402
 from temporalio.client import Client, WorkflowExecutionStatus  # noqa: E402
 from worker.__main__ import _worker  # noqa: E402
-from worker.activities.search_plan import tracked_trips  # noqa: E402
 from worker.schedule_bootstrap import SCHEDULE_ID, ensure_daily_refresh_schedule  # noqa: E402
 
 async_engine.echo = False

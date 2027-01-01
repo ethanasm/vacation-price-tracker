@@ -37,7 +37,7 @@ from app.core.schedules import daily_runs_before
 from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
 from app.models.user import User
-from app.services.check_plan import check_shapes, plan_check
+from app.services.check_plan import check_shapes, most_searches, plan_check
 
 State = Literal["free", "new", "trial", "subscribed", "ended"]
 
@@ -267,8 +267,13 @@ async def uncovered_trips(session: AsyncSession, accounts: Iterable[Account]) ->
     return {trip_id for trip_id, user_id, nth in rows if nth > plan_trips[user_id]}
 
 
-async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, date, int]]:
-    """The first and last day and the searches a check needs, for each trip the plan covers and that has a side to track."""
+async def checked_plans(
+    session: AsyncSession, account: Account, *, most: bool = False
+) -> dict[uuid.UUID, tuple[date, date, int]]:
+    """The first and last day and the searches a check needs, for each trip the plan covers and that has a side to track.
+
+    ``most`` counts every flight as not picked.
+    """
     if account.plan is None:
         return {}
     rows = await session.execute(
@@ -279,12 +284,15 @@ async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.U
     )
     days = {trip_id: (first, last) for trip_id, first, last in rows}
     shapes = await check_shapes(session, list(days))
-    return {trip_id: (*days[trip_id], plan_check(shape).searches) for trip_id, shape in shapes.items()}
+    return {
+        trip_id: (*days[trip_id], most_searches(shape) if most else plan_check(shape).searches)
+        for trip_id, shape in shapes.items()
+    }
 
 
 async def refresh_searches(session: AsyncSession, user_id: uuid.UUID) -> int:
     """Searches that checking every trip of the user once takes."""
-    found = await _checked_plans(session, await load_account(session, user_id))
+    found = await checked_plans(session, await load_account(session, user_id))
     return sum(searches for *_, searches in found.values())
 
 
@@ -298,7 +306,7 @@ async def allowance_of(session: AsyncSession, account: Account, now: datetime | 
     start, end = account.period
     now = now or datetime.now(UTC)
     needed = most = 0
-    for first_day, last_day, searches in (await _checked_plans(session, account)).values():
+    for first_day, last_day, searches in (await checked_plans(session, account)).values():
         # A trip is checked through its last day, in UTC (``expire_past_trips``).
         ends = min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC))
         runs = daily_runs_before(ends, now)
@@ -326,13 +334,16 @@ async def billing_subject(session: AsyncSession, user_id: uuid.UUID | str, email
     Raises:
         SubscriptionRequired: the account has no trial or subscription.
     """
+    from app.services.checks_due import kept_for_checks  # It needs the accounts.
+
     if not await is_feature_enabled(session, FeatureFlags.SUBSCRIPTIONS):
-        return spend.subject_for(user_id, email)
+        return replace(spend.subject_for(user_id, email), kept=await kept_for_checks(session, user_id))
     account = await load_account(session, user_id)
     if not account.may_check:
         raise SubscriptionRequired()
     return spend.Subject(
-        str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account), plan=account.pays
+        str(user_id), exempt=account.exempt, allowance=await allowance_of(session, account), plan=account.pays,
+        kept=await kept_for_checks(session, user_id),
     )
 
 

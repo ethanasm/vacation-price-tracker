@@ -35,6 +35,7 @@ with the limit name) where this module used to log `quota.check_failed` /
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from mcp_budget_governor import (
@@ -165,9 +166,13 @@ async def incr_and_check_global_budget(
     amount: int,
     limit: int,
     *,
+    keep: int = 0,
     now: datetime | None = None,
 ) -> tuple[bool, int]:
     """Atomically add ``amount`` to the global per-UTC-day counter for ``metric``.
+
+    With ``keep``, the last ``keep`` of the limit are for someone else: an amount
+    that would use them is refused and not counted.
 
     Returns ``(within_budget, total_after_increment)``. Fails open as
     ``(True, 0)`` when Redis is unavailable. Logs ``budget.breaker_tripped`` on
@@ -175,6 +180,16 @@ async def incr_and_check_global_budget(
     operator has a signal in stdout and Axiom.
     """
     budget = _budget_limit(metric, limit)
+    if keep:
+        # In one step, so that a refused amount never takes room from the ones it is kept for.
+        rest = replace(budget, cap=max(0, limit - keep), gated=True)
+        decision = await _governor(rest, now).check(amount=amount)
+        if metric not in decision.remaining:
+            return True, 0
+        total = rest.cap - decision.remaining[metric]
+        if decision.allowed and metric in limits.LIMITS:
+            await limits.observe(metric, total, limit, now=now)
+        return decision.allowed, total
     result = await _governor(budget, now).meter(metric, amount)
     if result.crossed:
         logger.warning(

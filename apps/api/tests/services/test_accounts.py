@@ -755,10 +755,18 @@ async def test_resuming_needs_room_in_the_plan(test_session, mock_redis, monkeyp
     refused = await ResumeTripTool().execute({"trip_id": str(paused.id)}, str(user.id), test_session)
     assert "one trip" in refused.error
 
-    # With room but no searches left for an extra check, it waits for the daily one.
+    each = await accounts.refresh_searches(test_session, user.id)
+    # With nothing left this month, its daily checks could not be paid for.
     active.status = TripStatus.PAUSED
     await test_session.commit()
-    monkeypatch.setattr(spend._allowances, "used", AsyncMock(return_value=200 * SEARCH))
+    used = AsyncMock(return_value=200 * SEARCH)
+    monkeypatch.setattr(spend._allowances, "used", used)
+    refused = await ResumeTripTool().execute({"trip_id": str(paused.id)}, str(user.id), test_session)
+    assert "left this month" in refused.error
+    await test_session.refresh(paused)
+
+    # With searches for the daily checks and no extra one, it waits for the daily one.
+    used.return_value = (200 - daily_runs_before(NOW + timedelta(days=9), NOW) * each) * SEARCH
     resumed = await ResumeTripTool().execute({"trip_id": str(paused.id)}, str(user.id), test_session)
     assert "daily one" in resumed.data["message"]
 

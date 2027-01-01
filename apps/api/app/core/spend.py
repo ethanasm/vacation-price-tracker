@@ -51,7 +51,7 @@ import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -215,6 +215,16 @@ class Allowance:
 
 
 @dataclass(frozen=True)
+class Kept:
+    """Searches today's scheduled checks still need, which nothing else may use (``services.checks_due``)."""
+
+    app: int = 0
+    own: int = 0
+    #: Seconds until the next scheduled checks are through, for the "try again" time.
+    wait: int = field(default=0, compare=False)
+
+
+@dataclass(frozen=True)
 class Subject:
     """The user a metered call is billed to."""
 
@@ -226,6 +236,8 @@ class Subject:
     daily_check: bool = False
     #: What the user pays: ``trial``, ``paid`` or ``free``. Only logged.
     plan: str = "free"
+    #: What the scheduled checks still to run today need. Left empty for a scheduled check itself.
+    kept: Kept = Kept()
 
 
 _subject: ContextVar[Subject | None] = ContextVar("spend_subject", default=None)
@@ -276,10 +288,10 @@ def _require_subject(api: str) -> Subject:
 # --- Limits -----------------------------------------------------------------------
 
 
-def _user_usd_limit() -> Limit:
+def _user_usd_limit(kept: Kept = Kept()) -> Limit:
     return Limit(
         USER_USD,
-        cap=settings.user_daily_usd_cap_micros,
+        cap=max(0, settings.user_daily_usd_cap_micros - kept.own * usd(FLAT_CALL_PRICES[SEARCHAPI])),
         window=Window.DAY,
         scope=Scope.USER,
         unit=Unit.USD_MICROS,
@@ -309,8 +321,8 @@ def _groq_usd_limit() -> Limit:
     )
 
 
-def _paid_limits() -> tuple[Limit, Limit, Limit]:
-    return _user_usd_limit(), _global_usd_limit(), _groq_usd_limit()
+def _paid_limits(kept: Kept = Kept()) -> tuple[Limit, Limit, Limit]:
+    return _user_usd_limit(kept), _global_usd_limit(), _groq_usd_limit()
 
 
 def _governor(*limits: Limit) -> Governor:
@@ -363,6 +375,23 @@ def _price_check_limit_error(retry_after: int | None = None) -> DailyLimitReache
         retry_after if retry_after is not None else _seconds_to_utc_midnight(),
         "You've reached today's price check limit. It resets at midnight UTC.",
     )
+
+
+def _kept_error(subject: Subject) -> DailyLimitReached:
+    """What is left today is for the scheduled checks, and some of it may be free again after them."""
+    return DailyLimitReached(
+        "price_checks",
+        subject.kept.wait or _seconds_to_utc_midnight(),
+        "Today's remaining price checks are kept for the daily update. Try again after it.",
+    )
+
+
+async def _only_kept_is_left(subject: Subject, micros: int) -> bool:
+    """Whether the user's dollar cap would pay for this if nothing were kept for the scheduled checks."""
+    if not subject.kept.own or subject.exempt:
+        return False
+    report = await _governor(_user_usd_limit()).status(_context(subject))
+    return report[USER_USD]["remaining"] >= micros
 
 
 # --- Plan allowances ---------------------------------------------------------------
@@ -766,7 +795,8 @@ async def reserve_paid(api: str, estimate_micros: int) -> PaidReservation:
 
 
 async def _reserve_limits(api: str, subject: Subject, estimate_micros: int) -> PaidReservation:
-    governor = _governor(*_paid_limits())
+    # Chat shares the dollar cap and leaves the searches alone, so only a search is held to what is kept.
+    governor = _governor(*_paid_limits(subject.kept if api == SEARCHAPI else Kept()))
     names = [] if subject.exempt else [USER_USD]
     names.append(GLOBAL_USD)
     if api == GROQ:
@@ -793,6 +823,8 @@ async def _reserve_limits(api: str, subject: Subject, estimate_micros: int) -> P
             raise await _groq_refusal(estimate_micros) from exc
         raise _breaker_error(api) from exc
     except LimitExceeded as exc:
+        if await _only_kept_is_left(subject, estimate_micros):
+            raise _kept_error(subject) from exc
         await _note_cap_reached(subject, api)
         refusal = _price_check_limit_error if api == SEARCHAPI else _assistant_limit_error
         raise refusal(exc.retry_after) from exc
@@ -949,13 +981,15 @@ async def global_paid_spend_today() -> int:
 async def searches_remaining(subject: Subject) -> int:
     """SearchApi searches left today: the app's own limit, or what the user's dollar cap still pays for.
 
+    Without those kept for today's scheduled checks, unless the subject is one of them.
+
     Raises:
         MeterUnavailable: Redis cannot answer.
     """
     try:
-        left = settings.searchapi_daily_searches - await global_budget_used(SEARCHAPI_SEARCHES)
+        left = settings.searchapi_daily_searches - subject.kept.app - await global_budget_used(SEARCHAPI_SEARCHES)
         if not subject.exempt:
-            report = await _governor(*_paid_limits()).status(_context(subject))
+            report = await _governor(*_paid_limits(subject.kept)).status(_context(subject))
             left = min(left, int(report[USER_USD]["remaining"]) // usd(FLAT_CALL_PRICES[SEARCHAPI]))
         plan_left = await _allowance_left(subject, SEARCHAPI)
         if plan_left is not None:
@@ -965,6 +999,12 @@ async def searches_remaining(subject: Subject) -> int:
     except (RedisError, OSError) as exc:
         raise MeterUnavailable() from exc
     return max(0, left)
+
+
+async def plan_searches_left(subject: Subject) -> int | None:
+    """The searches the user's plan has left this period. None without a plan."""
+    left = await _allowance_left(subject, SEARCHAPI)
+    return None if left is None else left // usd(FLAT_CALL_PRICES[SEARCHAPI])
 
 
 async def ensure_allowance(subject: Subject, searches: int = plans.STANDARD.check_searches) -> None:
@@ -980,6 +1020,8 @@ async def ensure_search_budget(subject: Subject, searches: int = PRICE_CHECK_SEA
         searches = min(searches, plans.STANDARD.check_searches)
         await ensure_allowance(subject, searches)
     if await searches_remaining(subject) < searches:
+        if subject.kept.app and await searches_remaining(replace(subject, kept=Kept())) >= searches:
+            raise _kept_error(subject)
         raise _price_check_limit_error()
 
 

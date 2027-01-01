@@ -125,3 +125,6 @@ class RoomSelectionMode(StrEnum):
 SEARCHAPI = "searchapi"
 # The made-up prices of ``MOCK_PRICES``.
 MOCK_SOURCE = "mock"
+
+#: What a check saves as its flight error while the ``multi_city_trips`` flag is off. Not a failure.
+NEEDS_TICKETS = "Flights are priced by ticket. Turn on the multi_city_trips flag."

@@ -1,7 +1,7 @@
 from typing import Any, Literal, NotRequired, TypedDict
 
 # Saved as the flights error of a trip that is not priced by ticket.
-NEEDS_TICKETS = "Flights are priced by ticket. Turn on the multi_city_trips flag."
+from app.core.constants import NEEDS_TICKETS as NEEDS_TICKETS
 
 
 class FlightPrefsData(TypedDict):
@@ -78,6 +78,10 @@ class TripDetails(TypedDict):
     # What the owner's plan allows this period (``spend.Allowance`` as a dict).
     owner_allowance: NotRequired[dict[str, Any] | None]
     owner_plan: NotRequired[str]
+    # Searches kept for today's scheduled checks: the app's and the owner's.
+    kept_for_checks: NotRequired[dict[str, int]]
+    # Someone asked for this check (a refresh, an edit, a new trip), so it leaves those alone.
+    on_demand: NotRequired[bool]
 
 
 class PriceTicketInput(TypedDict):

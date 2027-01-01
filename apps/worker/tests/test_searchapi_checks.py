@@ -30,7 +30,7 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
-from app.services import check_plan
+from app.services import check_plan, checks_due
 from app.services.ticket_fares import search_digest, ticket_search
 from temporalio.client import WorkflowHistory
 from temporalio.exceptions import ApplicationError, CancelledError
@@ -367,8 +367,8 @@ async def test_the_sweep_leaves_a_reserve_and_reports_failures(worker_db, api, c
     assert record.priced == 0 and record.failed >= 1
 
 
-def _need(*, exempt=True, tickets=1, searches=6) -> search_plan.TripNeed:
-    return search_plan.TripNeed(uuid.uuid4(), exempt, tickets, searches)
+def _need(*, exempt=True, tickets=1, searches=6) -> checks_due.TripNeed:
+    return checks_due.TripNeed(uuid.uuid4(), exempt, tickets, searches)
 
 
 async def test_exempt_tickets_share_what_checks_leave_before_the_others(worker_db, checked, monkeypatch):
@@ -489,8 +489,8 @@ async def test_checks_are_due_until_nothing_will_run_them_today(worker_db, check
                 row = await session.get(PriceSnapshot, snapshot.id)
                 row.created_at = day + timedelta(hours=saved_hour)
                 await session.commit()
-            trips = await search_plan.tracked_trips(session)
-            return await search_plan.searches_due(session, trips, day + timedelta(hours=hour))
+            trips = await checks_due.tracked_trips(session)
+            return await checks_due.searches_due(session, trips, day + timedelta(hours=hour))
 
     needed = search_plan.trip_plan(await pc.load_trip_details(sweep["trip_id"])).searches
     # A check made before the daily run is made again by it, but not by a retry.
@@ -523,9 +523,9 @@ async def test_tracked_trips_need_what_their_checks_plan(worker_db, monkeypatch)
             session.add_all(rows)
             await session.commit()
 
-    async def tracked() -> list[search_plan.TripNeed]:
+    async def tracked() -> list[checks_due.TripNeed]:
         async with worker_db() as session:
-            return await search_plan.tracked_trips(session)
+            return await checks_due.tracked_trips(session)
 
     prefs = TripHotelPrefs(trip_id=tid, rooms=1, adults_per_room=2, preferred_room_types=["suite"], picked_hotel_key="h1:park")
     retired = TripTicket(trip_id=tid, position=9, kind="one_way", retired_at=datetime.now(UTC))
@@ -538,10 +538,10 @@ async def test_tracked_trips_need_what_their_checks_plan(worker_db, monkeypatch)
     for exempt in ("", "save@example.com"):
         monkeypatch.setattr(settings, "cost_cap_exempt_emails", exempt)
         planned = search_plan.trip_plan(await pc.load_trip_details(trip_id)).searches
-        assert await tracked() == [search_plan.TripNeed(tid, bool(exempt), 1, planned)]
+        assert await tracked() == [checks_due.TripNeed(tid, bool(exempt), 1, planned)]
     await change(TripPurchase(trip_id=tid, kind="flight", price=Decimal(900), purchased_on=date(2026, 12, 1), label="UA1"))
     planned = search_plan.trip_plan(await pc.load_trip_details(trip_id)).searches
-    assert await tracked() == [search_plan.TripNeed(tid, True, 0, planned)]
+    assert await tracked() == [checks_due.TripNeed(tid, True, 0, planned)]
     await change(status="paused")
     assert await tracked() == []
     await change(status="active")
@@ -639,7 +639,7 @@ def test_checks_still_to_run_in_pacific_time(monkeypatch, month, check):
     midnight = datetime(2027, month, 5, tzinfo=UTC)
 
     def since(hours: float):
-        return search_plan._not_done_since(midnight + timedelta(hours=hours))
+        return checks_due._not_done_since(midnight + timedelta(hours=hours))
 
     run = midnight + timedelta(hours=check)
     assert since(0) == midnight

@@ -38,6 +38,7 @@ from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.accounts import allowance_of, load_account, uncovered_trips
+from app.services.checks_due import kept_for_checks
 from app.services.hotel_search import hotel_search_key
 from app.services.insights import one_ticket_insights, recorded_hotel_search
 from app.services.offers import hotel_name_key
@@ -149,13 +150,15 @@ async def _owner_subject(trip: TripDetails) -> spend.Subject:
     user_id = trip.get("user_id")
     if user_id:
         allowance = trip.get("owner_allowance")
+        on_demand = trip.get("on_demand", False)
         return spend.Subject(
             user_id=user_id,
             exempt=bool(trip.get("owner_exempt", False)),
             allowance=spend.Allowance(**allowance) if allowance else None,
-            # A check may use the searches kept for checks. A sweep clears this.
-            daily_check=True,
+            # A scheduled check may use the searches kept for checks. A sweep clears this.
+            daily_check=not on_demand,
             plan=trip.get("owner_plan", "free"),
+            kept=spend.Kept(**trip.get("kept_for_checks", {})) if on_demand else spend.Kept(),
         )
     return await _load_owner_subject(trip["trip_id"])
 
@@ -207,7 +210,8 @@ async def admit_price_check_activity(trip: TripDetails) -> PriceCheckAdmission:
                 "needed": needed,
             },
         )
-        await note_skipped(trip["trip_id"])
+        if not trip.get("on_demand"):
+            await note_skipped(trip["trip_id"])
         return {"admitted": False, "reason": "provider_budget"}
     return {"admitted": True, "reason": None}
 
@@ -250,6 +254,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
         account = await load_account(session, trip.user_id)
         allowance = await allowance_of(session, account)
         covered = trip.id not in await uncovered_trips(session, [account])
+        kept = await kept_for_checks(session, trip.user_id)
 
         logger.info(
             "Loaded trip details for trip_id=%s",
@@ -263,6 +268,7 @@ async def load_trip_details(trip_id: str) -> TripDetails:
             "owner_may_check": account.may_check and covered,
             "owner_allowance": asdict(allowance) if allowance else None,
             "owner_plan": account.pays,
+            "kept_for_checks": asdict(kept),
             "origin_airport": trip.origin_airport,
             "destination_code": trip.destination_code,
             "is_round_trip": trip.is_round_trip,
