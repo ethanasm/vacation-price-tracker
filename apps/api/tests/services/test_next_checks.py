@@ -10,6 +10,7 @@ from app.models.feature_flag import FeatureFlag
 from app.models.price_snapshot import PriceSnapshot
 from app.models.subscription import Subscription
 from app.models.trip import Trip
+from app.models.user import User
 from app.services.checks_due import next_checks
 from sqlmodel import select
 
@@ -99,12 +100,19 @@ async def test_nothing_is_checked_after_the_last_day(test_session):
 
 
 @pytest.mark.parametrize(
-    ("renews", "unpaid", "left", "found"),
-    [(True, False, 1, True), (False, False, 1, False), (False, False, 72, True), (True, True, 1, False)],
+    ("renews", "unpaid", "left", "free", "found"),
+    [
+        (True, False, 1, False, True),
+        (False, False, 1, False, False),
+        (False, False, 72, False, True),
+        (True, True, 1, False, False),
+        (False, False, 1, True, True),  # An account that never has to pay stays open.
+    ],
 )
-async def test_a_plan_that_ends_first_means_no_check(test_session, renews, unpaid, left, found):
+async def test_a_plan_that_ends_first_means_no_check(test_session, renews, unpaid, left, free, found):
     now = datetime.now(UTC)
     trip = await _trip(test_session, now.date() + timedelta(days=40))
+    (await test_session.get(User, trip.user_id)).free_access = free
     test_session.add(FeatureFlag(name="subscriptions", description="", enabled=True))
     test_session.add(
         Subscription(

@@ -5,7 +5,7 @@ import uuid
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 MAX_EXTRA_COSTS = 20
 
@@ -23,6 +23,12 @@ class ExtraCostIn(ExtraCost):
 
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     amount: Decimal = Field(ge=0, le=100000, decimal_places=2, description="In USD, for the whole party")
+
+    @field_validator("amount")
+    @classmethod
+    def in_cents(cls, amount: Decimal) -> Decimal:
+        """Written one way, so a client never gets back "1E+2"."""
+        return amount.quantize(Decimal("0.01"))
 
 
 class ExtraCostsUpdate(BaseModel):

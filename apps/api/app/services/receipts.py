@@ -45,9 +45,11 @@ def _side(
         return ReceiptSide(kind=kind, state="bought", amount=bought.price)
     if not tracked:
         return None
-    if price is not None:
-        return ReceiptSide(kind=kind, state="tracked", amount=price, rooms=rooms if rooms > 1 else None)
-    return ReceiptSide(kind=kind, state="no_price" if can_price else "incomplete")
+    if not can_price:
+        return ReceiptSide(kind=kind, state="incomplete")
+    if price is None:
+        return ReceiptSide(kind=kind, state="no_price")
+    return ReceiptSide(kind=kind, state="tracked", amount=price, rooms=rooms if rooms > 1 else None)
 
 
 def _alert_price(
@@ -94,11 +96,10 @@ async def _flight_prices(
 ) -> dict[uuid.UUID, Decimal | None]:
     """Each trip's flight price from its newest check, when that check found one for the trip's flights of now.
 
-    ``priced`` is what each check priced, whichever flights it was made for. With the multi_city_trips flag off
-    checks don't say which flights they priced, so theirs stand.
+    ``priced`` is what each check priced, whichever flights it was made for.
     """
-    if not newest or not await is_feature_enabled(db, FeatureFlags.MULTI_CITY_TRIPS):
-        return priced
+    if not newest:
+        return {}
     shapes = await load_live(db, list(newest))
     searches = await current_searches(db, list(newest))
     asked = {newest[trip_id].id: (shape, searches[trip_id]) for trip_id, shape in shapes.items()}

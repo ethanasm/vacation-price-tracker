@@ -253,12 +253,16 @@ async def test_an_edited_search_has_no_price_until_it_is_checked(api, priced, ed
     assert _receipt(api, priced) == receipt
 
 
-async def test_with_multi_city_off_the_last_price_stands(api, test_session):  # noqa: F811
-    await set_feature_flag(test_session, FeatureFlags.TRIP_RECEIPT, True)
+async def test_switching_multi_city_off_does_not_bring_an_old_price_back(api, priced, test_session):  # noqa: F811
     await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
-    trip_id = await _trip(api, test_session, "off@example.com")
-    await _snapshot(test_session, trip_id)
-    assert _money(_receipt(api, trip_id))[0] == 500
+    assert _money(_receipt(api, priced))[0] == 500
+    moved = {"depart_date": (date.today() + timedelta(days=31)).isoformat()}
+    assert api.patch(f"/v1/trips/{priced}", json=moved).status_code == 200
+    assert _states(_receipt(api, priced))[0] == ("flight", "no_price", None)
+
+
+async def test_an_amount_comes_back_in_cents(api, priced):  # noqa: F811
+    assert _saved(api, priced, TAXI | {"amount": "1e2"})["extra_costs"][0]["amount"] == "100.00"
 
 
 @pytest.mark.parametrize(

@@ -255,7 +255,11 @@ async def next_checks(
     }
     paying = account.subscription
     # A failed payment closes the account at the same moment, whatever the store still hopes for.
-    plan_ends = paying is not None and (not paying.will_renew or paying.payment_failed_at is not None)
+    plan_ends = (
+        paying is not None
+        and not account.stays_open
+        and (not paying.will_renew or paying.payment_failed_at is not None)
+    )
     found: dict[uuid.UUID, datetime] = {}
 
     def waiting(run: datetime) -> dict[uuid.UUID, date]:
