@@ -14,6 +14,7 @@ jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 const mockFeatures = {
   multiCityTrips: true,
   tripDetailV2: true,
+  cancellationReminders: true,
   chat: true,
   manualRefresh: true,
   ready: true,
@@ -26,12 +27,13 @@ jest.mock("@/lib/api", () => {
       public status: number,
       message: string,
       public detail = message,
+      public type?: string,
     ) {
       super(message);
     }
   }
   const trips = Object.fromEntries(
-    ["getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "excludeOffer", "refresh", "getRefreshStatus"].map(
+    ["getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "excludeOffer", "refresh", "getRefreshStatus", "markBought", "undoPurchase", "saveCancellation", "removeCancellation"].map(
       (name) => [name, jest.fn()],
     ),
   );
@@ -454,13 +456,13 @@ describe("the redesigned trip page", () => {
     expect(screen.queryByTestId("price-board")).not.toBeInTheDocument();
   });
 
-  it("opens booking and the record of a purchase from the menu, and the chat", async () => {
+  it("opens booking from the menu, and marking as bought from under each side", async () => {
     await open();
     press("Trip actions");
-    const entries = within(screen.getByRole("dialog")).getAllByRole("button").map((entry) => entry.textContent);
-    expect(entries).toEqual(expect.arrayContaining([expect.stringMatching(/Book/), expect.stringMatching(/bought/i)]));
-    press(/bought/i, screen.getByRole("dialog"));
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("Mark flights as bought");
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Book flights" })).toBeInTheDocument();
+    press("Close", screen.getByRole("dialog"));
+    press("Mark flights as bought", screen.getByTestId("itinerary"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Mark as boughtUnited UA 194 + UA 195Sep 18–26 · 2 adults · Economy");
   });
 
   it("tracks the cheapest of each until something is picked, and tells when the last check didn't start", async () => {
@@ -485,18 +487,76 @@ describe("the redesigned trip page", () => {
     expect(screen.getByTestId("compare-picker")).toHaveTextContent("Gone Inn");
   });
 
-  it("keeps a bought side as a record and tracks the other", async () => {
+  const hotelBought = {
+    id: "p1",
+    kind: "hotel",
+    price: "1850",
+    purchased_on: "2027-07-14",
+    label: "Hof",
+    cancellation_revision: null,
+    created_at: "2027-07-14T10:00:00Z",
+  };
+  const oneBought = {
+    track_hotels: false,
+    total_price: "1820",
+    current_hotel_price: null,
+    picked_hotel: null,
+    purchases: [hotelBought],
+    alert: { threshold_type: "flight_total", threshold_value: "1750" },
+    alert_adjustment: { threshold_type: "flight_total", threshold_value: "1750", notify_without_threshold: false, reason: "Now watching flights under $1,750." },
+  };
+
+  // The server leaves a bought side out of every check it sends.
+  const flightsOnly = [check("15", 1820, null), check("12", 1860, null)].map((one) => ({ ...one, hotel_offers: [] }));
+
+  it("buys the hotel, keeps the flights' alert in sight, and gives focus to Undo", async () => {
+    await open();
+    press("Mark hotel as bought", screen.getByTestId("itinerary"));
+    fireEvent.change(screen.getByLabelText("Total paid · USD"), { target: { value: "1850.00" } });
+    calls.markBought.mockResolvedValue({});
+    calls.getDetails.mockResolvedValue({ data: detail(oneBought, {}, flightsOnly) });
+    await act(async () => press("Mark hotel as bought", screen.getByRole("dialog")));
+    expect(calls.markBought).toHaveBeenCalledWith("t1", expect.objectContaining({ kind: "hotel", price: "1850.00", label: "Hof", offer_key: "h2:Hof" }));
+    expect(toast.success).toHaveBeenCalledWith("Hotel marked as bought", { description: "Now watching flights under $1,750." });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const board = screen.getByTestId("price-board");
+    expect(total()).toBe("$1,820");
+    expect(board).toHaveTextContent("Already paid$1,850Trip budget$3,600");
+    expect(board).toHaveTextContent("Flights under $1,750");
+    expect(screen.getByTestId("bought-hotel")).toHaveTextContent("Bought Jul 14 · $1,850");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo hotel purchase" })));
+    press(/Breakdown/);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Hotel · Paid$1,850Payments count toward your $3,600 budget. Only unbought items get price checks.",
+    );
+  });
+
+  it("shows what everything came to once both are bought, and undoes one", async () => {
     await open(
       detail({
+        ...oneBought,
         track_flights: false,
-        total_price: "1850",
+        total_price: null,
         current_flight_price: null,
-        purchases: [{ id: "p1", kind: "flight", price: "1790", purchased_on: "2027-07-14", summary: "UA 194 and UA 195", confirmation: null, created_at: "2027-07-14T10:00:00Z" }],
+        alert: null,
+        purchases: [hotelBought, { ...hotelBought, id: "p2", kind: "flight", price: "1820.50", label: "UA194 / UA195" }],
       }),
     );
-    expect(total()).toBe("$1,850");
+    expect(total()).toBe("$3,670.50");
+    expect(screen.getByTestId("paid-board")).toHaveTextContent("Paid · 2 adults");
+    expect(screen.getByTestId("paid-board")).toHaveTextContent("All bought · Price checks stopped");
+    expect(screen.getByTestId("bought-flight")).toHaveTextContent("SFO to MUC · Sep 18MUC to SFO · Sep 26UA 194 / UA 195");
     press(/Breakdown/);
-    expect(screen.getByRole("dialog")).toHaveTextContent("Flights you bought$1,790");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Everything is bought, so price checks have stopped.");
+    expect(screen.queryByTestId("bill-total")).not.toBeInTheDocument();
+    press("Close", screen.getByRole("dialog"));
+    press("Undo flights purchase");
+    expect(screen.getByRole("dialog")).toHaveTextContent("This removes the flights receipt. Price checks resume.");
+    calls.undoPurchase.mockResolvedValue(undefined);
+    calls.getDetails.mockResolvedValue({ data: detail(oneBought, {}, flightsOnly) });
+    await act(async () => press("Undo purchase", screen.getByRole("dialog")));
+    expect(calls.undoPurchase).toHaveBeenCalledWith("t1", "p2");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Mark flights as bought" })));
   });
 
   it("closes a sheet or a list on Escape", async () => {
@@ -588,13 +648,5 @@ describe("the redesigned trip page", () => {
     await open(detail({ alert: { threshold_type: "flight_total", threshold_value: "1700" } }));
     press(/target/);
     expect(screen.getByRole("dialog")).toHaveTextContent("Flights for your group.");
-  });
-
-  it("gives focus back to the menu button when the bought record is closed", async () => {
-    await open();
-    press("Trip actions");
-    press(/bought/i, screen.getByRole("dialog"));
-    press("Cancel", screen.getByRole("alertdialog"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Trip actions" })).toHaveFocus());
   });
 });

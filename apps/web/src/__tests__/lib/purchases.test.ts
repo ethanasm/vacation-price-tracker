@@ -1,6 +1,5 @@
 import type { Purchase } from "../../lib/api";
 import {
-  BOUGHT_COPY,
   MARKER_LINE_HEIGHT,
   PURCHASE_COPY,
   boughtChip,
@@ -21,6 +20,7 @@ import {
   purchaseOf,
   purchaseRecordLine,
   syncFormPurchases,
+  undoLine,
 } from "../../lib/purchases";
 
 function purchase(kind: Purchase["kind"], overrides: Partial<Purchase> = {}): Purchase {
@@ -388,7 +388,12 @@ describe("the redesigned trip page's words", () => {
     expect(marksLine(["flight"])).toBe("No booking is made. Flights stay tracked.");
     expect(marksLine(["hotel"])).toBe("No booking is made. The hotel stays tracked.");
     expect(marksLine([])).toBe("No booking is made. Price checks stop for this trip.");
-    expect(BOUGHT_COPY.hotel.undo).toContain("any cancellation reminders");
+    expect(undoLine("hotel", "on")).toBe(
+      "This removes the hotel receipt and any cancellation reminders. Price checks resume. Your booking stays with the seller.",
+    );
+    expect(undoLine("flight", "paused")).toBe(
+      "This removes the flights receipt. This trip stays paused. Your booking stays with the seller.",
+    );
   });
 
   it("sends the deadline with the hotel", () => {

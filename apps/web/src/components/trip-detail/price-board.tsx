@@ -1,7 +1,8 @@
 "use client";
 
-import { Bell, ChevronRight, Pencil } from "lucide-react";
+import { Bell, Check, ChevronRight, Pencil } from "lucide-react";
 import { type CSSProperties, useId, useState } from "react";
+import type { BudgetLine } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
 import {
   chartShape,
@@ -21,10 +22,10 @@ export function Flaps({ text }: Readonly<{ text: string }>) {
   const before = [...shown.before];
   return characters.map((character, index) => {
     const place = characters.length - 1 - index;
-    if (character === ",") {
+    if (character === "," || character === ".") {
       return (
-        <span key={`comma-${place}`} className={styles.comma}>
-          ,
+        <span key={`${character}-${place}`} className={styles.comma}>
+          {character}
         </span>
       );
     }
@@ -75,7 +76,10 @@ function Spark({
       viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}
       aria-hidden="true"
     >
-      <path className={styles.sparkGrid} d={`M7 0V${SPARK.height}M89 0V${SPARK.height}M171 0V${SPARK.height}M253 0V${SPARK.height}M335 0V${SPARK.height}`} />
+      <path
+        className={styles.sparkGrid}
+        d={`M7 0V${SPARK.height}M89 0V${SPARK.height}M171 0V${SPARK.height}M253 0V${SPARK.height}M335 0V${SPARK.height}`}
+      />
       <Wash d={shape.area} />
       {shape.targetY !== null && (
         <>
@@ -125,6 +129,8 @@ export interface PriceBoardProps {
   typical: number | null;
   target: number | null;
   alertText: string;
+  /** What is paid already and the budget it counts toward, once a side is bought. */
+  budget: BudgetLine[];
   onOpen: (sheet: "history" | "alert" | "bill", opener: string) => void;
 }
 
@@ -142,6 +148,7 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
     typical,
     target,
     alertText,
+    budget,
     onOpen,
   } = props;
   const text = total === null ? null : formatPrice(total);
@@ -221,6 +228,16 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
           {message}
         </p>
       )}
+      {budget.length > 0 && (
+        <div className={styles.budget} data-testid="budget">
+          {budget.map(({ label, amount }) => (
+            <div key={label} className={styles.pair}>
+              <span>{label}</span>
+              <b>{amount}</b>
+            </div>
+          ))}
+        </div>
+      )}
       <div className={styles.tools}>
         <button
           type="button"
@@ -233,6 +250,60 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
           <Pencil size={13} className={styles.pencil} aria-hidden="true" />
           <span className="sr-only">, edit price alert</span>
         </button>
+        <button
+          type="button"
+          id="open-bill"
+          className={styles.bill}
+          onClick={() => onOpen("bill", "open-bill")}
+        >
+          Breakdown <ChevronRight size={17} aria-hidden="true" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The board once everything is bought: what it came to, and that nothing is checked any more. */
+export function PaidBoard({
+  paid,
+  people,
+  onOpen,
+}: Readonly<{
+  /** "$3,670.50" */
+  paid: string;
+  /** "2 adults" */
+  people: string;
+  onOpen: (sheet: "bill", opener: string) => void;
+}>) {
+  return (
+    <section
+      className={styles.board}
+      aria-label="Trip price"
+      data-testid="paid-board"
+    >
+      <div className={styles.face}>
+        <div>
+          <span className={styles.kicker}>Paid · {people}</span>
+          <span
+            className={`${styles.amount} ${paid.includes(".") ? styles.cents : ""}`}
+            data-testid="trip-total"
+          >
+            <span className="sr-only">{paid}</span>
+            <span aria-hidden="true" className={styles.dollar}>
+              $
+            </span>
+            <span aria-hidden="true" style={{ display: "contents" }}>
+              <Flaps text={paid.slice(1)} />
+            </span>
+          </span>
+          <span className={styles.move}>Trip slot released</span>
+        </div>
+      </div>
+      <div className={styles.tools}>
+        <span className={styles.done}>
+          <Check size={18} aria-hidden="true" />
+          All bought · Price checks stopped
+        </span>
         <button
           type="button"
           id="open-bill"

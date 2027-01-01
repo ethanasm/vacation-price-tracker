@@ -22,6 +22,7 @@
 .page a:focus-visible,
 .sheet button:focus-visible,
 .sheet input:focus-visible,
+.sheet select:focus-visible,
 .picker button:focus-visible,
 .picker input:focus-visible,
 .picker select:focus-visible {
@@ -280,6 +281,10 @@
   font-size: min(2rem, 9cqw);
 }
 
+.amount.cents {
+  font-size: min(2.3rem, 11.4cqw);
+}
+
 /* The last price, while the new one is on its way. */
 .amount.old {
   opacity: 0.55;
@@ -450,6 +455,28 @@
   color: var(--wf-board-ink);
   font-size: 0.945rem;
   font-weight: 690;
+}
+
+.budget {
+  display: grid;
+  gap: 8px;
+  margin: 0 16px;
+  padding: 11px 0;
+  border-top: 1px solid var(--wf-board-line);
+  font-size: 0.94rem;
+}
+
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  font-size: 0.87rem;
+  font-weight: 650;
+}
+
+.done svg {
+  color: var(--wf-board-sign);
 }
 
 .learning {
@@ -1815,7 +1842,12 @@
     font-size: 0.91rem;
   }
 
+  .amount.cents {
+    font-size: min(3.2rem, 11.4cqw);
+  }
+
   .bench,
+  .budget,
   .tools {
     margin-inline: 21px;
   }
@@ -1947,6 +1979,11 @@
     width: min(465px, 94vw);
     border-radius: 19px;
     transform: translate(-50%, -50%);
+  }
+
+  .sheet.wide {
+    width: min(546px, 94vw);
+    max-height: 96dvh;
   }
 
   .sheetHead {

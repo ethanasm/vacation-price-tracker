@@ -9,6 +9,7 @@
 import type { CancellationUpdate, Purchase, PurchaseCreate, PurchaseKind } from "@/lib/api";
 import { dayNumber } from "@/lib/chart-scale";
 import { formatDayLabel } from "@/lib/price-history";
+import type { Tracking } from "@/lib/trip-board";
 
 /** Copy shared with mobile; keep identical. */
 export const PURCHASE_COPY = {
@@ -80,15 +81,26 @@ export const BOUGHT_COPY = {
     tab: "Flights",
     open: "Mark flights as bought",
     marked: "Flights marked as bought",
-    undo: "This removes the flights receipt. Price checks resume. Your booking stays with the seller.",
+    undoes: "This removes the flights receipt.",
   },
   hotel: {
     tab: "Hotel",
     open: "Mark hotel as bought",
     marked: "Hotel marked as bought",
-    undo: "This removes the hotel receipt and any cancellation reminders. Price checks resume. Your booking stays with the seller.",
+    undoes: "This removes the hotel receipt and any cancellation reminders.",
   },
 } as const satisfies Record<PurchaseKind, Record<string, string>>;
+
+const CHECKS_AFTER_UNDO: Record<Tracking, string> = {
+  on: "Price checks resume.",
+  paused: "This trip stays paused.",
+  over: "The trip's dates have passed, so price checks stay off.",
+};
+
+/** What undoing a purchase does, asked before it. */
+export function undoLine(kind: PurchaseKind, tracking: Tracking): string {
+  return `${BOUGHT_COPY[kind].undoes} ${CHECKS_AFTER_UNDO[tracking]} Your booking stays with the seller.`;
+}
 
 /** `Bought Mar 1 · $1,850`, a bought side's chip. */
 export function boughtChip(purchase: Purchase): string {

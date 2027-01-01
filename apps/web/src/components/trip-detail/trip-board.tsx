@@ -27,10 +27,21 @@ import type {
   TripDetail,
 } from "@/lib/api";
 import { BOOK_COPY } from "@/lib/booking";
+import {
+  type BudgetLine,
+  budgetLines,
+  paymentsNote,
+  remainingAlert,
+} from "@/lib/bought";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from "@/lib/leg-board";
 import type { DailyPricePoint } from "@/lib/price-history";
-import { PURCHASE_COPY, PURCHASE_KINDS, purchaseOf } from "@/lib/purchases";
+import {
+  formatMoney,
+  paidTotal,
+  PURCHASE_KINDS,
+  purchaseOf,
+} from "@/lib/purchases";
 import {
   alertFollows,
   alertStatus,
@@ -45,9 +56,11 @@ import {
   typicalOf,
 } from "@/lib/trip-board";
 import { BoardBand, BoardTabs } from "./board-band";
+import { BoughtGroup, MarkBoughtLink } from "./bought-group";
 import { FlightPicker, HotelPicker } from "./compare-picker";
 import { FlightGroups, HotelGroup } from "./itinerary";
-import { PriceBoard } from "./price-board";
+import { PaidBoard, PriceBoard } from "./price-board";
+import type { PurchaseRequest } from "./purchase-sheet";
 import {
   AlertSheet,
   type BillLine,
@@ -137,8 +150,10 @@ export interface TripBoardProps {
     delete: boolean;
   };
   splitNote: ReactNode;
-  /** The bought sides' records. */
-  records: ReactNode;
+  /** Nothing is left to track. */
+  allBought: boolean;
+  /** Whether a booked hotel's cancellation deadline can be saved. */
+  deadlines: boolean;
   /** Stands in for the board and itinerary: before the first price, or with everything bought. */
   instead?: ReactNode;
   canBook: (kind: PurchaseKind) => boolean;
@@ -156,10 +171,12 @@ export interface TripBoardProps {
   onTracking: (on: boolean) => void;
   onRename: (name: string) => Promise<boolean>;
   onDelete: () => void;
-  /** Booking or the bought record is open over the page. */
+  /** Booking is open over the page. */
   dialogOpen: boolean;
+  /** The purchase sheet is: it takes focus from booking and returns it by itself. */
+  purchasing: boolean;
   onBook: (kind: PurchaseKind) => void;
-  onMarkBought: (kind: PurchaseKind) => void;
+  onPurchase: (request: PurchaseRequest) => void;
   /** The dialogs the old page shares. */
   children?: ReactNode;
 }
@@ -250,13 +267,13 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
         : "Choose an available option for a total.";
   else if (points.length < 2) message = "History starts with this selection.";
 
-  // Booking and the bought record open from the menu, which is gone when they close.
-  const { dialogOpen } = props;
+  // Booking opens from the menu, which is gone when it closes.
+  const { dialogOpen, purchasing } = props;
   const wasOpen = useRef(dialogOpen);
   useEffect(() => {
-    if (wasOpen.current && !dialogOpen) document.getElementById("open-more")?.focus();
+    if (wasOpen.current && !dialogOpen && !purchasing) document.getElementById("open-more")?.focus();
     wasOpen.current = dialogOpen;
-  }, [dialogOpen]);
+  }, [dialogOpen, purchasing]);
 
   const openSheet = (name: SheetName, from: string) =>
     setSheet({ name, opener: from });
@@ -313,10 +330,6 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               !props.canBook(kind) ||
               (kind === "flight" ? prices.flight : prices.hotel) === null,
           },
-          {
-            label: PURCHASE_COPY[kind].button,
-            onPress: then(() => props.onMarkBought(kind)),
-          },
         ])),
     { label: "Rename trip", onPress: swap("rename") },
     {
@@ -360,14 +373,13 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
         ]
       : []),
   ];
-  const paid: BillLine[] = PURCHASE_KINDS.flatMap((kind) => {
+  const paid: BudgetLine[] = PURCHASE_KINDS.flatMap((kind) => {
     const purchase = purchaseOf(trip.purchases ?? [], kind);
     return purchase
       ? [
           {
-            label:
-              kind === "flight" ? "Flights you bought" : "Hotel you booked",
-            amount: Number(purchase.price),
+            label: kind === "flight" ? "Flights · Paid" : "Hotel · Paid",
+            amount: formatMoney(purchase.price),
           },
         ]
       : [];
@@ -376,7 +388,9 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
     ({ label, amount }) => ({ label, amount: Number(amount) }),
   );
   const estimate =
-    trip.receipt?.estimated_total != null && !old && prices.total !== null
+    trip.receipt?.estimated_total != null &&
+    !old &&
+    (prices.total !== null || props.allBought)
       ? Number(trip.receipt.estimated_total)
       : null;
 
@@ -387,6 +401,26 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
     (leg) => leg.id === (openTicket?.leg_ids ?? [])[0],
   );
   const since = before?.label ?? null;
+  const markLink = (kind: PurchaseKind) => (
+    <MarkBoughtLink
+      kind={kind}
+      onPress={() => props.onPurchase({ step: "mark", kind })}
+    />
+  );
+  const bought = (kind: PurchaseKind) => {
+    const purchase = purchaseOf(trip.purchases, kind);
+    return (
+      purchase && (
+        <BoughtGroup
+          trip={trip}
+          purchase={purchase}
+          deadlines={props.deadlines}
+          onUndo={() => props.onPurchase({ step: "undo", kind })}
+          onDeadline={() => props.onPurchase({ step: "deadline" })}
+        />
+      )
+    );
+  };
 
   return (
     <div className={styles.page} data-scroll="page" data-testid="trip-board">
@@ -456,22 +490,34 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                 <div className={styles.notice}>{props.splitNote}</div>
               )}
             </div>
-            <PriceBoard
-              covers={covers}
-              tracking={tracking}
-              total={prices.total}
-              old={old}
-              message={message}
-              move={old ? null : priceMove(prices.total, before?.value)}
-              since={since}
-              points={points}
-              typical={typical}
-              target={props.target}
-              alertText={alertStatus(trip.alert, held, tracking)}
-              onOpen={openSheet}
-            />
+            {props.allBought ? (
+              <PaidBoard
+                paid={formatMoney(paidTotal(trip.purchases ?? []))}
+                people={people}
+                onOpen={openSheet}
+              />
+            ) : (
+              <PriceBoard
+                covers={covers}
+                tracking={tracking}
+                total={prices.total}
+                old={old}
+                message={message}
+                move={old ? null : priceMove(prices.total, before?.value)}
+                since={since}
+                points={points}
+                typical={typical}
+                target={props.target}
+                alertText={
+                  remainingAlert(trip, tracking) ??
+                  alertStatus(trip.alert, held, tracking)
+                }
+                budget={budgetLines(trip)}
+                onOpen={openSheet}
+              />
+            )}
             <div className={styles.list} data-testid="itinerary">
-              {props.records}
+              {bought("flight")}
               {sides.trackFlights && (
                 <FlightGroups
                   legs={legs}
@@ -484,8 +530,10 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                   onCompare={compare}
                   onGrouping={props.onGrouping}
                   onRetry={props.onRefresh}
+                  after={markLink("flight")}
                 />
               )}
+              {bought("hotel")}
               {sides.trackHotels && (
                 <HotelGroup
                   hotel={hotel}
@@ -502,11 +550,14 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                   isRemoving={busy.remove}
                   onCompare={(from) => compare(HOTEL, from)}
                   onRemove={props.onRemoveHotel}
+                  after={markLink("hotel")}
                 />
               )}
-              <div className={styles.foot}>
-                {schedule("open-schedule-foot")}
-              </div>
+              {tracked && (
+                <div className={styles.foot}>
+                  {schedule("open-schedule-foot")}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -596,6 +647,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                 .join(" · ")}
               lines={billLines}
               paid={paid}
+              paidNote={paymentsNote(trip, props.allBought)}
               total={old ? null : prices.total}
               follows={alertFollows(trip.alert, held, tracking)}
               extras={extras}

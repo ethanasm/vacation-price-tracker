@@ -1,0 +1,290 @@
+/* Marking a side as bought, a booked hotel's cancellation deadline, and what the trip
+   page shows of both (approved as Mark as Bought). Sizes are rem so larger text grows
+   everything. */
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.form p {
+  margin: 0;
+}
+
+.form p:empty {
+  margin-top: -12px;
+}
+
+.intro {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.intro strong {
+  font-size: 1.14rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.intro span {
+  color: var(--wf-muted);
+  font-size: 0.94rem;
+  font-weight: 550;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--wf-surface-alt);
+}
+
+.tabs button {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 8px;
+  min-height: 44px;
+  padding: 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font-weight: 720;
+}
+
+.tabs button[aria-pressed="true"] {
+  background: var(--wf-surface);
+  box-shadow: 0 1px 5px var(--wf-veil);
+}
+
+.tabs button:disabled {
+  color: var(--wf-muted);
+  cursor: default;
+}
+
+.tabs button:disabled:not([aria-pressed="true"]) {
+  opacity: 0.6;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9.2rem, 100%), 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.field input,
+.field select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid var(--wf-muted);
+  border-radius: 9px;
+  background: var(--wf-surface);
+  color: var(--wf-ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 550;
+}
+
+.field [aria-invalid="true"] {
+  border-color: var(--wf-stop);
+}
+
+.cut {
+  display: grid;
+  gap: 10px;
+  padding: 8px 0 10px;
+  border-block: 1px solid var(--wf-line);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.toggle label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.form .toggle small,
+.form .hint,
+.form .footnote {
+  margin: 0;
+  color: var(--wf-muted);
+  font-size: 0.9rem;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.form .footnote {
+  padding-top: 2px;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.switch::before,
+.switch::after {
+  content: "";
+  position: absolute;
+  border-radius: 22px;
+}
+
+.switch::before {
+  inset: 8px 0;
+  background: var(--wf-muted);
+}
+
+.switch::after {
+  top: 11px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  background: var(--wf-surface);
+}
+
+.switch[aria-checked="true"]::before {
+  background: var(--wf-sign);
+}
+
+.switch[aria-checked="true"]::after {
+  left: 23px;
+  background: var(--wf-sign-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .switch::after {
+    transition: left 0.15s ease-out;
+  }
+}
+
+.form .warn {
+  color: var(--wf-hold);
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.preview {
+  display: grid;
+  gap: 4px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--wf-surface-alt);
+  font-size: 0.94rem;
+  line-height: 1.4;
+}
+
+.preview small {
+  margin: 0;
+}
+
+.other {
+  width: 100%;
+}
+
+.other {
+  text-align: center;
+}
+
+/* ---------- on the trip page ---------- */
+
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.bought {
+  padding-top: 14px;
+}
+
+.what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 750;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.what + .what {
+  margin-top: 6px;
+}
+
+.facts {
+  margin: 2px 0 0;
+  color: var(--wf-muted);
+  font-size: 0.92rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--wf-go-bg);
+  color: var(--wf-go);
+  font-weight: 750;
+}
+
+.undo {
+  min-width: 44px;
+  text-align: right;
+}
+
+.deadline {
+  margin-top: 10px;
+  padding-top: 13px;
+  border-top: 1px solid var(--wf-line);
+}
+
+.deadline b {
+  font-weight: 720;
+}

@@ -253,7 +253,9 @@ export function deadlineLines(
   if (!saved.remind) reminders = "Reminders off";
   else if (!over && next !== undefined)
     reminders =
-      next <= now ? "Sending a reminder" : `Next reminder ${formatMoment(next)}`;
+      next <= now
+        ? "Sending a reminder"
+        : `Next reminder ${formatMoment(next)}`;
   return {
     headline: `${over ? "Free cancellation ended" : "Cancel free until"} ${when}`,
     detail: `${zoneLabel(saved.time_zone)} · ${reminders}`,
