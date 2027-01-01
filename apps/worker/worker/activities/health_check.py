@@ -395,7 +395,7 @@ async def _check_error_volume() -> CheckResult:
 
 
 async def _check_backup() -> CheckResult:
-    """Whether the host's nightly backup script logged a good run.
+    """Whether the newest run of the host's nightly backup script was good.
 
     The script logs ``backup.ok`` or ``backup.failed`` itself. 24 hours and no
     more: the backup runs at 08:30 UTC and this check a few hours later, so
@@ -406,15 +406,16 @@ async def _check_backup() -> CheckResult:
         return _result("backup", "unknown", "Axiom query token unset — skipped")
     apl = (
         f'["{settings.axiom_dataset}"] '
-        '| where _time > ago(24h) and app == "vpt" and env == "production" and event == "backup.ok" | count'
+        '| where _time > ago(24h) and app == "vpt" and env == "production" and event in ("backup.ok", "backup.failed") '
+        # The newest decides, so a good run by hand can't hide a failed night after it.
+        '| top 1 by _time desc | where event == "backup.ok" | count'
     )
     count = await query_count(apl)
     if count is None:
         return _result("backup", "unknown", "Axiom query failed")
-    detail = {"backups_24h": count}
     if count == 0:
-        return _result("backup", "fail", "No good database backup in the last 24h", detail)
-    return _result("backup", "ok", "The database was backed up in the last 24h", detail)
+        return _result("backup", "fail", "The newest database backup failed, or none was logged in the last 24h")
+    return _result("backup", "ok", "The database was backed up in the last 24h")
 
 
 async def _connect_temporal() -> Client | None:

@@ -40,9 +40,13 @@ The wrapper on the production server also logs its result to Axiom with the
 `AXIOM_TOKEN` from `.env.prod`, in `apps-prod` with `app` "vpt", `service`
 "vpt-backup" and `env` "production": `backup.ok` (info, `duration_ms`, `bytes`)
 once the dump is made, checked and copied to the bucket, or `backup.failed`
-(error, `exit`). The daily health check's `backup` check fails when the last 24
-hours hold no `backup.ok`, so a failed backup, one that never ran and one whose
-line didn't arrive all show. The repo's script logs nothing to Axiom: a new host
+(error, `exit`). The daily health check's `backup` check fails unless the newest
+result in the last 24 hours is `backup.ok`, so a failed backup, one that never
+ran and one whose line didn't arrive all show. It says "unknown" when
+`AXIOM_QUERY_TOKEN` is unset or Axiom can't be read. Run by hand, the script
+counts too, so a missing run can go unnoticed for the night after. When only
+deleting old dumps failed, the new dump is still copied to the bucket and the
+run is logged as failed. The repo's script logs nothing to Axiom: a new host
 needs the same lines, or that check fails every day. Details of a failed run are
 in the cron line's log file (`/home/deploy-vpt/logs/vpt-backup.log` on the
 current server).

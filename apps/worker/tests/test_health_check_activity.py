@@ -319,7 +319,7 @@ async def test_backup_check(monkeypatch, count, expected):
 
     assert (await hc._check_backup())["status"] == expected
     apl = query_count.await_args.args[0]
-    assert 'event == "backup.ok"' in apl
+    assert '| top 1 by _time desc | where event == "backup.ok" | count' in apl
     assert 'app == "vpt" and env == "production"' in apl
 
 
