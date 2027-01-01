@@ -377,6 +377,42 @@ async def daily_run(temporal: Client) -> dict[str, Any]:
     raise AssertionError("The daily run did not start")
 
 
+def receipt_of(trip: dict[str, Any]) -> dict[str, int | None]:
+    names = ("tracked_total", "paid_total", "extra_costs_total", "estimated_total", "alert_price")
+    return {name: dollars(trip["receipt"][name]) for name in names}
+
+
+def receipt(*amounts: int | None) -> dict[str, int | None]:
+    return dict(
+        zip(("tracked_total", "paid_total", "extra_costs_total", "estimated_total", "alert_price"), amounts, strict=True)
+    )
+
+
+async def v19(web: Traveler, phone: Traveler, trip_id: str) -> None:
+    print("V19 added costs move the estimate, not the quote")
+    async with AsyncSessionLocal() as session:
+        await set_feature_flag(session, "trip_receipt", True)
+    before, history = await web.trip(trip_id)
+    searches, checks = len(sent), len(await rows("select id from price_snapshots"))
+    revision = None
+    for amount, wanted in (("80", 3750), ("0", 3670), ("80", 3750)):
+        item = {"kind": "other", "label": "Airport transfer", "amount": amount}
+        saved = await web.call("PUT", f"/trips/{trip_id}/extra-costs", items=[item], revision=revision)
+        revision = saved["trip"]["receipt"]["extra_costs_revision"]
+        expect(
+            f"receipt with ${amount} added", receipt_of(saved["trip"]), receipt(3670, 0, int(amount), wanted, 3670)
+        )
+    after, history_after = await phone.trip(trip_id)
+    expect("price history untouched by added costs", history_after == history, True)
+    expect("prices untouched by added costs", prices(after), prices(before))
+    [listed] = [trip for trip in await phone.call("GET", "/trips") if trip["id"] == trip_id]
+    expect("the list and the trip page have one receipt", listed["receipt"] == after["receipt"], True)
+    expect("next check", after["receipt"]["next_check_at"], "2027-03-01T13:00:00Z")
+    expect("searches for added costs", len(sent) - searches, 0)
+    expect("checks for added costs", len(await rows("select id from price_snapshots")) - checks, 0)
+    expect("alerts for added costs", [len(provider.emails), len(provider.pushes)], [0, 0])
+
+
 async def v03(web: Traveler, temporal: Client, munich_id: str, one_way_id: str) -> None:
     print("V03 chat, alerts, the quiet period, bought and undone")
     await web.call("DELETE", f"/trips/{one_way_id}")
@@ -401,6 +437,8 @@ async def v03(web: Traveler, temporal: Client, munich_id: str, one_way_id: str) 
     )
     trip, _ = await web.trip(munich_id)
     expect("munich on day two", prices(trip), {"flights": 1700, "hotel": 1850, "total": 3550})
+    expect("receipt on day two", receipt_of(trip), receipt(3550, 0, 80, 3630, 3550))
+    expect("next check on day two", trip["receipt"]["next_check_at"], "2027-03-03T13:00:00Z")
 
     def about_munich() -> list[str]:
         return [push["body"] for push in provider.pushes if "Munich" in push["body"]]
@@ -449,6 +487,7 @@ async def v03(web: Traveler, temporal: Client, munich_id: str, one_way_id: str) 
         [prices(trip), trip["track_flights"], dollars(trip["alert"]["threshold_value"])],
         [{"flights": None, "hotel": 1850, "total": 1850}, False, 1900],
     )
+    expect("receipt with flights bought", receipt_of(trip), receipt(1850, 1700, 80, 3630, 1850))
     await web.call("DELETE", f"/trips/{munich_id}/purchases/{bought['id']}")
     with suppress(AssertionError):
         await web.checked(munich_id)
@@ -458,6 +497,7 @@ async def v03(web: Traveler, temporal: Client, munich_id: str, one_way_id: str) 
         [prices(trip), trip["track_flights"], len(trip["purchases"])],
         [{"flights": 1700, "hotel": 1850, "total": 3550}, True, 0],
     )
+    expect("receipt with the purchase undone", receipt_of(trip), receipt(3550, 0, 80, 3630, 3550))
 
 
 async def normal_day(web: Traveler, temporal: Client, trip_id: str) -> None:
@@ -735,6 +775,7 @@ async def main(options: argparse.Namespace) -> None:
             return
         munich_id, one_way_id, multi_id = await v01(web, phone)
         await v02(web, munich_id)
+        await v19(web, phone, munich_id)
         await v03(web, temporal, munich_id, one_way_id)
         await full_month(web, user_id, munich_id)
         await normal_day(web, temporal, munich_id)

@@ -110,6 +110,7 @@ from app.services.offers import (  # noqa: F401 - private names re-exported for 
     parse_snapshot_offers,
 )
 from app.services.purchases import effective_alert, has_side_to_track, rearm_if_changed
+from app.services.receipts import add_receipts
 from app.services.snapshot_prices import filter_offers, snapshot_prices
 from app.services.temporal import (
     cancel_workflows,
@@ -497,6 +498,7 @@ async def list_trips(
         )
         for trip, snapshot in rows
     ]
+    await add_receipts(db, user_id, [(row[0], shown) for row, shown in zip(rows, trips, strict=True)], datetime.now(UTC))
 
     return APIResponse(
         data=trips,
@@ -600,7 +602,9 @@ async def add_trip(
             raise
         await _start_cooldown_quietly(trip.id)
 
-    return _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
+    detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
+    await add_receipts(db, user_id, [(trip, detail)], datetime.now(UTC))
+    return detail
 
 
 async def _fare_settings(db: AsyncSession, trip_id: uuid.UUID) -> tuple[bool, ...]:
@@ -897,6 +901,7 @@ async def update_trip(
     )
     if detail.alert is not None:
         detail.alert_blocked = await alert_blocked_reason(db, trip.user_id)
+    await add_receipts(db, trip.user_id, [(trip, detail)], datetime.now(UTC))
     return APIResponse(data=detail)
 
 
@@ -1116,6 +1121,7 @@ async def trip_detail_response(
         detail.hotel_check = hotel_check_state(trip, check_running, datetime.now(UTC))
     if trip.track_flights and not exclusions.bought_kind("flight"):
         _total_current_flights(detail, latest_snapshot.flight_basis_key if latest_snapshot else None)
+    await add_receipts(db, trip.user_id, [(trip, detail)], datetime.now(UTC))
     detail.flight_basis_key = view.flight_basis_key
     detail.flight_series_since = view.flight_series_since
     detail.separated_from_price = view.separated_from_price
@@ -1215,11 +1221,11 @@ async def update_trip_status(
     exclusions = await load_trip_exclusions(db, trip_id)
     rules = await _alert_rules(db, [trip.id])
     hotel_prefs = (await hotel_prefs_by_trip(db, [trip.id])).get(trip.id)
-    return APIResponse(
-        data=_build_trip_response(
-            trip, latest_snapshot, exclusions, alert_rule=rules.get(trip.id), hotel_prefs=hotel_prefs
-        )
+    shown = _build_trip_response(
+        trip, latest_snapshot, exclusions, alert_rule=rules.get(trip.id), hotel_prefs=hotel_prefs
     )
+    await add_receipts(db, user_id, [(trip, shown)], datetime.now(UTC))
+    return APIResponse(data=shown)
 
 
 @router.post("/v1/trips/{trip_id}/refresh", response_model=APIResponse[RefreshStartResponse])

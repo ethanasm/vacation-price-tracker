@@ -21,6 +21,7 @@ router = APIRouter(prefix="/v1/features", tags=["features"])
 class FeaturesResponse(BaseModel):
     multi_city_trips: bool
     hotel_cancellation_reminders: bool
+    trip_receipt: bool
 
 
 @router.get("", response_model=FeaturesResponse)

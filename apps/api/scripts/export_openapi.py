@@ -38,6 +38,7 @@ from app.routers import (  # noqa: E402
     chat,
     device_tokens,
     feature_flags,
+    extra_costs,
     hotel_cancellation,
     insights,
     sse,
@@ -58,6 +59,7 @@ def create_schema_app() -> FastAPI:
     app.include_router(apple_auth.router)
     app.include_router(auth.router, tags=["auth"])
     app.include_router(trips.router, tags=["trips"])
+    app.include_router(extra_costs.router)
     app.include_router(hotel_cancellation.router)
     app.include_router(booking.router)
     app.include_router(insights.router, tags=["insights"])

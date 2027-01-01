@@ -105,6 +105,22 @@ the SQLite test DB.
   `trip.alert_blocked` says why no alert can reach the user (`services/alert_reach.py`,
   which must match what the worker sends).
 
+## The receipt
+
+`receipt` on the trips list and trip detail (`services/receipts.py`) is what the trip costs the whole party:
+today's quotes, what was paid, and the costs the user adds with `PUT /v1/trips/{id}/extra-costs`. The
+`trip_receipt` flag (off) hides it and refuses edits; what was saved stays. The screens wait for the design.
+
+- **Only quotes are prices.** Added costs live in `trip_extra_costs`, and no price, history, verdict or alert
+  may read that table: an edit must never look like a price drop.
+- It is built last, from the prices the response already shows (`add_receipts`), so the two can't differ. Any new
+  place that answers with a trip calls it too.
+- A tracked side without a price leaves `tracked_total` and `estimated_total` empty. Never total the other side alone.
+- `alert_price` is what the worker compares with the alert (`evaluate_notifications_activity`); change both together.
+- `next_check_at` (`checks_due.next_checks`) follows the same rules as the daily run and its retries. Say that
+  time, not "every day".
+- An emptied list keeps its row, so an old request that arrives late meets a revision it doesn't know (409).
+
 ## Hotel cancellation deadlines
 
 `PUT` and `DELETE /v1/trips/{id}/purchases/{purchase_id}/cancellation` (`services/hotel_cancellation.py`)

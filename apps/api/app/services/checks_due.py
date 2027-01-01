@@ -26,7 +26,7 @@ from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
 from app.models.trip_leg import TripLeg
 from app.models.user import User
-from app.services.accounts import as_utc, load_accounts, uncovered_trips
+from app.services.accounts import as_utc, load_account, load_accounts, uncovered_trips
 from app.services.check_plan import HAS_SIDE_TO_TRACK, check_shapes, most_searches, plan_check
 
 # Statuses that should no longer be refreshed by scheduled/manual runs.
@@ -237,3 +237,48 @@ async def kept_for_checks(session: Any, user_id: uuid.UUID | str, now: datetime 
         own=kept([trip for trip in due if str(trip.user_id) == str(user_id)]),
         wait=_until_checked(now or datetime.now(UTC)),
     )
+
+
+async def next_checks(
+    session: Any, user_id: uuid.UUID, trips: Iterable[Trip], now: datetime
+) -> dict[uuid.UUID, datetime]:
+    """When the next scheduled check of each of a user's ``trips`` is due. A trip none will check is left out.
+
+    Pass only trips with a side left to track. A check the user starts themselves is not counted.
+    """
+    account = await load_account(session, user_id)
+    if not account.may_check:
+        return {}
+    uncovered = await uncovered_trips(session, [account])
+    open_trips = {
+        trip.id: trip for trip in trips if trip.status not in INACTIVE_STATUSES and trip.id not in uncovered
+    }
+    plan_ends = account.subscription is not None and account.until is not None and not account.subscription.will_renew
+    found: dict[uuid.UUID, datetime] = {}
+
+    def waiting(run: datetime) -> dict[uuid.UUID, date]:
+        """The trips without a check yet that are still followed at ``run``, with their departure days."""
+        if plan_ends and account.until is not None and run >= account.until:
+            return {}
+        return {
+            trip_id: trip.depart_date
+            for trip_id, trip in open_trips.items()
+            if trip_id not in found and (trip.return_date or trip.depart_date) >= run.date()
+        }
+
+    async def resting(wanted: Mapping[uuid.UUID, date], moment: datetime) -> set[uuid.UUID]:
+        return await resting_trips(session, wanted, moment) if account.spaced else set()
+
+    daily = [run for run in times(settings.daily_refresh_cron, now) if run > now]
+    retries = [run for run in times(settings.retry_failed_cron, now) if run > now]
+    if not daily and retries:
+        wanted = waiting(retries[0])
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        again = await failed_checks(session, set(wanted) - await resting(wanted, now), midnight)
+        found |= dict.fromkeys(again, retries[0])
+    for ahead in range(FAR_EVERY_DAYS + 1):
+        moment = now + timedelta(days=ahead)
+        for run in [at for at in times(settings.daily_refresh_cron, moment) if at > now][:1]:
+            wanted = waiting(run)
+            found |= dict.fromkeys(set(wanted) - await resting(wanted, moment), run)
+    return found

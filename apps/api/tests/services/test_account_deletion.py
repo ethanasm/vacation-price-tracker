@@ -26,6 +26,7 @@ from app.models import (
     Subscription,
     Trip,
     TripExcludedOffer,
+    TripExtraCosts,
     TripFlightPrefs,
     TripHotelPrefs,
     TripLeg,
@@ -52,6 +53,7 @@ USER_OWNED_MODELS = (
     TripFlightPrefs,
     TripHotelPrefs,
     TripExcludedOffer,
+    TripExtraCosts,
     CancellationReminder,
     HotelCancellation,
     TripPurchase,
@@ -131,6 +133,7 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
                 due_at=datetime(2027, 4, 30, 16, tzinfo=UTC),
             )
         ),
+        _stamp(TripExtraCosts(trip_id=trip.id, items=[{"kind": "other", "label": "Taxi", "amount": "40"}])),
         _stamp(TripFlightPrefs(trip_id=trip.id)),
         _stamp(TripHotelPrefs(trip_id=trip.id)),
         _stamp(
@@ -253,7 +256,7 @@ async def test_delete_user_rows_removes_everything_for_that_user_only(test_sessi
     remaining_trip = (await test_session.execute(select(Trip.id))).scalar_one()
     assert remaining_user == keeper.id
     assert remaining_trip == keeper_trip.id
-    for model in (PriceSnapshot, TripLeg, TripTicket, NotificationRule, TripPurchase, HotelCancellation):
+    for model in (PriceSnapshot, TripLeg, TripTicket, NotificationRule, TripPurchase, TripExtraCosts, HotelCancellation):
         assert (await test_session.execute(select(model.trip_id))).scalar_one() == keeper_trip.id
     assert (await test_session.execute(select(Conversation.user_id))).scalar_one() == keeper.id
     assert (await test_session.execute(select(DeviceToken.user_id))).scalar_one() == keeper.id
