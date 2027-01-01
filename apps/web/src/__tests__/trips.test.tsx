@@ -3,19 +3,13 @@ import DashboardLayout from "../app/trips/layout";
 import { leaveApp } from "../lib/navigation";
 
 // Mock next/navigation
-const mockPush = jest.fn();
-const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   usePathname: () => "/trips",
-  useRouter: () => ({
-    push: mockPush,
-    replace: mockReplace,
-  }),
 }));
 
-// Mock useAuth hook
 jest.mock("../lib/navigation", () => ({ leaveApp: jest.fn() }));
 
+// Mock useAuth hook
 const mockLogout = jest.fn();
 const mockUseAuth = jest.fn();
 
@@ -73,7 +67,7 @@ describe("DashboardLayout", () => {
     // revoked; the layout clears it and sends the visitor back to landing.
     await waitFor(() => {
       expect(mockLogout).toHaveBeenCalledTimes(1);
-      expect(mockReplace).toHaveBeenCalledWith("/?signedout=1");
+      expect(leaveApp).toHaveBeenCalledWith("/?signedout=1");
     });
   });
 
@@ -93,7 +87,7 @@ describe("DashboardLayout", () => {
     );
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith("/?signedout=1");
+      expect(leaveApp).toHaveBeenCalledWith("/?signedout=1");
     });
   });
 
@@ -130,7 +124,7 @@ describe("DashboardLayout", () => {
     );
 
     expect(mockLogout).not.toHaveBeenCalled();
-    expect(mockReplace).not.toHaveBeenCalled();
+    expect(leaveApp).not.toHaveBeenCalled();
   });
 
   it("renders children when authenticated", () => {

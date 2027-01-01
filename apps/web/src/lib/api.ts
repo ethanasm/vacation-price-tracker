@@ -520,6 +520,8 @@ export const api = {
      * still there then, and the account would be back on the next page.
      */
     async logout(): Promise<void> {
+      // Its answer would put the cookies back.
+      await refreshInFlight;
       const response = await fetch(`${API_BASE_URL}/v1/auth/logout`, withCsrfHeaders({
         method: "POST",
         credentials: "include",

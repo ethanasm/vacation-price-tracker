@@ -363,6 +363,20 @@ describe("AuthContext", () => {
       expect(shown()).toBe(expected);
     });
 
+    it("finds someone who signed in from another tab after this one was refused", async () => {
+      await open();
+      now += 10_000;
+      mockAuthMe.mockRejectedValueOnce(new AuthError("expired"));
+      await fire(globalThis.window, "focus");
+      expect(shown()).toBe("nobody refused");
+      localStorage.setItem("vpt:signed-out", "5");
+      await fire(globalThis.window, "storage");
+      now += 10_000;
+      mockAuthMe.mockResolvedValueOnce(B as never);
+      await fire(globalThis.window, "focus");
+      expect(shown()).toBe("b@example.com null");
+    });
+
     it("asks nothing while the tab is hidden", async () => {
       await open();
       now += 10_000;

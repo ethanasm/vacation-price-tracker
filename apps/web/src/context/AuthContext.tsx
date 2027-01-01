@@ -57,11 +57,14 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
   const userId = useRef<string | null>(null);
   // An answer that was on its way when the session ended must not bring the account back.
   const over = useRef(false);
+  const known = useRef<SignedOut | null>(null);
   const askedAt = useRef(0);
   const mark = useRef<string | null>(null);
 
   const endSession = useCallback((how: SignedOut) => {
-    over.current = true;
+    // After "refused" someone can still sign in from another tab, so this one keeps asking.
+    over.current = how !== "refused";
+    known.current = how;
     userId.current = null;
     setUser(null);
     setIsLoading(false);
@@ -80,6 +83,8 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
         return true;
       }
       userId.current = userData.id;
+      known.current = null;
+      setSignedOut(null);
       setUser(userData);
       return true;
     } catch (error) {
@@ -90,7 +95,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
       }
       // Whoever was signed in still is: a lost connection must not sign them out.
       console.error("Unexpected error fetching user:", error);
-      if (userId.current === null) setUnanswered((count) => count + 1);
+      if (userId.current === null && known.current === null) setUnanswered((count) => count + 1);
       return false;
     } finally {
       setIsLoading(false);
@@ -110,6 +115,10 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
     mark.current = lastSignOut();
     const look = () => {
       if (over.current || lastSignOut() === mark.current) return;
+      if (known.current === "refused") {
+        mark.current = lastSignOut();
+        return;
+      }
       endSession("elsewhere");
     };
     const wake = () => {

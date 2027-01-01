@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
 import { usePageRestored } from "../../hooks/use-page-restored";
 import { leaveApp } from "../../lib/navigation";
@@ -18,7 +18,6 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }>) {
   const { user, signedOut, logout, lockedEarly } = useAuth();
-  const router = useRouter();
   const pathname = usePathname();
 
   // Middleware redirects visitors with no live session, but it only inspects
@@ -34,8 +33,8 @@ export default function DashboardLayout({
       .catch(() => {
         // Best effort — the cookies may already be gone.
       })
-      .finally(() => router.replace("/?signedout=1"));
-  }, [signedOut, logout, router]);
+      .finally(() => leaveApp("/?signedout=1"));
+  }, [signedOut, logout]);
 
   // Signed out on purpose, here or in another tab. A full page load drops everything the
   // app still holds. Not another logout(): someone else may have signed in since.

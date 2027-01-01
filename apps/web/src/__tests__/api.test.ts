@@ -1,4 +1,4 @@
-import { AuthError, ApiError, LOCKED_EVENT, api, fetchWithAuth, sellerUrl } from "../lib/api";
+import { AuthError, ApiError, LOCKED_EVENT, api, fetchWithAuth, refreshAccessToken, sellerUrl } from "../lib/api";
 
 // Mock fetch globally
 const mockFetch = jest.fn();
@@ -268,6 +268,47 @@ describe("API Client", () => {
           credentials: "include",
         })
       );
+    });
+  });
+
+  describe("whether a session is over", () => {
+    const answers = (...statuses: (number | "offline")[]) => {
+      for (const status of statuses) {
+        if (status === "offline") mockFetch.mockRejectedValueOnce(new TypeError("offline"));
+        else mockFetch.mockResolvedValueOnce({ ok: status === 200, status, json: async () => ({}) });
+      }
+    };
+
+    it.each([
+      ["nobody answers", ["offline"], true],
+      ["the refresh gets no answer", [401, "offline"], true],
+      ["the refresh fails", [401, 500], true],
+      ["the retry gets no answer", [401, 200, "offline"], true],
+      ["the account can't be read", [500], true],
+      ["there were too many requests", [429], true],
+      ["the refresh is refused", [401, 401], false],
+      ["the retry is refused", [401, 200, 401], false],
+    ] as [string, (number | "offline")[], boolean][])("when %s", async (_name, statuses, unreachable) => {
+      answers(...statuses);
+      await expect(api.auth.me()).rejects.toMatchObject({ name: "AuthError", unreachable });
+    });
+
+    it.each([403, 500])("says when the server didn't sign out: %s", async (status) => {
+      answers(status);
+      await expect(api.auth.logout()).rejects.toMatchObject({ status });
+    });
+
+    it("signs out only after a refresh under way has answered", async () => {
+      let answer: (response: object) => void = () => {};
+      mockFetch.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const refreshing = refreshAccessToken();
+      answers(200);
+      const signingOut = api.auth.logout();
+      await Promise.resolve();
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      answer({ ok: true, status: 200 });
+      await Promise.all([refreshing, signingOut]);
+      expect(mockFetch.mock.calls[1][0]).toContain("/v1/auth/logout");
     });
   });
 

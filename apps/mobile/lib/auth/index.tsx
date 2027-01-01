@@ -119,13 +119,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     erasingRef.current = erasing;
     noteSignedOut(erasing);
   }, []);
+  // Signed out here, but the server hasn't confirmed it. Asked again with each try to erase.
+  const unrevokedRef = React.useRef<SessionData | null>(null);
+  const revoke = React.useCallback(async () => {
+    const ended = unrevokedRef.current;
+    if (!ended) return;
+    const revoked = await revokeSession({ apiUrl: API_URL, session: ended });
+    if (revoked && unrevokedRef.current === ended) unrevokedRef.current = null;
+  }, []);
   const finishSignOut = React.useCallback(
-    () =>
-      store(async () => {
+    () => {
+      void revoke();
+      return store(async () => {
         // Erased since, or replaced by the next sign-in.
         if (!erasingRef.current) return;
         // Secure storage doesn't exist on web, so nothing was saved there.
-        const erased = Platform.OS === 'web' || (await clearSession(SecureStore));
+        const erased = Platform.OS === 'web' || (await clearSession(SecureStore, Platform.OS === 'ios'));
         if (erased) {
           setErasing(false);
         } else {
@@ -135,8 +144,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
           });
         }
         setSignOutPending(!erased);
-      }),
-    [setErasing, store],
+      });
+    },
+    [revoke, setErasing, store],
   );
   React.useEffect(() => {
     if (!signOutPending) return;
@@ -169,6 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       try {
         if (wasSignedOut()) {
           erasingRef.current = true;
+          unrevokedRef.current = await loadSession(SecureStore).catch(() => null);
           await finishSignOut();
           return;
         }
@@ -323,13 +334,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const clearError = React.useCallback(() => setError(null), []);
 
   const signOut = React.useCallback(async () => {
-    const ended = sessionRef.current;
+    unrevokedRef.current = sessionRef.current ?? unrevokedRef.current;
     setSession(null);
     setError(null);
     // Noted at once in case the app closes, and again after any save still under way.
     setErasing(true);
     void store(async () => setErasing(true));
-    if (ended) void revokeSession({ apiUrl: API_URL, session: ended });
     await finishSignOut();
   }, [setSession, setErasing, store, finishSignOut]);
 

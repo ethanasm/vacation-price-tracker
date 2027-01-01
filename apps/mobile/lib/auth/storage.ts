@@ -39,27 +39,24 @@ export async function loadSession(store: SecureStoreLike): Promise<SessionData |
   return { accessToken, refreshToken, user };
 }
 
-/** Erases one value. When it can't be deleted, blanking it does as well: loadSession ignores blanks. */
-async function erase(store: SecureStoreLike, key: string): Promise<boolean> {
-  const tries = [
-    () => store.deleteItemAsync(key),
-    () => store.deleteItemAsync(key),
-    () => store.setItemAsync(key, ''),
-  ];
-  for (const attempt of tries) {
-    try {
-      await attempt();
-      return true;
-    } catch {
-      // Try the next way.
-    }
-  }
+const works = (attempt: Promise<unknown>): Promise<boolean> => attempt.then(() => true, () => false);
+
+/**
+ * Erases one value. When it can't be deleted it is blanked, which loadSession ignores.
+ * On Android that is only worth a try: there expo-secure-store reports a write as done
+ * when it never reached the disk, and reads back its copy in memory.
+ */
+async function erase(store: SecureStoreLike, key: string, trustWrites: boolean): Promise<boolean> {
+  if (await works(store.deleteItemAsync(key))) return true;
+  if (await works(store.deleteItemAsync(key))) return true;
+  const blanked = await works(store.setItemAsync(key, ''));
+  if (!trustWrites) return false;
   // Nothing stored is as good as erased.
-  return store.getItemAsync(key).then((value) => !value, () => false);
+  return blanked || store.getItemAsync(key).then((value) => !value, () => false);
 }
 
 /** Erases the session. False when a part of it is, or may be, still on the phone. */
-export async function clearSession(store: SecureStoreLike): Promise<boolean> {
-  const erased = await Promise.all([ACCESS_KEY, REFRESH_KEY, USER_KEY].map((key) => erase(store, key)));
+export async function clearSession(store: SecureStoreLike, trustWrites = true): Promise<boolean> {
+  const erased = await Promise.all([ACCESS_KEY, REFRESH_KEY, USER_KEY].map((key) => erase(store, key, trustWrites)));
   return erased.every(Boolean);
 }

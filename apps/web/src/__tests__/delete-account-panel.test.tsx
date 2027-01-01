@@ -43,6 +43,7 @@ function confirmButton() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  localStorage.clear();
 });
 
 it("explains the deletion and links to the public explainer", () => {
@@ -77,6 +78,8 @@ it("deletes the account and leaves for the sign-in page", async () => {
   await waitFor(() => expect(mockRedirectTo).toHaveBeenCalledWith("/?signedout=1"));
   expect(mockDelete).toHaveBeenCalledTimes(1);
   expect(toast.error).not.toHaveBeenCalled();
+  // Clears the other open tabs.
+  expect(localStorage.getItem("vpt:signed-out")).not.toBeNull();
 });
 
 it("stays put and reports a failure, so the user can retry", async () => {
@@ -90,6 +93,7 @@ it("stays put and reports a failure, so the user can retry", async () => {
   expect(mockRedirectTo).not.toHaveBeenCalled();
   expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   expect(confirmButton()).toBeEnabled();
+  expect(localStorage.getItem("vpt:signed-out")).toBeNull();
 });
 
 it("ignores a second submit while the first is in flight", async () => {

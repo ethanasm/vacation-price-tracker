@@ -199,6 +199,39 @@ it('a refresh that answers after signing out saves nothing', async () => {
   assert.equal(auth.user, null);
 });
 
+describe('on Android, where a write can be reported as done and never reach the disk', () => {
+  beforeEach(() => {
+    Platform.OS = 'android';
+  });
+
+  it('does not take blanking for erasing', async () => {
+    fails = (name) => name === 'delete';
+    await settle(() => auth.signOut());
+    assert.equal(offered(), true);
+  });
+
+  it('asks the server again until it ended the session', async () => {
+    online = false;
+    fails = writesFail;
+    await settle(() => auth.signOut());
+    assert.deepEqual(calls, []);
+    online = true;
+    await settle(() => auth.finishSignOut());
+    await settle(() => auth.finishSignOut());
+    assert.deepEqual(calls, ['A-refresh']);
+  });
+});
+
+it('ends the leftover session on the server after a restart', async () => {
+  online = false;
+  fails = writesFail;
+  await settle(() => auth.signOut());
+  online = true;
+  await restart();
+  assert.equal(auth.user, null);
+  assert.deepEqual(calls, ['A-refresh']);
+});
+
 it('asks nothing on web, which has no secure storage', async () => {
   Platform.OS = 'web';
   fails = () => true;
