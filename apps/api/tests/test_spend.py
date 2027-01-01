@@ -569,6 +569,14 @@ async def test_a_flat_priced_api_charges_the_same_per_user_meter(monkeypatch):
     assert await spend.paid_spend_today(ALICE) == 8000
 
 
+async def test_a_paid_call_without_an_answer_stays_charged():
+    with spend.bill_to(ALICE), pytest.raises(RuntimeError):
+        async with spend.paid_call("searchapi") as reservation:
+            reservation.unanswered = True
+            raise RuntimeError("no answer")
+    assert await spend.paid_spend_today(ALICE) == 4000
+
+
 async def test_a_paid_call_is_logged_with_what_the_user_pays(monkeypatch, caplog):
     monkeypatch.setitem(spend.FLAT_CALL_PRICES, "searchapi", 0.004)
     caplog.set_level("INFO", logger=spend.logger.name)

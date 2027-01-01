@@ -51,6 +51,9 @@ PRODUCT_IDS = ("vpt_monthly",)
 UNCONFIRMED_HOURS = 24
 #: Searches in a period that extra flight combinations leave for refreshes and new picks: five checks.
 EXTRAS_LEAVE = 45
+#: Part of the coming checks' searches kept on top, for the ones sent twice: 1 in 25 to 60 was, when measured
+#: on 2027-01-01 (a search that is slow to answer goes out again, and SearchApi bills both).
+RETRIES_KEPT = 0.05
 #: Trips an account may keep, past and paused ones included.
 STORED_TRIPS = 50
 

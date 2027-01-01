@@ -169,7 +169,7 @@ the ticket's newest check of the day, and its turn is used up only once it may s
 exempt owners share the rest first, up to `SEARCHAPI_SWEEP_MAX` (60) each; the others
 get `extra_searches` (10) at most from what remains.
 
-**How far a check looks** follows the owner's plan (`app/core/plans.py`, `plan_check`).
+**How far a check looks** follows the owner's plan (`app/core/plans.py`, `plan_check` in `app/services/check_plan.py`).
 An exempt owner's check has no limit. Anyone else's fits `check_searches` (9) unless the
 trip needs more just to be priced: two seller lookups for an open flight instead of
 three, and fewer hotels when the trip asks for a room type or a view. The depth never

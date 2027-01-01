@@ -30,6 +30,7 @@ from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
+from app.services import check_plan
 from app.services.ticket_fares import search_digest, ticket_search
 from temporalio.client import WorkflowHistory
 from temporalio.exceptions import ApplicationError, CancelledError
@@ -564,14 +565,14 @@ async def test_tracked_trips_need_what_their_checks_plan(worker_db, monkeypatch)
     ],
 )
 def test_a_standard_check_fits_its_searches(shape, plan):
-    shape = search_plan.CheckShape(exempt=False, **{"flights": True, **shape})
-    assert search_plan.plan_check(shape) == search_plan.CheckPlan(*plan)
+    shape = check_plan.CheckShape(exempt=False, **{"flights": True, **shape})
+    assert check_plan.plan_check(shape) == check_plan.CheckPlan(*plan)
 
 
 def test_a_flight_pick_changes_no_hotel_search():
     for legs, rooms in itertools.product((((2, False),), ((1, False), (1, False))), (False, True)):
         open_, picked = (
-            search_plan.plan_check(search_plan.CheckShape(False, tuple((n, p) for n, _ in legs), True, True, rooms))
+            check_plan.plan_check(check_plan.CheckShape(False, tuple((n, p) for n, _ in legs), True, True, rooms))
             for p in (False, True)
         )
         assert (open_.hotel_pages, open_.room_lookups) == (picked.hotel_pages, picked.room_lookups)
@@ -748,9 +749,9 @@ async def test_the_searches_a_check_needs_follow_the_trip():
     trip = _trip(tickets=[_round_trip()], owner_exempt=True)
     assert _needed(trip) == 6
     rooms = {**HOTEL_PREFS, "preferred_room_types": ["suite"]}
-    assert _needed({**trip, "track_hotels": True, "hotel_prefs": HOTEL_PREFS}) == 6 + search_plan.HOTEL_PAGES
+    assert _needed({**trip, "track_hotels": True, "hotel_prefs": HOTEL_PREFS}) == 6 + check_plan.HOTEL_PAGES
     everything = {**trip, "track_hotels": True, "hotel_prefs": rooms}
-    assert _needed(everything) == 6 + search_plan.HOTEL_PAGES + search_plan.ROOM_LOOKUPS
+    assert _needed(everything) == 6 + check_plan.HOTEL_PAGES + check_plan.ROOM_LOOKUPS
 
 
 async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(api):
@@ -763,7 +764,7 @@ async def test_the_picked_hotel_is_priced_and_its_rooms_read_wherever_it_ranks(a
     found = await pc.fetch_hotels_activity(_hotel_trip(**pick))
     assert len(found["offers"]) == pc.SEARCHAPI_MAX_HOTELS + 1
     assert "Inn 43" in [offer["name"] for offer in found["offers"]]
-    assert len(api.room_calls) == search_plan.ROOM_LOOKUPS + 1 and api.room_calls[-1] == "Inn 43"
+    assert len(api.room_calls) == check_plan.ROOM_LOOKUPS + 1 and api.room_calls[-1] == "Inn 43"
     trip = _hotel_trip(**pick)
     unpicked = _hotel_trip(preferred_room_types=["suite"])
     assert _needed(trip) == _needed(unpicked) + 1

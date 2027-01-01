@@ -897,7 +897,7 @@ async def refresh_all_trips(
     # spend cap, and for every trip's in their plan. The worker gates each trip's
     # check after that.
     subject = await accounts.billing_subject(db, current_user.id, current_user.email)
-    await guards.require_manual_refresh(db, subject, trips=await accounts.checked_trips(db, user_id))
+    await guards.require_manual_refresh(db, subject, searches=await accounts.refresh_searches(db, user_id))
     refresh_group_id = f"refresh-{uuid.uuid4()}"
     lock_key = CacheKeys.refresh_lock(str(user_id))
 

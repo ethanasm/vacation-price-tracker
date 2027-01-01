@@ -73,8 +73,12 @@ async def _searchapi_share(subject: spend.Subject) -> int:
 
 
 async def _sweep_subject(trip: TripDetails) -> spend.Subject:
-    """Who pays for a sweep. It never uses what the plan keeps for daily checks."""
-    return replace(await _owner_subject(trip), daily_check=False)
+    """Who pays for a sweep. It never uses what the plan keeps for daily checks, now or if a trip needs more later."""
+    subject = replace(await _owner_subject(trip), daily_check=False)
+    if subject.allowance is None:
+        return subject
+    kept = max(subject.allowance.checks_micros, subject.allowance.kept_from_sweeps_micros)
+    return replace(subject, allowance=replace(subject.allowance, checks_micros=kept))
 
 
 async def _due() -> int:

@@ -301,7 +301,9 @@ account is `free` with the limits from before.
   account, so Stripe can be told to skip a second trial. Apple decides about its own.
 - **Allowance:** `billing_subject` builds the `spend.Subject` for a request, with what
   the plan allows this period. `reserve_paid` takes each call from it first. What the
-  coming daily checks need is kept back, and only a subject with `daily_check` may use
+  coming daily checks need is kept back: each covered trip's own `plan_check`
+  (`services/check_plan.py`) for every day until the period or the trip ends, and
+  `RETRIES_KEPT` on top. It is worked out on each request, so edits count at once. Only a subject with `daily_check` may use
   it. Use `billing_subject`, not `spend.subject_for`, in anything that can reach a paid
   API: it raises `SubscriptionRequired` (403) for a locked account.
 - `GET /v1/account/plan` is what the clients show.
@@ -524,7 +526,7 @@ The env knobs are all in `.env.example`.
   one of the day's searches and stays in the user's spend. `searchapi.slow_retry` logs it.
 - **Every search is metered before it is sent:** `SEARCHAPI_DAILY_SEARCHES` for
   the app, retries included, and $0.004 (`FLAT_CALL_PRICES`) to the user's cap,
-  given back when the search failed.
+  given back when the search failed. One that got no answer stays charged: SearchApi bills it.
 - Test fixtures are real answers (`tests/fixtures/searchapi/`).
 - **Flight numbers are the operating flight's.** A pick saved under a partner's
   number is not found.

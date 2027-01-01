@@ -13,11 +13,11 @@ from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
-from app.models.trip_purchase import TripPurchase
 from app.models.user import User
 from app.services.accounts import load_accounts, uncovered_trips
+from app.services.check_plan import HAS_SIDE_TO_TRACK
 from app.services.guards import release_refresh_lock_if_owner
-from sqlalchemy import and_, exists, func, or_, update
+from sqlalchemy import func, update
 from sqlmodel import select
 from temporalio import activity
 
@@ -27,19 +27,6 @@ logger = logging.getLogger(__name__)
 
 # Statuses that should no longer be refreshed by scheduled/manual runs.
 INACTIVE_STATUSES = (TripStatus.PAUSED, TripStatus.EXPIRED)
-
-
-def _still_tracking(flag, kind: str):
-    """The side is tracked and not bought (a bought side is untracked whatever its flag says)."""
-    bought = exists().where(TripPurchase.trip_id == Trip.id, TripPurchase.kind == kind)
-    return and_(flag, ~bought)
-
-
-# A trip whose every side is bought or never tracked has nothing left to check.
-HAS_SIDE_TO_TRACK = or_(
-    _still_tracking(Trip.track_flights, "flight"),
-    _still_tracking(Trip.track_hotels, "hotel"),
-)
 
 
 def is_trip_past(depart_date: date, return_date: date | None, today: date) -> bool:

@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from sqlalchemy import and_, func, or_, select
@@ -35,6 +36,7 @@ from app.core.schedules import daily_runs_before
 from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
 from app.models.user import User
+from app.services.check_plan import check_shapes, plan_check
 
 State = Literal["free", "new", "trial", "subscribed", "ended"]
 
@@ -235,20 +237,52 @@ async def uncovered_trips(session: AsyncSession, accounts: Iterable[Account]) ->
     return {trip_id for trip_id, user_id, nth in rows if nth > plan_trips[user_id]}
 
 
-async def allowance_of(session: AsyncSession, account: Account) -> spend.Allowance | None:
-    """What the account may spend this period, with the coming daily checks of its trips set aside."""
+async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, int]]:
+    """The last day and the searches a check needs, for each trip the plan covers and that has a side to track."""
+    if account.plan is None:
+        return {}
+    rows = await session.execute(
+        select(Trip.id, func.coalesce(Trip.return_date, Trip.depart_date))
+        .where(Trip.user_id == account.user_id, Trip.status.in_(CHECKED))
+        .order_by(Trip.created_at, Trip.id)
+        .limit(account.plan.trips)
+    )
+    last_days = {trip_id: day for trip_id, day in rows}
+    shapes = await check_shapes(session, list(last_days))
+    return {trip_id: (last_days[trip_id], plan_check(shape).searches) for trip_id, shape in shapes.items()}
+
+
+async def refresh_searches(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """Searches that checking every trip of the user once takes."""
+    found = await _checked_plans(session, await load_account(session, user_id))
+    return sum(searches for _, searches in found.values())
+
+
+async def allowance_of(session: AsyncSession, account: Account, now: datetime | None = None) -> spend.Allowance | None:
+    """What the account may spend this period, with the coming daily checks of its trips set aside.
+
+    Worked out from the trips as they are now, so an edit, a pick, a pause or a purchase counts at once.
+    """
     if account.plan is None or account.period is None:
         return None
     start, end = account.period
-    trips = min(account.plan.trips, await checked_trips(session, account.user_id))
-    runs = daily_runs_before(end, datetime.now(UTC))
+    now = now or datetime.now(UTC)
+    needed = most = 0
+    for last_day, searches in (await _checked_plans(session, account)).values():
+        # A trip is checked through its last day, in UTC (``expire_past_trips``).
+        runs = daily_runs_before(min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC)), now)
+        needed += runs * searches
+        most += runs * max(searches, account.plan.check_searches)
+    # The part on top never takes the last searches: a new trip's first check needs some.
+    spare = min(math.ceil(needed * plans.RETRIES_KEPT), account.plan.searches - plans.EXTRAS_LEAVE - needed)
     price = spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
     return spend.Allowance(
         period=start.strftime("%Y%m%d%H%M"),
         ends_at=int(end.timestamp()),
         searches_micros=account.plan.searches * price,
         chat_micros=spend.usd(account.plan.chat_usd),
-        checks_micros=runs * trips * account.plan.check_searches * price,
+        checks_micros=(needed + max(0, spare)) * price,
+        kept_from_sweeps_micros=most * price,
     )
 
 

@@ -359,7 +359,9 @@ async def test_the_check_carries_the_owners_allowance_and_stops_when_it_ended(on
     assert subject.allowance is not None
     assert subject.allowance.checks_micros > 0
     sweep = await fare_history._sweep_subject(paying)
-    assert not sweep.daily_check and sweep.allowance == subject.allowance
+    # A full check a day is kept from a sweep, though this trip needs less: a hotel may be added to it.
+    assert not sweep.daily_check and sweep.allowance is not None
+    assert sweep.allowance.checks_micros == subject.allowance.kept_from_sweeps_micros > subject.allowance.checks_micros
 
     lapsed = await price_check.load_trip_details(one_of_each["lapsed"][1])
     assert await price_check.admit_price_check_activity(lapsed) == {"admitted": False, "reason": "not_covered"}
