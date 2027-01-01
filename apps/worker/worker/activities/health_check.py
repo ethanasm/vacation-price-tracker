@@ -394,6 +394,30 @@ async def _check_error_volume() -> CheckResult:
     return _result("error_volume", "ok", "No error logs in the last 24h", detail)
 
 
+async def _check_backup() -> CheckResult:
+    """Whether the newest run of the host's nightly backup script was good.
+
+    The script logs ``backup.ok`` or ``backup.failed`` itself. 24 hours and no
+    more: the backup runs at 08:30 UTC and this check a few hours later, so
+    yesterday's backup has to fall outside the window for a missing one to show
+    the same morning.
+    """
+    if not settings.axiom_query_enabled:
+        return _result("backup", "unknown", "Axiom query token unset — skipped")
+    apl = (
+        f'["{settings.axiom_dataset}"] '
+        '| where _time > ago(24h) and app == "vpt" and env == "production" and event in ("backup.ok", "backup.failed") '
+        # The newest decides, so a good run by hand can't hide a failed night after it.
+        '| top 1 by _time desc | where event == "backup.ok" | count'
+    )
+    count = await query_count(apl)
+    if count is None:
+        return _result("backup", "unknown", "Axiom query failed")
+    if count == 0:
+        return _result("backup", "fail", "The newest database backup failed, or none was logged in the last 24h")
+    return _result("backup", "ok", "The database was backed up in the last 24h")
+
+
 async def _connect_temporal() -> Client | None:
     try:
         return await Client.connect(settings.temporal_address, namespace=settings.temporal_namespace)
@@ -442,6 +466,7 @@ async def run_health_check_activity(refresh_summary: dict | None = None) -> dict
             ),
             _refresh_run_check(temporal_client, refresh_summary),
             _check_error_volume(),
+            _check_backup(),
         )
     )
     checks.insert(2, _check_temporal(temporal_client))

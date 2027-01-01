@@ -36,6 +36,21 @@ The privacy and account-deletion pages tell users that backups are deleted
 after 30 days. Raising `BACKUP_RETENTION_DAYS`, or keeping dumps anywhere this
 script does not prune, makes those pages wrong.
 
+The wrapper on the production server also logs its result to Axiom with the
+`AXIOM_TOKEN` from `.env.prod`, in `apps-prod` with `app` "vpt", `service`
+"vpt-backup" and `env` "production": `backup.ok` (info, `duration_ms`, `bytes`)
+once the dump is made, checked and copied to the bucket, or `backup.failed`
+(error, `exit`). The daily health check's `backup` check fails unless the newest
+result in the last 24 hours is `backup.ok`, so a failed backup, one that never
+ran and one whose line didn't arrive all show. It says "unknown" when
+`AXIOM_QUERY_TOKEN` is unset or Axiom can't be read. Run by hand, the script
+counts too, so a missing run can go unnoticed for the night after. When only
+deleting old dumps failed, the new dump is still copied to the bucket and the
+run is logged as failed. The repo's script logs nothing to Axiom: a new host
+needs the same lines, or that check fails every day. Details of a failed run are
+in the cron line's log file (`/home/deploy-vpt/logs/vpt-backup.log` on the
+current server).
+
 Exit codes: `0` ok. `1` the dump failed. `2` the dump is on disk but the
 off-box copy failed or is half-configured. `3` only pruning failed.
 
@@ -115,6 +130,3 @@ list the account IDs deleted in the window).
   recreates its schedule on startup, and the next daily run reads trips from
   `vacation_tracker`.
 - **`.env.prod`.** Keep a copy of the secrets somewhere other than the host.
-- **Alerting.** A failed run only shows in the cron line's log file
-  (`/home/deploy-vpt/logs/vpt-backup.log` on the current server). Check it
-  (and the age of the newest file in `backups/`) from time to time.
