@@ -6,14 +6,11 @@ const mockRedirect = jest.fn();
 const mockNext = jest.fn();
 const mockJson = jest.fn();
 
-const mockCookies = { set: jest.fn(), delete: jest.fn() };
-
 jest.mock("next/server", () => ({
   NextResponse: {
     redirect: (url: URL) => {
       mockRedirect(url.toString());
       return {
-        cookies: mockCookies,
         status: 307,
         headers: new Map([["location", url.toString()]]),
       };
@@ -21,7 +18,6 @@ jest.mock("next/server", () => ({
     next: () => {
       mockNext();
       return {
-        cookies: mockCookies,
         status: 200,
         headers: new Map(),
       };
@@ -29,7 +25,6 @@ jest.mock("next/server", () => ({
     json: (body: unknown, init?: { status?: number }) => {
       mockJson(body, init);
       return {
-        cookies: mockCookies,
         status: init?.status ?? 200,
         headers: new Map(),
         json: async () => body,
@@ -359,6 +354,13 @@ describe("Auth Middleware", () => {
       expect(response.status).toBe(307);
     });
 
+    it.each(["pinpoints_ios", "pinpoints"])("goes with a signed-in visitor to the trips: %s", async (from) => {
+      mockRedirect.mockClear();
+      const token = buildToken({ type: "access", exp: Math.floor(Date.now() / 1000) + 3600 });
+      await middleware(createMockRequest(`/?from=${from}`, { access_token_cookie: token }) as NextRequest);
+      expect(mockRedirect.mock.calls.map(([url]) => String(url))).toEqual([`http://localhost:3000/trips?from=${from}`]);
+    });
+
     it("redirects / to /trips when only the refresh token is still valid", async () => {
       const expiredAccess = buildToken({
         type: "access",
@@ -464,20 +466,13 @@ describe("Auth Middleware", () => {
 });
 
 describe("where someone came from", () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  it("remembers the iPhone app through the redirect to sign-in", async () => {
-    await middleware(createMockRequest("/trips/new?from=pinpoints_ios&origin=SFO") as NextRequest);
-    expect(mockRedirect).toHaveBeenCalledWith("http://localhost:3000/");
-    expect(mockCookies.set).toHaveBeenCalledWith("vpt_arrival", "pinpoints_ios", { maxAge: 1800, path: "/", sameSite: "lax" });
-  });
-
-  it("forgets it for a link from the website, and leaves it alone otherwise", async () => {
-    await middleware(createMockRequest("/trips") as NextRequest);
-    await middleware(createMockRequest("/trips/settings?from=billing") as NextRequest);
-    expect(mockCookies.delete).not.toHaveBeenCalled();
-    await middleware(createMockRequest("/trips/new?from=pinpoints") as NextRequest);
-    expect(mockCookies.delete).toHaveBeenCalledWith("vpt_arrival");
-    expect(mockCookies.set).not.toHaveBeenCalled();
+  it.each([
+    ["/trips/new?from=pinpoints_ios&origin=SFO", "http://localhost:3000/?from=pinpoints_ios"],
+    ["/trips/new?from=pinpoints&origin=SFO", "http://localhost:3000/?from=pinpoints"],
+    ["/trips/settings?from=billing", "http://localhost:3000/"],
+  ])("goes with a signed-out visitor to the landing page: %s", async (link, landing) => {
+    mockRedirect.mockClear();
+    await middleware(createMockRequest(link) as NextRequest);
+    expect(mockRedirect.mock.calls.map(([url]) => String(url))).toEqual([landing]);
   });
 });

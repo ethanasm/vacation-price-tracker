@@ -4,6 +4,7 @@ import { ArrowDown, ArrowRight, Check, Clock, Plane, type LucideIcon } from "luc
 import styles from "./page.module.css";
 import { DeparturesBoard } from "../components/landing/departures-board";
 import { ProviderButton } from "../components/provider-button";
+import { noteArrival } from "../lib/arrival";
 import { useAppleSignIn } from "../hooks/use-apple-sign-in";
 import { LegalLinks, SignUpTerms } from "../components/legal-links";
 
@@ -109,6 +110,7 @@ function HowItWorks() {
 export default function HomePage() {
   const apple = useAppleSignIn();
   const [failed, setFailed] = useState(false);
+  useEffect(noteArrival, []);
   // A failed sign-in comes back here with ?error=google or ?error=apple.
   useEffect(() => {
     const { pathname, search } = globalThis.location;
