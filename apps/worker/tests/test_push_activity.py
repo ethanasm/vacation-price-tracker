@@ -7,41 +7,16 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
+from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 from worker.activities import notifications as notif
 
 
-class _ClaimRedis:
-    """The Redis calls a push claim makes."""
-
-    def __init__(self):
-        self.store = {}
-        self.down = False
-
-    async def set(self, key, value, *, nx, ex):
-        if self.down:
-            raise RedisConnectionError("redis is gone")
-        if nx and key in self.store:
-            return None
-        assert ex == 24 * 60 * 60
-        self.store[key] = value
-        return True
-
-    async def get(self, key):
-        return self.store.get(key)
-
-    async def delete(self, key):
-        if self.down:
-            raise RedisConnectionError("redis is gone")
-        self.store.pop(key, None)
-
-
-@pytest.fixture(autouse=True)
-def claims(monkeypatch):
-    redis = _ClaimRedis()
-    monkeypatch.setattr(notif, "redis_client", redis)
-    return redis
+@pytest.fixture
+def unclaimed(monkeypatch):
+    """For tests whose rows are not in a database: every push may go out."""
+    monkeypatch.setattr(notif, "_claim_push", AsyncMock(return_value=True))
+    monkeypatch.setattr(notif, "_close_push", AsyncMock())
 
 
 class _FakeSession:
@@ -70,6 +45,7 @@ async def test_no_push_when_flag_disabled():
     assert sent == 0
 
 
+@pytest.mark.usefixtures("unclaimed")
 @pytest.mark.asyncio
 async def test_sends_one_push_per_device_when_outbox_row_exists(monkeypatch):
     snapshot_id = uuid.uuid4()
@@ -136,6 +112,7 @@ async def test_no_push_when_user_has_no_devices():
     assert sent == 0
 
 
+@pytest.mark.usefixtures("unclaimed")
 @pytest.mark.asyncio
 async def test_expo_error_is_swallowed_returns_zero():
     outbox = notif.NotificationOutbox(
@@ -184,6 +161,7 @@ def test_push_says_how_far_below_the_alert_and_what_moved():
     assert body == "Europe is now $14,758, $242 below your $15,000 alert. Flights down $240, hotel unchanged."
 
 
+@pytest.mark.usefixtures("unclaimed")
 @pytest.mark.asyncio
 async def test_push_body_names_the_side_of_the_outbox_row():
     outbox = notif.NotificationOutbox(
@@ -213,7 +191,7 @@ async def test_push_body_names_the_side_of_the_outbox_row():
 
 # --- Real-DB tests for the per-user opt-out gate and dead-token pruning ---------
 
-from datetime import datetime  # noqa: E402
+from datetime import UTC, datetime, timedelta  # noqa: E402
 
 import pytest_asyncio  # noqa: E402
 from app.core.feature_flags import FeatureFlags, set_feature_flag  # noqa: E402
@@ -317,6 +295,7 @@ async def test_dead_tokens_are_pruned(session_factory):
     assert remaining == ["ExponentPushToken[live]"]
 
 
+@pytest.mark.usefixtures("unclaimed")
 @pytest.mark.asyncio
 async def test_push_payload_matches_what_the_app_reads():
     # The other half of this contract is apps/mobile/lib/notifications.ts: the
@@ -382,52 +361,130 @@ async def test_a_failed_prune_does_not_fail_the_activity(session_factory, monkey
         assert await notif.send_push_notification_activity(str(snapshot_id)) == 1
 
 
+async def _run(snapshot_id, workflow_run_id="check", attempt=notif.PUSH_ATTEMPTS):
+    """One attempt of the activity. Attempts with the same run id are retries of one check."""
+    env = ActivityEnvironment()
+    env.info = dataclasses.replace(env.info, workflow_run_id=workflow_run_id, attempt=attempt)
+    return await env.run(notif.send_push_notification_activity, str(snapshot_id))
+
+
+async def _age_claim(factory, seconds):
+    async with factory() as session:
+        row = (await session.execute(select(notif.NotificationOutbox))).scalar_one()
+        row.push_claimed_at = datetime.now(UTC) - timedelta(seconds=seconds)
+        await session.commit()
+
+
+@pytest.fixture
+async def one_push(session_factory):
+    return await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
+
+
+OK = [{"status": "ok"}]
+
+
 @pytest.mark.asyncio
-async def test_two_checks_of_one_snapshot_push_once(session_factory):
-    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
-    send_mock = AsyncMock(return_value=[{"status": "ok"}])
+@pytest.mark.parametrize("second", ["check", "another"])
+async def test_a_sent_push_is_never_repeated(session_factory, one_push, second):
+    """Not by a retry whose first attempt was sent but never reported, nor by another check of the snapshot."""
+    send_mock = AsyncMock(return_value=OK)
     with patch.object(notif.ExpoPushClient, "send", send_mock):
-        sent = [await notif.send_push_notification_activity(str(snapshot_id)) for _ in range(2)]
-    assert sent == [1, 0]
+        first = await _run(one_push)
+        await _age_claim(session_factory, 3600)
+        assert [first, await _run(one_push, second)] == [1, 0]
     send_mock.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_a_cut_short_push_is_sent_by_its_own_retry_only(session_factory, monkeypatch):
-    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
-    send_mock = AsyncMock(side_effect=[asyncio.CancelledError(), [{"status": "ok"}]])
+async def test_checks_at_the_same_moment_push_once(session_factory, one_push):
+    sending, go = asyncio.Event(), asyncio.Event()
 
-    async def run(workflow_run_id):
-        env = ActivityEnvironment()
-        env.info = dataclasses.replace(env.info, workflow_run_id=workflow_run_id)
-        return await env.run(notif.send_push_notification_activity, str(snapshot_id))
+    async def slow_send(self, messages):
+        sending.set()
+        await go.wait()
+        return OK
 
+    with patch.object(notif.ExpoPushClient, "send", slow_send):
+        first = asyncio.create_task(_run(one_push))
+        await sending.wait()
+        assert await _run(one_push, "another") == 0
+        # A retry while the first attempt may still be sending waits for it.
+        with pytest.raises(ApplicationError) as waits:
+            await _run(one_push)
+        assert waits.value.next_retry_delay == notif._PUSH_ATTEMPT_TAKES
+        go.set()
+        assert await first == 1
+        assert await _run(one_push) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_cut_short_push_is_sent_by_its_own_retry_only(session_factory, one_push):
+    send_mock = AsyncMock(side_effect=[asyncio.CancelledError(), OK])
     with patch.object(notif.ExpoPushClient, "send", send_mock):
         with pytest.raises(asyncio.CancelledError):
-            await run("first")
-        assert await run("second") == 0
-        assert await run("first") == 1
+            await _run(one_push)
+        await _age_claim(session_factory, 26)
+        assert await _run(one_push, "another") == 0
+        assert await _run(one_push) == 1
     assert send_mock.await_count == 2
 
 
 @pytest.mark.asyncio
-async def test_a_failed_push_can_be_sent_by_the_next_check(session_factory):
-    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
-    send_mock = AsyncMock(side_effect=[notif.ExpoPushError("503"), [{"status": "ok"}]])
+@pytest.mark.parametrize(
+    ("error", "expected"), [(notif.ExpoPushError("503"), [0, 1]), (notif.ExpoPushUnanswered("no answer"), [0, 0])]
+)
+async def test_only_a_push_that_surely_failed_is_sent_by_the_next_check(one_push, error, expected):
+    send_mock = AsyncMock(side_effect=[error, OK])
     with patch.object(notif.ExpoPushClient, "send", send_mock):
-        sent = [await notif.send_push_notification_activity(str(snapshot_id)) for _ in range(2)]
-    assert sent == [0, 1]
+        assert [await _run(one_push, run) for run in ("one", "two")] == expected
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("answer", "expected"), [([{"status": "ok"}], 1), (notif.ExpoPushError("503"), 0)])
-async def test_a_push_goes_out_without_redis(session_factory, claims, answer, expected):
-    claims.down = True
-    snapshot_id = await _seed_push_context(session_factory, push_enabled=True, tokens=["ExponentPushToken[a]"])
-    send_mock = AsyncMock(side_effect=[answer])
+async def test_a_push_that_surely_failed_is_tried_again_by_the_same_check(one_push):
+    send_mock = AsyncMock(side_effect=[notif.ExpoPushError("503"), OK])
     with patch.object(notif.ExpoPushClient, "send", send_mock):
-        assert await notif.send_push_notification_activity(str(snapshot_id)) == expected
-    send_mock.assert_awaited_once()
+        with pytest.raises(ApplicationError, match="did not go out"):
+            await _run(one_push, attempt=1)
+        assert await _run(one_push, attempt=2) == 1
+
+
+async def _hang():
+    await asyncio.sleep(60)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trouble", [ConnectionRefusedError(), notif.SQLAlchemyError("gone"), None])
+async def test_a_push_that_could_not_be_marked_sent_is_not_repeated(
+    session_factory, one_push, monkeypatch, caplog, trouble
+):
+    """The database is unreachable, failing or stuck. The check still reports success, and no other check sends."""
+    monkeypatch.setattr(notif, "_PUSH_CLOSE_TAKES", 0.05)
+
+    class Broken:
+        async def __aenter__(self):
+            if trouble is not None:
+                raise trouble
+            await _hang()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def send_then_lose_the_database(self, messages):
+        monkeypatch.setattr(notif, "AsyncSessionLocal", Broken)
+        return OK
+
+    with patch.object(notif.ExpoPushClient, "send", send_then_lose_the_database):
+        assert await _run(one_push) == 1
+        monkeypatch.setattr(notif, "AsyncSessionLocal", session_factory)
+        assert await _run(one_push, "another") == 0
+    assert "notifications.push.close_failed" in [getattr(record, "event", "") for record in caplog.records]
+
+
+def test_an_attempt_is_over_before_the_next_may_send():
+    from worker.clients.expo_push import DEFAULT_TIMEOUT_SECONDS
+
+    takes = notif._PUSH_CLAIM_TAKES + DEFAULT_TIMEOUT_SECONDS + notif._PUSH_CLOSE_TAKES
+    assert takes < notif._PUSH_ATTEMPT_TAKES.total_seconds() < notif.PUSH_ACTIVITY_SECONDS
 
 
 @pytest.mark.parametrize("price", ["1000", "999.80"])

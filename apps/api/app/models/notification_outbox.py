@@ -70,3 +70,8 @@ class NotificationOutbox(SQLModel, table=True):
     sent_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
+    # The push, apart from the email above. Claimed by one check's activity before it
+    # sends, then marked sent for good, so neither a retry nor another check repeats it.
+    push_claimed_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    push_claimed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    push_sent_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))

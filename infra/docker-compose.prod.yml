@@ -129,6 +129,8 @@ services:
     image: ghcr.io/ethanasm/vpt-worker:${IMAGE_TAG:-latest}
     container_name: vpt-prod-worker
     restart: unless-stopped
+    # The worker gives running activities 30 seconds to finish (graceful_shutdown_timeout).
+    stop_grace_period: 35s
     mem_limit: ${WORKER_MEM_LIMIT:-0}
     env_file: ../.env.prod
     environment:
