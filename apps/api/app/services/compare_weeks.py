@@ -80,10 +80,10 @@ class Missed:
 class HotelWish(BaseModel):
     """A named hotel (``token``), or any in ``city`` with at least ``min_stars``."""
 
-    city: str
-    token: str | None = None
-    name: str | None = None
-    min_stars: int | None = None
+    city: str = Field(min_length=1, max_length=200)
+    token: str | None = Field(default=None, max_length=300)
+    name: str | None = Field(default=None, max_length=300)
+    min_stars: int | None = Field(default=None, ge=1, le=5)
     # The same ranges as a trip's (``schemas.trip``).
     rooms: int = Field(default=1, ge=1, le=9)
     adults_per_room: int = Field(default=2, ge=1, le=4)

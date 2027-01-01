@@ -59,6 +59,7 @@ from app.models import (
     TripTicket,
     User,
     UserActivityDay,
+    WeekComparison,
 )
 from app.services import billing
 from app.services.temporal import cancel_workflows, trip_workflow_ids
@@ -86,6 +87,7 @@ USER_OWNED_TABLES: tuple[str, ...] = (
     Conversation.__tablename__,
     DeviceToken.__tablename__,
     UserActivityDay.__tablename__,
+    WeekComparison.__tablename__,
     Subscription.__tablename__,
     User.__tablename__,
 )
@@ -121,6 +123,7 @@ async def delete_user_rows(db: AsyncSession, user_id: uuid.UUID) -> list[uuid.UU
         delete(Conversation).where(Conversation.user_id == user_id),
         delete(DeviceToken).where(DeviceToken.user_id == user_id),
         delete(UserActivityDay).where(UserActivityDay.user_id == user_id),
+        delete(WeekComparison).where(WeekComparison.user_id == user_id),
         delete(Subscription).where(Subscription.user_id == user_id),
         delete(User).where(User.id == user_id),
     ]

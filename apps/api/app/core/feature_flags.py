@@ -30,6 +30,7 @@ class FeatureFlags:
     MANUAL_REFRESH = "manual_refresh"
     SUBSCRIPTIONS = "subscriptions"
     SPACED_CHECKS = "spaced_checks"
+    COMPARE_WEEKS = "compare_weeks"
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,11 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
     FeatureFlagSpec(
         FeatureFlags.SPACED_CHECKS,
         "Check a trip every third day until 90 days before departure, then daily. Off checks every trip daily.",
+        False,
+    ),
+    FeatureFlagSpec(
+        FeatureFlags.COMPARE_WEEKS,
+        "Find the cheapest dates for a round trip (/v1/comparisons). Off starts none; saved trips stay.",
         False,
     ),
 )

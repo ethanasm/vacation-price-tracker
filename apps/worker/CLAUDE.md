@@ -162,6 +162,11 @@ off, removed or blocked stops costing calls. Steps:
 
 Auto-expires trips past their travel dates (`expire_past_trips`).
 
+### CompareWeeksWorkflow
+Runs one comparison of dates, started by `POST /v1/comparisons` (`compare_weeks` flag, off). The activity
+is never retried. When it is cut short, `close_comparison_activity` ends it with the weeks already priced.
+See "Comparing dates for a round trip" in `apps/api/CLAUDE.md`.
+
 ### Fares for every combination (FareSweepWorkflow)
 A check prices the current picks but saves every fare it looked up, as one
 `snapshot_ticket_fares` row per ticket: a picks key (each leg's pick joined by

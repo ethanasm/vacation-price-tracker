@@ -32,6 +32,7 @@ from app.models import (
     User,
     UserActivityDay,
 )
+from app.models.week_comparison import WeekComparison
 from app.services import account_deletion, temporal
 from app.tools.delete_trip import DeleteTripTool
 from sqlalchemy import func, select
@@ -55,6 +56,7 @@ USER_OWNED_MODELS = (
     Conversation,
     DeviceToken,
     UserActivityDay,
+    WeekComparison,
     Subscription,
     User,
 )
@@ -134,6 +136,7 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
         _stamp(Message(conversation_id=conversation.id, role="user", content="Find me a flight")),
         _stamp(DeviceToken(user_id=user.id, expo_push_token=f"ExponentPushToken[{uuid.uuid4().hex}]", platform="ios")),
         UserActivityDay(user_id=user.id, day=date(2026, 12, 29)),
+        _stamp(WeekComparison(user_id=user.id, search_key="k", search={}, trips={str(date(2027, 5, 1)): str(trip.id)})),
         Subscription(
             user_id=user.id,
             store="stripe",
