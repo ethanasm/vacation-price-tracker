@@ -305,7 +305,28 @@ async def test_error_volume_check_uses_axiom(configured, monkeypatch):
     result = await hc.run_health_check_activity()
     assert result["status"] == "fail"  # 150 errors ≥ fail threshold
     # Another app's errors in the shared dataset must not count.
-    assert 'app == "vpt"' in query_count.await_args.args[0]
+    assert all('app == "vpt"' in call.args[0] for call in query_count.await_args_list)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("count", "expected"), [(1, "ok"), (0, "fail"), (None, "unknown")])
+async def test_backup_check(monkeypatch, count, expected):
+    monkeypatch.setattr(hc.settings, "axiom_query_token", "tok")
+    monkeypatch.setattr(hc.settings, "axiom_org_id", "org")
+    monkeypatch.setattr(hc.settings, "axiom_dataset", "ds")
+    query_count = AsyncMock(return_value=count)
+    monkeypatch.setattr(hc, "query_count", query_count)
+
+    assert (await hc._check_backup())["status"] == expected
+    apl = query_count.await_args.args[0]
+    assert 'event == "backup.ok"' in apl
+    assert 'app == "vpt" and env == "production"' in apl
+
+
+@pytest.mark.asyncio
+async def test_backup_check_is_unknown_without_a_token(monkeypatch):
+    monkeypatch.setattr(hc.settings, "axiom_query_token", "")
+    assert (await hc._check_backup())["status"] == "unknown"
 
 
 @pytest.mark.asyncio
@@ -335,7 +356,11 @@ async def test_error_volume_levels(configured, monkeypatch, count, expected):
     monkeypatch.setattr(hc.settings, "axiom_query_token", "tok")
     monkeypatch.setattr(hc.settings, "axiom_org_id", "org")
     monkeypatch.setattr(hc.settings, "axiom_dataset", "ds")
-    monkeypatch.setattr(hc, "query_count", AsyncMock(return_value=count))
+
+    async def query_count(apl):
+        return 1 if "backup.ok" in apl else count
+
+    monkeypatch.setattr(hc, "query_count", query_count)
     monkeypatch.setattr(hc, "ResendClient", lambda **_: _FakeResend())
     await _seed(configured, snapshots_24h=2)
 
