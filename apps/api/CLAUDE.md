@@ -123,8 +123,8 @@ The screens wait for the design, so no client uses it yet.
 - Reminders are due 72 and 24 elapsed hours before. Times already past are never written. An edit replaces
   the pending ones and keeps the sent ones.
 - `revision` changes on every save, and an edit or removal made from an older one is a 409. Repeating the same
-  save is fine. The purchase keeps the last one (`cancellation_revision`), and saving again after a removal has
-  to send it, so a late copy of an earlier request can't erase or bring back a deadline.
+  save is fine. A removal leaves a new one on the purchase (`cancellation_revision`), and saving again
+  has to send it, so a late copy of an earlier request can't erase or bring back a deadline.
 - The `hotel_cancellation_reminders` flag (off) only stops new deadlines. Saved ones can still be changed
   and still remind: turning it off must not silence a reminder someone counts on.
 
@@ -592,6 +592,7 @@ it yet, and the privacy page must say that searched dates are kept for a day bef
 - **A hard limit on requests**, repeats included: 25 with a hotel, 18 without
   (`searchapi.Searches`). A date that fails gives its place to the next if enough are left.
 - A named hotel needs its name and its token. A name alone is a 422, because nothing looks it up.
+  The saved name is the one Google gives the token, and without one the week isn't verified.
 - SearchApi prices one room, so a hotel's total is that times the rooms.
 - **It runs in the worker** (`CompareWeeksWorkflow`), once: its searches are paid for, so one
   cut short is closed with what it had and never started over. Each step is saved, so a page opened

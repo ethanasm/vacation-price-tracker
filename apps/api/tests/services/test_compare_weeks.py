@@ -48,6 +48,7 @@ class Google:
     def __init__(self, fares=None, hotels=3, night=100, lands=1):
         self.fares, self.night, self.lands = fares or {}, night, lands
         self.hotels = [f"H{n}" for n in range(hotels)]
+        self.named = "Hotel {}".format
         self.asked: list[tuple] = []
         #: What to raise, by kind of search or (kind, departure).
         self.fail: dict = {}
@@ -142,7 +143,7 @@ class Client:
         nights = (date.fromisoformat(checkout) - date.fromisoformat(checkin)).days
         each = self.google.night + 10 * self.google.hotels.index(hotel_id)
         small = HotelSeller("Small room", Decimal(1), guests=1)
-        return [small] if self.google.too_small else [small, HotelSeller("Booking.com", Decimal(each * nights), guests=2)]
+        return [small] if self.google.too_small else [small, HotelSeller("Booking.com", Decimal(each * nights), guests=2, hotel=self.google.named(hotel_id))]
 
 
 HOTEL = HotelWish(city="Munich", rooms=2)
@@ -200,6 +201,16 @@ async def test_a_named_hotel_is_the_only_one_asked_about():
     assert google.kinds()["hotel_calendar"] == 1 and "hotel_list" not in google.kinds()
     assert {stay[0] for stay in google.stays} == {"H1"}
     assert [w.hotel.key for w in found.weeks] == ["h2:H1"] * 3
+
+
+@pytest.mark.parametrize(("google_says", "saved"), [("Hotel H1", "Hotel H1"), (None, None)], ids=["named", "unnamed"])
+async def test_a_hotel_goes_by_the_name_google_gives_its_token(google_says, saved):
+    """The traveler's words say another hotel than the token prices."""
+    google = Google()
+    google.named = lambda _: google_says
+    found = await compare(ask(hotel=HotelWish(city="Munich", token="H1", name="Hotel H2")), google.source)
+    assert {w.hotel and w.hotel.name for w in found.weeks} == {saved}
+    assert {w.status for w in found.weeks} == {"verified" if saved else "unavailable"}
 
 
 async def test_an_unknown_price_stays_unknown_and_no_flights_says_so():

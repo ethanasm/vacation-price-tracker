@@ -81,7 +81,7 @@ class HotelWish(BaseModel):
     """A named hotel (``token``), or any in ``city`` with at least ``min_stars``."""
 
     city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    token: str | None = Field(default=None, max_length=300)
+    token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = None
     name: str | None = Field(default=None, max_length=290)  # Its pick key adds a prefix and is 300 at most.
     min_stars: int | None = Field(default=None, ge=1, le=5)
     # The same ranges as a trip's (``schemas.trip``).
@@ -498,10 +498,12 @@ class _Run:
                     break
                 continue
             offer = next((s for s in sellers if not s.too_small(wish.adults_per_room)), None)
-            if offer is not None:
+            # A traveler's own words for a hotel don't prove which one the token is: the seller list says.
+            name = (offer and offer.hotel) or (hotel.name if wish.token is None else None)
+            if offer is not None and name:
                 return HotelStay(
                     token=hotel.token,
-                    name=hotel.name,
+                    name=name,
                     key=property_key(hotel.token),
                     check_in=check_in,
                     check_out=check_out,
