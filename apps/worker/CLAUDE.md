@@ -202,8 +202,8 @@ so a webhook that never arrived locks nobody out and keeps nobody in.
 **Hotel cancellation reminders** (`SendCancellationRemindersWorkflow`, every five minutes,
 `activities/cancellation_reminders.py`). Sends due `cancellation_reminders` rows by email and push, to whichever
 is on, and looks up no price. One channel getting through is enough; when none does, the next run tries again until the deadline.
-When both are due only the 24-hour one goes out. An account whose subscription ended still gets them, and one
-that was turned off doesn't. The text names the deadline, never the time left, because a retry must send Resend the same
+When both are due only the 24-hour one goes out. An account whose subscription ended still gets them (the unsubscribe link and
+its settings stop them), and one that was turned off doesn't. The text names the deadline, never the time left, because a retry must send Resend the same
 words. Events: `reminders.cancellation.run` (counts of due, sent, late, failed), `.refused` and `.missed`, which is an error with
 `alert: urgent` unless the user had every channel off.
 

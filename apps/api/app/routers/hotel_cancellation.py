@@ -14,7 +14,6 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.deps import get_db
-from app.routers.account import require_open_account
 from app.routers.auth import UserResponse, get_current_user
 from app.routers.trip_legs import _owned_trip
 from app.schemas.base import APIResponse
@@ -28,7 +27,7 @@ router = APIRouter(tags=["trips"])
 _PATH = "/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation"
 
 
-@router.put(_PATH, response_model=APIResponse[HotelCancellationOut], dependencies=[Depends(require_open_account)])
+@router.put(_PATH, response_model=APIResponse[HotelCancellationOut])
 async def save_hotel_cancellation(
     trip_id: uuid.UUID,
     purchase_id: uuid.UUID,
@@ -57,7 +56,6 @@ async def save_hotel_cancellation(
     return APIResponse(data=saved)
 
 
-# Open to an account whose subscription ended: its reminders still go out, so it must be able to stop them.
 @router.delete(_PATH, status_code=status.HTTP_204_NO_CONTENT)
 async def remove_hotel_cancellation(
     trip_id: uuid.UUID,
