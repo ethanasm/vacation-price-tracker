@@ -497,3 +497,11 @@ async def test_a_failed_revoke_never_stops_the_deletion(apple):
     assert await apple_auth.revoke(None, user_id) is False
     apple.answer = httpx.Response(500)
     assert await apple_auth.revoke(apple_auth.keep_token(None, "web", "one"), user_id) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("claim", "private"), [("true", True), (True, True), ("false", False), (None, False)])
+async def test_apple_says_whether_the_address_is_hidden(apple, claim, private):
+    apple.claims |= {"is_private_email": claim}
+    found = await apple_auth.exchange_code("code", client_id=settings.apple_app_client_id)
+    assert found.is_private is private

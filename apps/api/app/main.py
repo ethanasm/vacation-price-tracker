@@ -43,6 +43,7 @@ from app.routers import (
     auth,
     billing,
     booking,
+    bundle,
     chat,
     comparisons,
     device_tokens,
@@ -206,6 +207,7 @@ app.include_router(device_tokens.router)
 app.include_router(users.router)
 app.include_router(account.router)
 app.include_router(billing.router)
+app.include_router(bundle.router)
 app.include_router(apple_auth.router)
 app.include_router(review_sign_in.router)
 app.include_router(telemetry.router)

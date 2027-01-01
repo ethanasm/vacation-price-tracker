@@ -48,6 +48,8 @@ class AppleIdentity:
     email: str
     email_verified: bool | None
     refresh_token: str | None = None
+    #: Apple hid the real address and made this one up ("Hide My Email").
+    is_private: bool = False
 
 
 @lru_cache(maxsize=4)
@@ -150,9 +152,10 @@ async def exchange_code(code: str, *, client_id: str, nonce: str | None = None) 
     return AppleIdentity(
         sub=str(claims["sub"]),
         email=email,
-        # Apple sends this as a boolean or as a string.
+        # Apple sends these two as a boolean or as a string.
         email_verified=str(claims.get("email_verified")).lower() == "true" if email else None,
         refresh_token=body.get("refresh_token"),
+        is_private=str(claims.get("is_private_email")).lower() == "true",
     )
 
 
