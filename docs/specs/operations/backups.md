@@ -29,8 +29,11 @@ script is also what removes them.
    `.env.prod`. If it is not set, the log says
    `off-box copy SKIPPED: BACKUP_S3_* is not set` and the run still succeeds.
 3. Deletes dumps older than `BACKUP_RETENTION_DAYS` (default 30): local nightly
-   dumps, local `pre-migrate-*.dump` files (nothing else removes those), and the
-   script's own objects in the bucket. Other files are never touched.
+   dumps, local `pre-migrate-*.dump` files, and the script's own objects in the
+   bucket. Other files are never touched. Each healthy deploy also cuts the
+   deploys' own dumps down to the newest 10 (repo variable
+   `PRE_MIGRATE_BACKUPS_KEEP`), because every deploy adds a full copy. One
+   made by hand with `pnpm prod:db:backup` is not counted or deleted there.
 
 The privacy and account-deletion pages tell users that backups are deleted
 after 30 days. Raising `BACKUP_RETENTION_DAYS`, or keeping dumps anywhere this

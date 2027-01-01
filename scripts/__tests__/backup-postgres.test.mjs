@@ -76,6 +76,8 @@ describe("dump names", () => {
     assert.equal(isPrunableLocalDump("vpt-prod-20261212T093000Z.dump"), true);
     assert.equal(isPrunableLocalDump("pre-migrate-0a1b2c3d.dump"), true);
     assert.equal(isPrunableLocalDump("pre-migrate-20261212T093000Z.dump"), true);
+    // A cut-off one holds user data too.
+    assert.equal(isPrunableLocalDump("pre-migrate-0a1b2c3d.dump.partial"), true);
     assert.equal(isPrunableLocalDump("manual-export.dump"), false);
     assert.equal(isPrunableLocalDump("vpt-prod-20261212T093000Z.dump.partial"), false);
   });

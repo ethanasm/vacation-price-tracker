@@ -71,7 +71,8 @@ Defense-in-depth (`apps/api/app/routers/admin.py`, `core/admin_query.py`):
   (`pnpm prod:db:migrate`); the app no longer auto-creates tables in production
   (Alembic is the source of truth).
 - **Pre-migration backup.** `deploy.yml` runs `pnpm prod:db:backup` (pg_dump,
-  custom format) into `backups/pre-migrate-<sha>-<run>.dump` before every migration. Both run before
+  custom format) into `backups/pre-migrate-<sha>-<run>.dump` before every migration, and
+  keeps the newest 10. Both run before
   the containers are replaced, so if either fails the old version keeps running.
 - **Going back to an older version.** Run the Deploy workflow by hand with that
   commit and tick `skip_migrations`: old code can't read the newer migrations, so
