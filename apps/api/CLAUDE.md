@@ -322,7 +322,8 @@ account is `free` with the limits from before.
   a dearer change gets 503 and nothing is saved. Any route or chat tool that can make a check dearer calls `capacity.measure` before
   the change and `room.check()` before the commit. A change that needs no more than
   before always passes, and so does a pause. Flights count as not picked, because clearing a
-  pick makes a check dearer and is never refused. `trips.capacity_refused` logs which limit it was. Three trips of 9
+  pick makes a check dearer and is never refused. Every limit keeps 5% for repeated searches
+  (`plans.RETRIES_KEPT`). `trips.capacity_refused` logs which limit it was. Three trips of 9
   searches fit a subscriber, three of 10 or two of 14 don't (`tests/services/test_capacity.py`).
 - **The trial** is the store's own (Apple, Stripe), with payment details taken first, so a
   new account pays or starts a trial before it can use the app. `subscriptions.is_trial`
@@ -585,6 +586,7 @@ it yet, and the privacy page must say that searched dates are kept for a day bef
   estimate can't know that, so it counts a night too many after an overnight flight.
 - **A hard limit on requests**, repeats included: 25 with a hotel, 18 without
   (`searchapi.Searches`). A date that fails gives its place to the next if enough are left.
+- A named hotel needs its name and its token. A name alone is a 422, because nothing looks it up.
 - SearchApi prices one room, so a hotel's total is that times the rooms.
 - **It runs in the worker** (`CompareWeeksWorkflow`), once: its searches are paid for, so one
   cut short is closed with what it had and never started over. Each step is saved, so a page opened

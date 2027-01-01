@@ -4,7 +4,7 @@ import asyncio
 import itertools
 import uuid
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.constants import TripStatus
 from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable, TripLimitExceeded
 from app.core.quota import global_budget_used, incr_and_check_global_budget
+from app.core.schedules import daily_runs_before
 from app.models.feature_flag import FeatureFlag
 from app.models.price_snapshot import PriceSnapshot
 from app.models.subscription import Subscription
@@ -529,11 +530,38 @@ async def test_a_refusal_for_this_month_says_when_it_will_fit(api, test_session,
     await spend._hold_allowance(payer, spend.SEARCHAPI, 49 * SEARCH)
     assert api.patch(url, json={"status": "active"}).status_code == 200
     assert api.patch(url, json={"status": "paused"}).status_code == 200
-    for more, days in ((1, 1), (50, 5)):
+    for more, checks in ((1, 1), (50, 5)):
         await spend._hold_allowance(payer, spend.SEARCHAPI, more * SEARCH)
         refused = api.patch(url, json={"status": "active"}).json()["detail"]
         await test_session.rollback()  # As a request's own session does when it ends.
-        assert f"Try again on {NOW + timedelta(days=days):%B %-d}," in refused
+        midnights = (datetime.combine(NOW + timedelta(days=n), time.min, UTC) for n in range(1, 9))
+        fits = next(day for day in midnights if daily_runs_before(day, NOW) == checks)
+        assert f"Try again on {fits:%B %-d}," in refused
+
+
+@pytest.mark.parametrize("hour", [9, 20], ids=["before the day's run", "after it"])
+def test_the_day_named_is_the_first_that_fits_when_a_trip_ends_early(hour):
+    """Three trips of 9, one gone in five days: its checks stop making room then."""
+    now = datetime(2027, 1, 1, hour, tzinfo=UTC)
+    ends = now + timedelta(days=30)
+    others = ((now + timedelta(days=5), 9), (ends + timedelta(days=9), 9))
+
+    def need(checks, at):
+        return capacity._Need(0, 0, 0, 0, 0, 0, checks).until(ends, at)
+
+    room = capacity.Room(None, uuid.uuid4(), capacity._Need(0, 0, 0, 0, 0, 0, others))
+    wanted = capacity._Need(0, 0, 0, 0, 0, 0, (*others, (ends + timedelta(days=9), 9)))
+
+    def fits(left, at):
+        return need(wanted.checks, at) * 1.05 <= left - (need(others, now) - need(others, at))
+
+    for left in range(need(others, now), 620):
+        if fits(left, now):
+            continue
+        day = room._fits_on(wanted, left, ends, now)
+        assert day == ends or (fits(left, day) and fits(left, day + timedelta(hours=18)))
+        before = day - timedelta(days=1)
+        assert before <= now or not fits(left, before)
 
 
 async def test_a_refused_request_never_takes_a_scheduled_checks_place():
