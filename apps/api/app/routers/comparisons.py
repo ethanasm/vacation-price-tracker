@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, status
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError, UnprocessableEntityError
@@ -47,6 +48,8 @@ async def start_comparison(
     """Start comparing, or return the running or recent comparison for the same request."""
     try:
         payload.week_search().window.check()
+        if payload.first_day < date.today():  # A trip can't be made for it, though the calendar still has it.
+            raise WindowError("Pick days that haven't passed.")
     except WindowError as exc:
         raise UnprocessableEntityError(str(exc)) from exc
     row, new = await comparisons.start(db, uuid.UUID(current_user.id), current_user.email, payload)
@@ -101,7 +104,12 @@ async def track_week(
         _pick(week, shape, hotel_prefs)
         row.trips = {**row.trips, week.depart.isoformat(): str(trip.id)}
 
-    trip = await add_trip(db, user_id, _trip_of(row, week, payload), before_save=finish)
+    try:
+        wanted = _trip_of(row, week, payload)
+    except ValidationError as exc:
+        why = "These dates have passed. Compare again." if week.depart < date.today() else "This week can't be saved as a trip."
+        raise UnprocessableEntityError(why) from exc
+    trip = await add_trip(db, user_id, wanted, before_save=finish)
     logger.info(
         "Saved a compared week as a trip",
         extra={
@@ -146,6 +154,6 @@ def _pick(week: Week, shape: TripShape, hotel_prefs: TripHotelPrefs | None) -> N
     for leg, key, flight in zip(shape.legs, week.picks, week.legs, strict=True):
         leg.picked_key, leg.picked_at = key, now
         leg.picked_label = str(flight.get("label") or label_from_key(key))[:200]
-    if hotel_prefs is not None and week.hotel is not None and week.hotel.key:
+    if hotel_prefs is not None and week.hotel is not None and week.hotel.key and len(week.hotel.key) <= 300:
         hotel_prefs.picked_hotel_key = week.hotel.key
         hotel_prefs.picked_hotel_name = week.hotel.name[:300]

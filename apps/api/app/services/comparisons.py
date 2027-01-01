@@ -13,7 +13,7 @@ import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,16 +49,17 @@ class ComparisonNotFound(NotFoundError):
 def search_key(wanted: ComparisonCreate) -> str:
     """Equal for two requests with the same answer: everything asked for, and the price source."""
     search = wanted.week_search().model_dump(mode="json")
-    return hashlib.sha256(json.dumps([PROVIDER_NAME, search], sort_keys=True).encode()).hexdigest()
+    # Checks don't read ``max_stops`` yet, but a trip made from the comparison keeps it.
+    return hashlib.sha256(json.dumps([PROVIDER_NAME, search, wanted.flight_prefs.max_stops], sort_keys=True).encode()).hexdigest()
 
 
 def result_of(row: WeekComparison) -> Comparison | None:
     return None if row.result is None else Comparison.model_validate(row.result)
 
 
-async def _own(session: AsyncSession, user_id: uuid.UUID, *, lock: bool = False) -> list[WeekComparison]:
+def _own(user_id: uuid.UUID) -> Select[tuple[WeekComparison]]:
     """The user's comparisons that can still be opened, newest first."""
-    query = (
+    return (
         select(WeekComparison)
         .where(
             WeekComparison.user_id == user_id,
@@ -67,18 +68,31 @@ async def _own(session: AsyncSession, user_id: uuid.UUID, *, lock: bool = False)
         )
         .order_by(WeekComparison.created_at.desc())
     )
-    return list((await session.execute(query.with_for_update() if lock else query)).scalars())
+
+
+async def _end_lost(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Close the one the worker never finished or never got, whatever its age: no other can start before."""
+    lost = select(WeekComparison.id).where(
+        WeekComparison.user_id == user_id,
+        WeekComparison.status == "running",
+        WeekComparison.created_at < datetime.now(UTC) - LOST,
+    )
+    for comparison_id in (await session.execute(lost)).scalars().all():
+        await close(session, comparison_id)
 
 
 async def find(session: AsyncSession, user_id: uuid.UUID, comparison_id: uuid.UUID, *, lock: bool = False) -> WeekComparison:
-    row = next((row for row in await _own(session, user_id, lock=lock) if row.id == comparison_id), None)
+    await _end_lost(session, user_id)
+    query = _own(user_id).where(WeekComparison.id == comparison_id)
+    row = (await session.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
     if row is None:
         raise ComparisonNotFound()
     return row
 
 
 async def newest(session: AsyncSession, user_id: uuid.UUID) -> WeekComparison | None:
-    return next(iter(await _own(session, user_id)), None)
+    await _end_lost(session, user_id)
+    return (await session.execute(_own(user_id).limit(1))).scalars().first()
 
 
 async def _left(session: AsyncSession, account: Account, searches: int) -> ComparisonsLeft:
@@ -137,12 +151,10 @@ async def start(
         AllowanceUsedUp, DailyLimitReached: its searches aren't there. Nothing was sent.
     """
     now = datetime.now(UTC)
-    for row in await _own(session, user_id):
-        if row.status == "running" and as_utc(row.created_at) < now - LOST:
-            await close(session, row.id)
+    await _end_lost(session, user_id)
     # Holds the user's place until the commit, so the last comparison of a period goes to one request.
     await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
-    key, rows = search_key(wanted), await _own(session, user_id)
+    key, rows = search_key(wanted), (await session.execute(_own(user_id))).scalars().all()
     for row in rows:
         fresh = row.counted and as_utc(row.created_at) > now - FRESH
         if row.search_key == key and (row.status == "running" or fresh):
@@ -154,7 +166,8 @@ async def start(
     searches = wanted.week_search().searches
     subject = await billing_subject(session, user_id, email)
     account = await load_account(session, user_id)
-    if account.period is not None and (await _left(session, account, searches)).left == 0:
+    used = (await _left(session, account, searches)).used
+    if account.plan is not None and account.period is not None and used >= account.plan.comparisons:
         raise AllowanceUsedUp(
             "price_checks",
             max(1, int((account.period[1] - now).total_seconds())),
@@ -256,8 +269,12 @@ async def finish(session: AsyncSession, comparison_id: uuid.UUID, found: Compari
 
 async def close(session: AsyncSession, comparison_id: uuid.UUID) -> None:
     """End one whose run was lost, with what it had found. Commits."""
-    row = await session.get(WeekComparison, comparison_id)
-    if row is None or row.status != "running":
+    # Locked and read again, so that a step saved just now is not lost.
+    query = select(WeekComparison).where(WeekComparison.id == comparison_id, WeekComparison.status == "running")
+    row = (
+        await session.execute(query.with_for_update().execution_options(populate_existing=True))
+    ).scalar_one_or_none()
+    if row is None:
         return
     found = result_of(row) or Comparison()
     for week in found.weeks:

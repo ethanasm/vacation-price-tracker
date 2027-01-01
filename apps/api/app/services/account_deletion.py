@@ -62,7 +62,7 @@ from app.models import (
     WeekComparison,
 )
 from app.services import billing
-from app.services.temporal import cancel_workflows, trip_workflow_ids
+from app.services.temporal import cancel_workflows, comparison_workflow_id, trip_workflow_ids
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +207,8 @@ async def delete_account(db: AsyncSession, user_id: uuid.UUID) -> None:
     apple = (await db.execute(select(User.apple_sub, User.apple_tokens).where(User.id == user_id))).first()
     owned = list((await db.execute(select(Trip.id).where(Trip.user_id == user_id))).scalars())
     workflow_ids = await trip_workflow_ids(db, owned)
+    comparing = select(WeekComparison.id).where(WeekComparison.user_id == user_id, WeekComparison.status == "running")
+    workflow_ids += [comparison_workflow_id(running) for running in (await db.execute(comparing)).scalars()]
     trip_ids = await delete_user_rows(db, user_id)
     if apple is not None and apple.apple_sub:
         await apple_auth.revoke(apple.apple_tokens, str(user_id))

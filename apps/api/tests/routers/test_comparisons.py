@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
@@ -19,6 +19,7 @@ from app.models.user import User
 from app.models.week_comparison import WeekComparison
 from app.routers import comparisons as routes
 from app.routers import trips as trips_module
+from app.schemas import trip as trip_schemas
 from app.services import comparisons
 from app.services.compare_weeks import compare
 from sqlalchemy import func, select
@@ -139,9 +140,10 @@ async def test_a_comparison_starts_once_and_opens_anywhere(api, test_session):
     "change",
     [
         {"nights": 2}, {"nights": 15}, {"last_day": str(FIRST + timedelta(days=60))}, {"last_day": str(FIRST - timedelta(days=1))},
-        {"first_day": "2026-01-01", "last_day": "2026-01-10"}, {"destination": "SFO"}, {"adults": 3}, {"hotel": {"city": ""}},
+        {"first_day": "2026-01-01", "last_day": "2026-01-10"}, {"destination": "SFO"}, {"adults": 3}, {"hotel": {"city": " "}},
+        {"hotel": {"city": "Munich", "token": "t"}},
     ],
-    ids=["short", "long", "61 days", "backwards", "past", "same airport", "no bed", "no city"],
+    ids=["short", "long", "61 days", "backwards", "past", "same airport", "no bed", "no city", "nameless hotel"],
 )  # fmt: skip
 async def test_what_cannot_be_searched_is_refused_before_it_is_saved(api, test_session, change):
     assert api.post(URL, json=_ask(**change)).status_code == 422
@@ -250,6 +252,27 @@ async def test_the_day_must_have_all_its_searches(api, test_session, monkeypatch
     assert api.post(URL, json=_ask()).status_code == 429
 
 
+async def test_a_plan_short_of_searches_is_not_told_it_used_its_comparisons(api, test_session, monkeypatch):
+    await _subscribe(test_session, api.user_id)
+    monkeypatch.setattr(spend._allowances, "used", AsyncMock(return_value=10**9))
+    assert "extra price checks" in api.post(URL, json=_ask()).json()["detail"]
+
+
+async def test_a_day_that_has_passed_is_neither_searched_nor_tracked(api, test_session, monkeypatch):
+    class Later(date):
+        @classmethod
+        def today(cls):
+            return FIRST + timedelta(days=30)
+
+    comparison = await _ran(api, test_session)
+    monkeypatch.setattr(routes, "date", Later)
+    monkeypatch.setattr(trip_schemas, "date", Later)
+    refused = _track(api, comparison)
+    assert (refused.status_code, "have passed" in refused.json()["detail"]) == (422, True)
+    assert "haven't passed" in api.post(URL, json=_ask(nights=8)).json()["detail"]
+    assert await _count(test_session, Trip) == 0
+
+
 async def test_one_that_cannot_be_started_is_closed(api, test_session):
     api.runs.side_effect = TemporalServiceError()
     assert api.post(URL, json=_ask()).status_code >= 500
@@ -285,10 +308,14 @@ async def test_one_cut_short_keeps_what_it_had_priced(api, test_session, caplog)
     assert _track(api, done).json()["data"]["created"] is True
 
 
-async def test_one_lost_by_the_worker_makes_room_for_the_next(api, test_session):
-    row = await test_session.get(WeekComparison, uuid.UUID(_start(api)["id"]))
-    row.created_at = datetime.now(UTC) - comparisons.LOST - timedelta(minutes=1)
+@pytest.mark.parametrize("age", [comparisons.LOST, comparisons.OPEN], ids=["minutes", "a day"])
+async def test_one_lost_by_the_worker_makes_room_for_the_next(api, test_session, age):
+    started = _start(api)
+    row = await test_session.get(WeekComparison, uuid.UUID(started["id"]))
+    row.created_at = datetime.now(UTC) - age - timedelta(minutes=1)
     await test_session.commit()
+    if age == comparisons.LOST:
+        assert _get(api, started)["status"] == "done"  # A page that waits for it isn't left waiting.
     assert _start(api, nights=8)["status"] == "running"
     await test_session.refresh(row)
     assert row.status == "done" and not row.counted
@@ -327,7 +354,7 @@ async def test_equal_requests_have_one_key_and_any_difference_another():
     assert key(flight_prefs={"airlines": ["UA", "LH"]}) == key(flight_prefs={"airlines": ["LH", "UA"]})
     others = [
         key(), key(adults=1), key(nights=8), key(hotel=None), key(hotel={"city": "Munich", "rooms": 2}),
-        key(hotel={"city": "Munich", "token": "t"}), key(hotel={"city": "Munich", "min_stars": 4}),
+        key(hotel={"city": "Munich", "token": "t", "name": "Kama"}), key(hotel={"city": "Munich", "min_stars": 4}),
         key(flight_prefs={"cabin": "business"}), key(flight_prefs={"stops_mode": "nonstop"}),
         key(flight_prefs={"include_basic_fares": True}), key(flight_prefs={"include_agency_fares": True}),
     ]  # fmt: skip

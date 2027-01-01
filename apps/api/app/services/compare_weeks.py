@@ -21,9 +21,9 @@ from collections.abc import Awaitable, Callable, Collection, Coroutine, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from app.clients.searchapi import (
     PROVIDER_NAME,
@@ -80,13 +80,20 @@ class Missed:
 class HotelWish(BaseModel):
     """A named hotel (``token``), or any in ``city`` with at least ``min_stars``."""
 
-    city: str = Field(min_length=1, max_length=200)
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     token: str | None = Field(default=None, max_length=300)
-    name: str | None = Field(default=None, max_length=300)
+    name: str | None = Field(default=None, max_length=290)  # Its pick key adds a prefix and is 300 at most.
     min_stars: int | None = Field(default=None, ge=1, le=5)
     # The same ranges as a trip's (``schemas.trip``).
     rooms: int = Field(default=1, ge=1, le=9)
     adults_per_room: int = Field(default=2, ge=1, le=4)
+
+    @model_validator(mode="after")
+    def named(self) -> HotelWish:
+        """A trip picks its hotel by name, so a token alone could not be tracked."""
+        if self.token is not None and hotel_name_key(self.name or "") is None:
+            raise ValueError("Send the hotel's name with its token.")
+        return self
 
 
 class WeekSearch(BaseModel):

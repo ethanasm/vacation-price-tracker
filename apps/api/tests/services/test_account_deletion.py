@@ -406,7 +406,8 @@ async def test_delete_me_deletes_only_the_caller(client_with_csrf, test_session,
     assert (await test_session.execute(select(User.id))).scalar_one() == keeper.id
     cancelled = [call.args[0] for call in mock_temporal_client.get_workflow_handle.call_args_list]
     assert cancelled[0] == f"price-check-{doomed_trip.id}" and cancelled[1].startswith("fare-sweep-")
-    assert handle.cancel.await_count == len(cancelled) == 2
+    assert cancelled[2].startswith("compare-weeks-")
+    assert handle.cancel.await_count == len(cancelled) == 3
     assert f"refresh:lock:{doomed.id}" in fake_redis.delete.await_args.args
 
     # The deleted account's access token no longer authenticates anything.
