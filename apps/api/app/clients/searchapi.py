@@ -35,6 +35,7 @@ from app.core.errors import GlobalBudgetExceeded
 from app.core.quota import incr_and_check_global_budget
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
+from app.services.compare_dates import Block
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,30 @@ class SearchApiTransientError(SearchApiError):
 
 class SearchApiRateLimitError(SearchApiTransientError):
     """Too many searches this hour, or none left in the plan."""
+
+
+class SearchLimitReached(SearchApiError):
+    """The work this client is for has sent all the searches it may."""
+
+
+class Searches:
+    """How many requests some work may send, repeats included. One made from a ``whole`` uses that one's too."""
+
+    def __init__(self, limit: int, whole: Searches | None = None) -> None:
+        self._limit, self._whole = limit, whole
+        self.used = 0
+
+    @property
+    def left(self) -> int:
+        left = self._limit - self.used
+        return left if self._whole is None else min(left, self._whole.left)
+
+    def take(self) -> None:
+        if self.left <= 0:
+            raise SearchLimitReached("No searches are left for this")
+        self.used += 1
+        if self._whole is not None:
+            self._whole.take()
 
 
 # --------------------------------------------------------------------------- #
@@ -373,6 +398,34 @@ def parse_sellers(data: Mapping[str, Any]) -> SellerList:
     return SellerList(segments=tuple(segments), fares=tuple(fares))
 
 
+def _day(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def parse_flight_calendar(data: Mapping[str, Any]) -> dict[tuple[date, date], Decimal | None]:
+    found: dict[tuple[date, date], Decimal | None] = {}
+    for raw in _dicts(data.get("calendar")):
+        depart, back, price = _day(raw.get("departure")), _day(raw.get("return")), _amount(raw.get("price"))
+        if depart is not None and back is not None and (price is not None or raw.get("has_no_flights") is True):
+            found[depart, back] = price
+    return found
+
+
+def parse_hotel_calendar(data: Mapping[str, Any], nights: int) -> dict[date, Decimal]:
+    found: dict[date, Decimal] = {}
+    for raw in _dicts(data.get("calendar")):
+        check_in, check_out = _day(raw.get("check_in_date")), _day(raw.get("check_out_date"))
+        total = _amount(_dict(raw.get("total_price")).get("extracted_price"))
+        if check_in is None or check_out is None or total is None or raw.get("currency", "USD") != "USD":
+            continue
+        if (check_out - check_in).days == nights:
+            found[check_in] = total
+    return found
+
+
 def insights_json(raw: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """Google's price level and usual range as the snapshot stores them (``schemas.RouteInsights``)."""
     if not raw:
@@ -490,9 +543,16 @@ async def account_use() -> AccountUse | None:
 
 
 class SearchApiClient:
-    def __init__(self, api_key: str | None = None, *, timeout: float = REQUEST_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        timeout: float = REQUEST_TIMEOUT_SECONDS,
+        searches: Searches | None = None,
+    ) -> None:
         self._api_key = api_key
         self._timeout = timeout
+        self._searches = searches
 
     async def _charge_app(self) -> None:
         within, _ = await incr_and_check_global_budget(
@@ -509,6 +569,8 @@ class SearchApiClient:
         key = self._api_key or settings.searchapi_key
         if not key:
             raise SearchApiNotConfigured("SEARCHAPI_KEY is not set")
+        if self._searches is not None:
+            self._searches.take()
         async with spend.paid_call(PROVIDER_NAME) as charge:
             await self._charge_app()  # Second, so a user past their own cap uses none of the shared searches.
             started, answered = time.monotonic(), False
@@ -668,6 +730,24 @@ class SearchApiClient:
         """
         return (await self.list_flights(replace(query, one_ticket=False))).insights
 
+    async def flight_calendar(self, query: FlightQuery, block: Block) -> dict[tuple[date, date], Decimal | None]:
+        """The lowest price of each pair of days in ``block``; None where nothing flies.
+
+        A pair the calendar has no price for is left out: unknown, which is not the same.
+        """
+        params = query.params()
+        del params["sort_by"]
+        params |= {
+            "engine": "google_flights_calendar",
+            "outbound_date": block.depart_from.isoformat(),
+            "return_date": block.return_from.isoformat(),
+            "outbound_date_start": block.depart_from.isoformat(),
+            "outbound_date_end": block.depart_to.isoformat(),
+            "return_date_start": block.return_from.isoformat(),
+            "return_date_end": block.return_to.isoformat(),
+        }
+        return parse_flight_calendar(await self._get(params))
+
     async def search_flights(
         self,
         *,
@@ -804,6 +884,21 @@ class SearchApiClient:
     ) -> list[HotelSeller]:
         """Who sells one hotel for the stay."""
         return parse_hotel_sellers(await self._property(hotel_id, checkin, checkout, adults), adults)
+
+    async def hotel_calendar(
+        self, *, hotel_id: str, first: date, last: date, nights: int, adults: int = 2
+    ) -> dict[date, Decimal]:
+        """One room's price for ``nights`` nights, taxes and fees in, by check-in day. Days without one are left out."""
+        params = {
+            "engine": "google_hotels_price_calendar",
+            "property_token": hotel_id,
+            "check_in_date_start": first.isoformat(),
+            "check_in_date_end": last.isoformat(),
+            "nights": str(nights),
+            "adults": str(adults),
+            "currency": "USD",
+        }
+        return parse_hotel_calendar(await self._get(params), nights)
 
     async def _property(self, hotel_id: str, checkin: str, checkout: str, adults: int) -> dict[str, Any]:
         params = {

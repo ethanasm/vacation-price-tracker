@@ -3,6 +3,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,8 @@ from app.clients.searchapi import (
     SearchApiRateLimitError,
     SearchApiRequestError,
     SearchApiTransientError,
+    Searches,
+    SearchLimitReached,
     Slice,
     insights_json,
     parse_flight_list,
@@ -26,6 +29,7 @@ from app.clients.searchapi import (
 )
 from app.core.config import settings
 from app.core.errors import GlobalBudgetExceeded
+from app.services.compare_dates import Block
 
 REAL_CLIENT = httpx.AsyncClient
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "searchapi"
@@ -484,3 +488,72 @@ async def test_the_accounts_own_count_fails_loudly_and_needs_a_key(wire, monkeyp
         await searchapi.account_use()
     monkeypatch.setattr(settings, "searchapi_key", "")
     assert await searchapi.account_use() is None
+
+
+# -- price calendars and a limit on searches --------------------------------
+
+
+async def test_a_flight_calendar_tells_no_flights_from_an_unknown_price(wire):
+    calendar = [
+        {"departure": "2027-10-01", "return": "2027-10-08", "price": 812, "is_lowest_price": True},
+        {"departure": "2027-10-02", "return": "2027-10-09", "has_no_flights": True},
+        {"departure": "2027-10-03", "return": "2027-10-10"},
+        {"departure": "soon", "return": "2027-10-10", "price": 5},
+    ]
+    sent = wire({"calendar": calendar})
+    block = Block(date(2027, 10, 1), date(2027, 10, 14), date(2027, 10, 8), date(2027, 10, 21))
+    query = ticket_query(
+        "round_trip", [("SFO", "MUC", block.depart_from), ("MUC", "SFO", block.return_from)],
+        adults=2, cabin="economy", max_stops="none", airlines=["UA"],
+    )  # fmt: skip
+    assert await SearchApiClient("k").flight_calendar(query, block) == {
+        (date(2027, 10, 1), date(2027, 10, 8)): Decimal(812),
+        (date(2027, 10, 2), date(2027, 10, 9)): None,
+    }
+    assert sent.params == {
+        "engine": "google_flights_calendar", "flight_type": "round_trip", "currency": "USD", "adults": "2",
+        "travel_class": "economy", "departure_id": "SFO", "arrival_id": "MUC", "stops": "nonstop",
+        "included_airlines": "UA", "separate_tickets": "1", "exclude_basic_economy": "true",
+        "outbound_date": "2027-10-01", "outbound_date_start": "2027-10-01", "outbound_date_end": "2027-10-14",
+        "return_date": "2027-10-08", "return_date_start": "2027-10-08", "return_date_end": "2027-10-21",
+    }  # fmt: skip
+
+
+async def test_a_hotel_calendar_reads_the_whole_stay_and_skips_days_without_a_price(wire):
+    def stay(check_in, check_out, **more):
+        return {"check_in_date": check_in, "check_out_date": check_out, **more}
+
+    total = {"total_price": {"extracted_price": 1400.5}}
+    sent = wire({"calendar": [
+        stay("2027-10-01", "2027-10-08", price_per_night={"extracted_price": 200}, currency="USD", **total),
+        stay("2027-10-02", "2027-10-09"),
+        stay("2027-10-03", "2027-10-10", currency="EUR", **total),
+        stay("2027-10-04", "2027-10-09", currency="USD", **total),
+    ]})  # fmt: skip
+    found = await SearchApiClient("k").hotel_calendar(
+        hotel_id="tok", first=date(2027, 10, 1), last=date(2027, 10, 4), nights=7, adults=2
+    )
+    assert found == {date(2027, 10, 1): Decimal("1400.5")}
+    assert sent.params == {
+        "engine": "google_hotels_price_calendar", "property_token": "tok", "check_in_date_start": "2027-10-01",
+        "check_in_date_end": "2027-10-04", "nights": "7", "adults": "2", "currency": "USD",
+    }  # fmt: skip
+
+
+async def test_a_limit_counts_repeats_and_stops_before_a_search_is_charged(wire):
+    sent = wire((503, {}), (503, {}))
+    whole = Searches(5)
+    part = Searches(2, whole)
+    with pytest.raises(SearchLimitReached):
+        await SearchApiClient("k", searches=part).list_flights(ROUND_TRIP)
+    assert (part.used, part.left, whole.left) == (2, 0, 3)
+    assert len(sent.requests) == sent.charged == 2
+
+
+def test_a_part_stops_when_the_whole_is_used_up():
+    whole = Searches(1)
+    Searches(3, whole).take()
+    other = Searches(3, whole)
+    with pytest.raises(SearchLimitReached):
+        other.take()
+    assert other.used == 0
