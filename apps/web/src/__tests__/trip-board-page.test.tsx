@@ -31,7 +31,7 @@ jest.mock("@/lib/api", () => {
     }
   }
   const trips = Object.fromEntries(
-    ["getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "refresh", "getRefreshStatus"].map(
+    ["getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "excludeOffer", "refresh", "getRefreshStatus"].map(
       (name) => [name, jest.fn()],
     ),
   );
@@ -40,6 +40,7 @@ jest.mock("@/lib/api", () => {
 
 import TripDetailPage from "@/app/trips/[tripId]/page";
 import { ApiError, api } from "@/lib/api";
+import { SLOW_PRICING_MS, SLOW_PRICING_TEXT } from "@/lib/leg-board";
 import { toast } from "sonner";
 
 const calls = api.trips as unknown as Record<string, jest.Mock>;
@@ -496,5 +497,64 @@ describe("the redesigned trip page", () => {
     expect(total()).toBe("$1,850");
     press(/Breakdown/);
     expect(screen.getByRole("dialog")).toHaveTextContent("Flights you bought$1,790");
+  });
+
+  it("closes a sheet or a list on Escape", async () => {
+    await open();
+    press(/Breakdown/);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    press(/Compare 2 ?, SFO/);
+    fireEvent.keyDown(screen.getByTestId("compare-picker"), { key: "Escape" });
+    expect(screen.queryByTestId("compare-picker")).not.toBeInTheDocument();
+  });
+
+  it("opens the price checks from the line that says when the last one was", async () => {
+    await open();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Checked/ })[0]);
+    expect(screen.getByRole("dialog", { name: "Price checks" })).toBeInTheDocument();
+  });
+
+  it("opens the chat from the band and from the phone's bar", async () => {
+    await open();
+    const [band, bar] = screen.getAllByRole("button", { name: "Chat" });
+    fireEvent.click(band);
+    expect(bar).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(bar);
+    expect(band).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("reads the day under the pointer in the history", async () => {
+    await open();
+    press(/Price history/);
+    const graph = screen.getByRole("dialog").querySelector("svg[viewBox]:not(.lucide)") as SVGSVGElement;
+    graph.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect;
+    fireEvent(graph, Object.assign(new MouseEvent("pointermove", { bubbles: true, buttons: 1, clientX: 0 })));
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,610");
+  });
+
+  it("stops tracking a hotel from its details", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /^Hof/, expanded: false }));
+    await act(async () => press("Stop tracking this hotel"));
+    expect(calls.excludeOffer).toHaveBeenCalledWith("t1", "hotel", "h2:Hof");
+  });
+
+  it("tracks the cheapest hotel again", async () => {
+    await open();
+    press(/Compare 2 ?, hotels/);
+    calls.pickHotel.mockResolvedValue(detail({ picked_hotel: null }));
+    await act(async () => press("Track cheapest"));
+    expect(calls.pickHotel).toHaveBeenCalledWith("t1", null);
+  });
+
+  it("says so when a fare takes long to check", async () => {
+    const real = globalThis.setTimeout;
+    const timer = jest
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation(((run: () => void, ms?: number) => real(run, ms === SLOW_PRICING_MS ? 0 : ms)) as typeof setTimeout);
+    await open(detail({ total_price: null, current_flight_price: null }, { status: "pricing", price: null }));
+    expect(await screen.findByText(new RegExp(SLOW_PRICING_TEXT))).toBeInTheDocument();
+    timer.mockRestore();
   });
 });
