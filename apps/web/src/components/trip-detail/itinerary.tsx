@@ -2,7 +2,7 @@
 
 import {
   ArrowRight,
-  BedDouble,
+  Bed,
   ChevronDown,
   ChevronRight,
   Plane,
@@ -397,7 +397,7 @@ export function HotelGroup(props: Readonly<HotelGroupProps>) {
   return (
     <Group
       title="Hotel"
-      icon={<BedDouble />}
+      icon={<Bed />}
       price={price}
       waiting={checking}
       move={move}

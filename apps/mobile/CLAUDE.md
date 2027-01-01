@@ -225,6 +225,14 @@ detail's verdict open `trip/[id]/chat.tsx`, the same `Assistant`
 (`components/chat/assistant.tsx`) as the Chat tab, with the trip's id. Trip detail scrolls as one
 page at every width on both platforms; `CollapsedBar` keeps the total in view.
 
+**The redesigned trip page** is behind `trip_detail_v2` (off). `trip/[id].tsx` keeps the
+data and the saving for both versions and returns `components/trip-detail/trip-board.tsx`
+when the flag is on. Its layout (phone, or the board above or beside the itinerary) is
+`lib/layout/trip-board-layout.ts`, its words and numbers `lib/trip-board.ts`, a copy of
+the web's: change both. Its three gradients are in `gradients.tsx`, the one file the
+style audit lets draw any. iOS drops a modal shown while another fades out, so wait
+`MODAL_CLOSE_MS` between two.
+
 ## Maestro E2E flows
 
 E2E flows live under `e2e/flows/` (added by P4). Maestro selects elements by

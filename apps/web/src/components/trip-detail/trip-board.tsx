@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  CalendarDays,
+  Calendar,
   ChevronDown,
   Clock,
   Ellipsis,
@@ -374,7 +374,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
             </h1>
             <p className={styles.when}>
               <span>
-                <CalendarDays size={17} aria-hidden="true" />
+                <Calendar size={17} aria-hidden="true" />
                 {dateSpan(trip.depart_date, trip.return_date)}
               </span>
               <span>

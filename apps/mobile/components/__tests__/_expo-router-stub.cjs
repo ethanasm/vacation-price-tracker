@@ -9,6 +9,7 @@ const router = {
   },
   replace() {},
   back() {},
+  canGoBack: () => false,
   dismissAll() {},
 };
 

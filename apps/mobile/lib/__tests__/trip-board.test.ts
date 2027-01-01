@@ -35,6 +35,9 @@ import {
   dailyPrices,
   formatFlightTime,
   formatPrice,
+  cabinName,
+  columnLabel,
+  legDay,
 } from '../trip-board';
 
 const point = (day: string, value: number) => ({ day, label: day, value });
@@ -328,5 +331,26 @@ describe('flights', () => {
     assert.equal(isNarrowed({ query: ' ', chips: ['a'] }), true);
     assert.deepEqual(toggleChip(toggleChip([], 'a'), 'a'), []);
     assert.ok(cheapestWaits(20, 'flights')?.includes('all 20 flights'));
+  });
+});
+
+describe('list headings', () => {
+  const ticket = (kind: TripTicketOut['kind']) => ({ kind, leg_ids: ['l1', 'l2'] }) as unknown as TripTicketOut;
+  const leg = (id: string, assumes: string | null = null) =>
+    ({ id, board: { assumes_label: assumes } }) as unknown as TripLegDetail;
+
+  it('says what a listed price is for', () => {
+    assert.equal(columnLabel(leg('l1'), ticket('one_way')), 'One way');
+    assert.equal(columnLabel(leg('l1'), ticket('multi_city')), 'Shared ticket');
+    assert.equal(columnLabel(leg('l1', 'UA 1'), ticket('round_trip')), 'Round trip');
+    assert.equal(columnLabel(leg('l2', 'UA 194'), ticket('round_trip')), 'With UA 194');
+    assert.equal(columnLabel(leg('l2'), ticket('round_trip')), 'Round trip');
+  });
+
+  it('names a day and a cabin', () => {
+    assert.equal(legDay('2027-09-18'), 'Sat Sep 18');
+    assert.equal(cabinName('premium_economy'), 'Premium economy');
+    assert.equal(cabinName(null), 'Economy');
+    assert.equal(cabinName('unknown'), '');
   });
 });
