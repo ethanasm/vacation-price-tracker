@@ -233,7 +233,7 @@ async def test_retry_a_confirmed_week_on_mobile(api, test_engine, test_session, 
 
     # Use a new session per request so an uncommitted save cannot leak into the retry.
     monkeypatch.setattr(deps, "AsyncSessionLocal", async_sessionmaker(test_engine, expire_on_commit=False))
-    monkeypatch.delitem(api.app.dependency_overrides, deps.get_db)
+    api.app.dependency_overrides.pop(deps.get_db)  # The app fixture clears overrides at teardown.
 
     # The comparison already ran. Only the daily checks for the new trip no longer fit.
     with monkeypatch.context() as full:
