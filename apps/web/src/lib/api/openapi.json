@@ -1034,6 +1034,115 @@
         }
       }
     },
+    "/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation": {
+      "put": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Save Hotel Cancellation",
+        "description": "Save until when the booked hotel can be cancelled for free, and whether to remind.\n\nThe user confirms the day, the time and the hotel's time zone. 409 when it was\nchanged since ``revision``; 422 for a time that has passed, doesn't exist that\nnight, or comes twice without saying which.",
+        "operationId": "save_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_put",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          },
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Purchase Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancellationUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_HotelCancellationOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Remove Hotel Cancellation",
+        "description": "Forget the deadline and stop its reminders. Nothing to forget is fine too.",
+        "operationId": "remove_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_delete",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          },
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Purchase Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/trips/{trip_id}/booking-options": {
       "post": {
         "tags": [
@@ -1774,6 +1883,30 @@
         ],
         "title": "APIResponse[ExcludedOffer]"
       },
+      "APIResponse_HotelCancellationOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HotelCancellationOut"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[HotelCancellationOut]"
+      },
       "APIResponse_InsightsResponse_": {
         "properties": {
           "data": {
@@ -2311,6 +2444,71 @@
         ],
         "title": "CabinClass",
         "description": "Flight cabin class options."
+      },
+      "CancellationUpdate": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date",
+            "description": "The last day, where the hotel is"
+          },
+          "time": {
+            "type": "string",
+            "format": "time",
+            "title": "Time",
+            "description": "The time that day, where the hotel is, as HH:MM"
+          },
+          "time_zone": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Time Zone",
+            "description": "The hotel's IANA time zone, such as Europe/Berlin"
+          },
+          "repeated_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeated Time",
+            "description": "Which one is meant, for a time that comes twice the night the clocks go back"
+          },
+          "remind": {
+            "type": "boolean",
+            "title": "Remind",
+            "description": "Whether to remind the user 72 and 24 hours before"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision",
+            "description": "The revision this edit was made from. None for a deadline not saved before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "time",
+          "time_zone",
+          "remind"
+        ],
+        "title": "CancellationUpdate",
+        "description": "Until when the booked hotel can be cancelled for free, as the user read it on the booking."
       },
       "ChatMessageResponse": {
         "properties": {
@@ -3106,6 +3304,79 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HotelCancellationOut": {
+        "properties": {
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Purchase Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "time": {
+            "type": "string",
+            "format": "time",
+            "title": "Time"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "repeated_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeated Time"
+          },
+          "cutoff_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff At",
+            "description": "The same moment in UTC"
+          },
+          "remind": {
+            "type": "boolean",
+            "title": "Remind"
+          },
+          "revision": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision"
+          },
+          "reminders": {
+            "items": {
+              "$ref": "#/components/schemas/ReminderOut"
+            },
+            "type": "array",
+            "title": "Reminders",
+            "description": "The ones still to come, and what became of the others"
+          }
+        },
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "date",
+          "time",
+          "time_zone",
+          "cutoff_at",
+          "remind",
+          "revision",
+          "reminders"
+        ],
+        "title": "HotelCancellationOut"
       },
       "HotelOffer": {
         "properties": {
@@ -4063,6 +4334,40 @@
         "title": "RefreshStatusResponse",
         "description": "Schema for refresh status response."
       },
+      "ReminderOut": {
+        "properties": {
+          "hours_before": {
+            "type": "integer",
+            "title": "Hours Before"
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Due At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReminderStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours_before",
+          "due_at",
+          "status"
+        ],
+        "title": "ReminderOut"
+      },
+      "ReminderStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "sent",
+          "skipped",
+          "missed"
+        ],
+        "title": "ReminderStatus",
+        "description": "What became of a hotel cancellation reminder."
+      },
       "RoomSelectionMode": {
         "type": "string",
         "enum": [
@@ -4974,6 +5279,16 @@
               }
             ],
             "title": "Alert Blocked"
+          },
+          "hotel_cancellation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HotelCancellationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tickets": {
             "items": {

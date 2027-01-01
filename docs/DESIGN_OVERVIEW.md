@@ -129,6 +129,8 @@ erDiagram
     price_snapshots ||--o{ snapshot_leg_offers : "flight list per leg"
     price_snapshots ||--o| notification_outbox : triggers
     trips ||--o{ trip_purchases : "bought side"
+    trip_purchases ||--o| hotel_cancellations : "free until"
+    hotel_cancellations ||--o{ cancellation_reminders : "reminds"
     trips ||--o{ trip_excluded_offers : "removed options"
 ```
 

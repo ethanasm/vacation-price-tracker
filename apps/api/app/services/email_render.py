@@ -137,3 +137,22 @@ def render_withdrawal(*, at: datetime, refunded: bool, site: str) -> str:
     """The proof EU and UK law asks for: what was withdrawn from, and when. ``at`` is in UTC."""
     template = _env.get_template("withdrawal.html.j2")
     return template.render(at=f"{at:%B} {at.day}, {at:%Y} at {at:%H:%M} UTC", refunded=refunded, site=site)
+
+
+def render_cancellation_reminder(
+    *, hotel: str, trip: str, cutoff: str, trip_url: str, unsubscribe_url: str, physical_address: str
+) -> tuple[str, str]:
+    """A booked hotel's cancellation reminder. Returns ``(subject, html)``.
+
+    Says when the deadline is and never how long is left: a retry has to send the same
+    words, and a late one would be wrong about the time left.
+    """
+    html = _env.get_template("cancellation_reminder.html.j2").render(
+        hotel=hotel,
+        trip=trip,
+        cutoff=cutoff,
+        trip_url=trip_url,
+        unsubscribe_url=unsubscribe_url,
+        physical_address=physical_address,
+    )
+    return f"Free cancellation ends {cutoff}", html

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="supported-color-schemes" content="light dark" />
+    <title>Vacation Price Tracker</title>
+    <style>
+      @media (prefers-color-scheme: dark) {
+        .wf-bg { background-color:#111316 !important; }
+        .wf-surface { background-color:#1E2126 !important; }
+        .wf-ink { color:#F4F5F6 !important; }
+        .wf-muted { color:#A9AFB8 !important; }
+        .wf-go { color:#4ADE9B !important; }
+        .wf-line { border-color:#33383F !important; }
+        .wf-btn { background-color:#FFCE00 !important; color:#1B1D21 !important; border-color:#FFCE00 !important; }
+      }
+    </style>
+    <!--[if mso]>
+    <style>body, table, td, p, a, h1, span, strong { font-family:Arial,Helvetica,sans-serif !important; }</style>
+    <![endif]-->
+  </head>
+  <body class="wf-bg" style="margin:0; padding:0; background-color:#EEF0F2; font-family:Arial,Helvetica,sans-serif; color:#1B1D21;">
+    <table role="presentation" class="wf-bg" width="100%" cellpadding="0" cellspacing="0" style="background-color:#EEF0F2; padding:24px 0;">
+      <tr>
+        <td align="center">
+          <table role="presentation" class="wf-surface" width="600" cellpadding="0" cellspacing="0" style="max-width:600px; width:100%; background-color:#FFFFFF; border-radius:8px; overflow:hidden;">
+            <tr>
+              <td style="background-color:#FFCE00; padding:24px 32px;">
+                <h1 style="margin:0; color:#1B1D21; font-size:28px; font-weight:900; line-height:1.15;">Free cancellation ends soon</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 8px;">
+                <p class="wf-ink" style="margin:0 0 16px; font-size:15px; line-height:1.4; font-weight:500; color:#1B1D21;">
+                  By the deadline you saved, you can cancel <strong>{{ hotel }}</strong> for free until
+                  <strong>{{ cutoff }}</strong>.
+                </p>
+                <p class="wf-ink" style="margin:0 0 16px; font-size:15px; line-height:1.4; font-weight:500; color:#1B1D21;">
+                  If you still want the room, there is nothing to do. To cancel it, go to where you booked it: we can't
+                  cancel it for you. Check the time on your booking too, because that is the one that counts.
+                </p>
+                <p class="wf-ink" style="margin:0 0 16px; font-size:15px; line-height:1.4; font-weight:500; color:#1B1D21;">
+                  <a href="{{ trip_url }}" class="wf-ink" style="color:#1B1D21; font-weight:700;">Open {{ trip }}</a>
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td class="wf-muted wf-line" style="padding:20px 32px; border-top:2px solid #D9DDE2; font-size:13px; color:#555B66; line-height:1.5;">
+                <p style="margin:0 0 8px;">
+                  You're receiving this because you asked Vacation Price Tracker to remind you.
+                  <a href="{{ unsubscribe_url }}" class="wf-ink" style="color:#1B1D21; font-weight:700;">Unsubscribe from all our emails</a>.
+                </p>
+                {% if physical_address %}
+                <p style="margin:0;">{{ physical_address }}</p>
+                {% endif %}
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

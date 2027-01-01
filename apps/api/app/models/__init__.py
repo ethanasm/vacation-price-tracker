@@ -3,6 +3,7 @@
 from app.models.conversation import Conversation
 from app.models.device_token import DeviceToken
 from app.models.feature_flag import FeatureFlag
+from app.models.hotel_cancellation import CancellationReminder, HotelCancellation
 from app.models.message import Message
 from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
@@ -19,9 +20,11 @@ from app.models.user_activity_day import UserActivityDay
 from app.models.week_comparison import WeekComparison
 
 __all__ = [
+    "CancellationReminder",
     "Conversation",
     "DeviceToken",
     "FeatureFlag",
+    "HotelCancellation",
     "Message",
     "NotificationOutbox",
     "NotificationRule",

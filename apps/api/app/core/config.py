@@ -121,6 +121,7 @@ class Settings(BaseSettings):
     daily_refresh_cron: str = "0 5 * * *"
     daily_health_cron: str = "0 6 * * *"
     retry_failed_cron: str = "0 9,15 * * *"
+    cancellation_reminders_cron: str = "*/5 * * * *"  # every 5 minutes: hotel cancellation reminders that are due
     delete_chat_records_cron: str = "30 8 * * *"  # 08:30 UTC daily: Langfuse records of deleted accounts, and old ones
 
     # Email Notifications

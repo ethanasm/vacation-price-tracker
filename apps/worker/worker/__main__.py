@@ -14,6 +14,7 @@ from temporalio.worker.workflow_sandbox import (
     SandboxRestrictions,
 )
 
+from worker.activities.cancellation_reminders import send_cancellation_reminders_activity
 from worker.activities.chat_records import delete_chat_records_activity
 from worker.activities.compare_weeks import close_comparison_activity, compare_weeks_activity
 from worker.activities.fare_history import price_more_combinations_activity, sweep_should_wait_activity
@@ -48,8 +49,10 @@ from worker.schedule_bootstrap import (
     ensure_daily_health_schedule,
     ensure_daily_refresh_schedule,
     ensure_recheck_schedule,
+    ensure_reminders_schedule,
     ensure_retry_schedule,
 )
+from worker.workflows.cancellation_reminders import SendCancellationRemindersWorkflow
 from worker.workflows.compare_weeks import CompareWeeksWorkflow
 from worker.workflows.delete_chat_records import DeleteChatRecordsWorkflow
 from worker.workflows.fare_sweep import FareSweepWorkflow
@@ -70,6 +73,7 @@ async def main() -> None:
     await ensure_retry_schedule(client)
     await ensure_recheck_schedule(client)
     await ensure_chat_records_schedule(client)
+    await ensure_reminders_schedule(client)
     logging.getLogger(__name__).info(
         "Worker starting",
         extra={
@@ -107,6 +111,7 @@ def _worker(client: Client) -> Worker:
             RetryFailedChecksWorkflow,
             RecheckSubscriptionsWorkflow,
             DeleteChatRecordsWorkflow,
+            SendCancellationRemindersWorkflow,
             CompareWeeksWorkflow,
         ],
         activities=[
@@ -133,6 +138,7 @@ def _worker(client: Client) -> Worker:
             run_health_check_activity,
             recheck_subscriptions_activity,
             delete_chat_records_activity,
+            send_cancellation_reminders_activity,
             compare_weeks_activity,
             close_comparison_activity,
         ],

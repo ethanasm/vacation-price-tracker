@@ -34,6 +34,10 @@ CHAT_RECORDS_SCHEDULE_ID = "delete-chat-records"
 CHAT_RECORDS_WORKFLOW_NAME = "DeleteChatRecordsWorkflow"
 CHAT_RECORDS_WORKFLOW_ID = "delete-chat-records-run"
 
+REMINDERS_SCHEDULE_ID = "send-cancellation-reminders"
+REMINDERS_WORKFLOW_NAME = "SendCancellationRemindersWorkflow"
+REMINDERS_WORKFLOW_ID = "send-cancellation-reminders-run"
+
 logger = logging.getLogger(__name__)
 
 
@@ -120,3 +124,13 @@ async def ensure_chat_records_schedule(client: Client) -> None:
     cron = settings.delete_chat_records_cron
     schedule = _build_schedule(CHAT_RECORDS_WORKFLOW_NAME, CHAT_RECORDS_WORKFLOW_ID, cron)
     await _create_or_update_schedule(client, CHAT_RECORDS_SCHEDULE_ID, schedule, cron)
+
+
+async def ensure_reminders_schedule(client: Client) -> None:
+    """Create/update the schedule that sends hotel cancellation reminders (idempotent).
+
+    Made whatever the flag says: with it off nobody can add a deadline, and the ones saved before still count.
+    """
+    cron = settings.cancellation_reminders_cron
+    schedule = _build_schedule(REMINDERS_WORKFLOW_NAME, REMINDERS_WORKFLOW_ID, cron)
+    await _create_or_update_schedule(client, REMINDERS_SCHEDULE_ID, schedule, cron)

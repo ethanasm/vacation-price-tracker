@@ -40,8 +40,10 @@ from app.core.cache_keys import CacheKeys
 from app.core.errors import BillingUnavailable
 from app.db.redis import redis_client
 from app.models import (
+    CancellationReminder,
     Conversation,
     DeviceToken,
+    HotelCancellation,
     Message,
     NotificationOutbox,
     NotificationRule,
@@ -81,6 +83,8 @@ USER_OWNED_TABLES: tuple[str, ...] = (
     TripFlightPrefs.__tablename__,
     TripHotelPrefs.__tablename__,
     TripExcludedOffer.__tablename__,
+    CancellationReminder.__tablename__,
+    HotelCancellation.__tablename__,
     TripPurchase.__tablename__,
     Trip.__tablename__,
     Message.__tablename__,
@@ -103,6 +107,8 @@ _TRIP_CHILD_MODELS = (
     TripFlightPrefs,
     TripHotelPrefs,
     TripExcludedOffer,
+    CancellationReminder,
+    HotelCancellation,
     TripPurchase,
 )
 
