@@ -126,6 +126,7 @@ async def test_confirmed_route_replay_and_other_client_read(
     assert replay.json()["data"]["id"] == trip_id
     changed = writer.post("/v1/trips", json=payload | {"adults": 3}, headers=headers)
     assert changed.status_code == 409
+    assert changed.json()["detail"] == "Idempotency key conflict"
     start.assert_awaited_once()
     test_session.expire_all()
     response = reader.get(f"/v1/trips/{trip_id}")
