@@ -33,6 +33,8 @@ class TripPurchase(SQLModel, table=True):
     purchased_on: date = Field(sa_column=Column(Date, nullable=False))
     label: str = Field(sa_column=Column(Text, nullable=False))
     offer_key: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    #: The last revision of the hotel's cancellation deadline, kept after it is removed (``services/hotel_cancellation.py``).
+    cancellation_revision: uuid.UUID | None = Field(default=None, nullable=True)
     created_at: datetime = Field(
         sa_column=Column(
             DateTime(timezone=True),

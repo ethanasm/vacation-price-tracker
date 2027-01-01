@@ -199,7 +199,8 @@ export interface paths {
         put?: never;
         /**
          * Logout
-         * @description Logs the user out by clearing cookies and invalidating the refresh token.
+         * @description Ends one session: clears the cookies and revokes the refresh token. Web sends it
+         *     in the cookie, the app in the body (``{"refresh_token": ...}``).
          */
         post: operations["logout_v1_auth_logout_post"];
         delete?: never;
@@ -550,6 +551,8 @@ export interface paths {
         /**
          * Remove Hotel Cancellation
          * @description Forget the deadline and stop its reminders. Nothing to forget is fine too.
+         *
+         *     409 when it was changed since ``revision``.
          */
         delete: operations["remove_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_delete"];
         options?: never;
@@ -1234,7 +1237,7 @@ export interface components {
             remind: boolean;
             /**
              * Revision
-             * @description The revision this edit was made from. None for a deadline not saved before
+             * @description The revision this edit was made from, or the purchase's `cancellation_revision` after a removal. None only when none was ever saved
              */
             revision?: string | null;
         };
@@ -2079,6 +2082,11 @@ export interface components {
             label: string;
             /** Offer Key */
             offer_key?: string | null;
+            /**
+             * Cancellation Revision
+             * @description Send it as `revision` to save a cancellation deadline again after one was removed
+             */
+            cancellation_revision?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3673,7 +3681,9 @@ export interface operations {
     };
     remove_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_delete: {
         parameters: {
-            query?: never;
+            query: {
+                revision: string;
+            };
             header?: never;
             path: {
                 trip_id: string;

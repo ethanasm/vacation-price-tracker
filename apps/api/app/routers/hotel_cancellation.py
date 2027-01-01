@@ -60,12 +60,16 @@ async def save_hotel_cancellation(
 async def remove_hotel_cancellation(
     trip_id: uuid.UUID,
     purchase_id: uuid.UUID,
+    revision: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """Forget the deadline and stop its reminders. Nothing to forget is fine too."""
+    """Forget the deadline and stop its reminders. Nothing to forget is fine too.
+
+    409 when it was changed since ``revision``.
+    """
     trip = await _owned_trip(db, trip_id, current_user)
-    if await remove_cancellation(db, trip.id, purchase_id):
+    if await remove_cancellation(db, trip.id, purchase_id, revision):
         logger.info(
             "Removed a hotel's cancellation deadline",
             extra={"event": "reminders.cancellation.removed", "trip_id": str(trip_id)},

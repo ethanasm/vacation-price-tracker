@@ -239,7 +239,7 @@
           "auth"
         ],
         "summary": "Logout",
-        "description": "Logs the user out by clearing cookies and invalidating the refresh token.",
+        "description": "Ends one session: clears the cookies and revokes the refresh token. Web sends it\nin the cookie, the app in the body (``{\"refresh_token\": ...}``).",
         "operationId": "logout_v1_auth_logout_post",
         "responses": {
           "200": {
@@ -1102,7 +1102,7 @@
           "trips"
         ],
         "summary": "Remove Hotel Cancellation",
-        "description": "Forget the deadline and stop its reminders. Nothing to forget is fine too.",
+        "description": "Forget the deadline and stop its reminders. Nothing to forget is fine too.\n\n409 when it was changed since ``revision``.",
         "operationId": "remove_hotel_cancellation_v1_trips__trip_id__purchases__purchase_id__cancellation_delete",
         "parameters": [
           {
@@ -1123,6 +1123,16 @@
               "type": "string",
               "format": "uuid",
               "title": "Purchase Id"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Revision"
             }
           }
         ],
@@ -2497,7 +2507,7 @@
               }
             ],
             "title": "Revision",
-            "description": "The revision this edit was made from. None for a deadline not saved before"
+            "description": "The revision this edit was made from, or the purchase's `cancellation_revision` after a removal. None only when none was ever saved"
           }
         },
         "type": "object",
@@ -4189,6 +4199,19 @@
               }
             ],
             "title": "Offer Key"
+          },
+          "cancellation_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancellation Revision",
+            "description": "Send it as `revision` to save a cancellation deadline again after one was removed"
           },
           "created_at": {
             "type": "string",

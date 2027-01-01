@@ -38,6 +38,7 @@ class BoughtSide:
     label: str
     offer_key: str | None
     created_at: datetime
+    cancellation_revision: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ def bought_side(row: TripPurchase) -> BoughtSide:
         label=row.label,
         offer_key=row.offer_key,
         created_at=row.created_at,
+        cancellation_revision=row.cancellation_revision,
     )
 
 

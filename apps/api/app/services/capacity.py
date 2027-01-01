@@ -12,7 +12,6 @@ Only a change that needs more than before is refused, so nobody is kept from mak
 from __future__ import annotations
 
 import logging
-import math
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -50,6 +49,12 @@ class _Need:
     #: The whole app's and the owner's own, for the checks that are still to run today.
     due_app: int
     due_own: int
+    #: Each trip's last moment to check, and the searches of one check.
+    checks: tuple[tuple[datetime, int], ...] = ()
+
+    def until(self, end: datetime, now: datetime) -> int:
+        """Searches that the checks between ``now`` and ``end`` take."""
+        return sum(daily_runs_before(min(end, over), now) * searches for over, searches in self.checks)
 
 
 def _with_repeats(searches: int) -> float:
@@ -58,6 +63,7 @@ def _with_repeats(searches: int) -> float:
 
 async def _need(session: AsyncSession, account: Account, now: datetime) -> _Need:
     period = rest = 0
+    checks: list[tuple[datetime, int]] = []
     if account.plan is not None and account.period is not None:
         start, end = account.period
         whole = now + (end - start if account.state == "trial" else MONTH)
@@ -66,10 +72,11 @@ async def _need(session: AsyncSession, account: Account, now: datetime) -> _Need
             # Counted daily even for a trip on spaced checks, which comes within the daily ones later.
             period += daily_runs_before(min(whole, over), now) * searches
             rest += daily_runs_before(min(end, over), now) * searches
+            checks.append((over, searches))
     tracked = await tracked_trips(session, now)
     day = 0 if account.exempt else sum(trip.most for trip in tracked if trip.user_id == account.user_id)
     due_app, due_own = await due_today(session, tracked, account.user_id, now)
-    return _Need(period, rest, day, sum(trip.most for trip in tracked), due_app, 0 if account.exempt else due_own)
+    return _Need(period, rest, day, sum(trip.most for trip in tracked), due_app, 0 if account.exempt else due_own, tuple(checks))
 
 
 async def _left(session: AsyncSession, account: Account, now: datetime) -> int | None:
@@ -106,7 +113,7 @@ class Room:
                 )
         if account.period is not None and need.rest > self.before.rest:
             left = await _left(self.session, account, now)
-            if left is not None and need.rest > left:
+            if left is not None and _with_repeats(need.rest) > left:
                 self._refuse("rest", need)
                 raise TripLimitExceeded(
                     "Your plan's price checks left this month don't cover this every day. "
@@ -123,10 +130,11 @@ class Room:
             await self._check_today(need, exempt=account.exempt)
 
     def _fits_on(self, need: _Need, left: int, ends: datetime, now: datetime) -> datetime:
-        """When the change can be made: each day it waits, it needs its own checks of one day less."""
-        more = need.day - self.before.day
-        days = math.ceil((need.rest - left) / more) if more > 0 else MONTH.days
-        return min(now + timedelta(days=days), ends)
+        """The first day the change can be made at any hour: until then only the trips as they were are checked."""
+        day = datetime.combine(now + timedelta(days=1), time.min, UTC)
+        while day < ends and _with_repeats(need.until(ends, day)) > left - self.before.until(day, now):
+            day += timedelta(days=1)
+        return min(day, ends)
 
     async def _check_today(self, need: _Need, *, exempt: bool) -> None:
         """Refuse when what is left of today, after refreshes and chat, can't pay for the checks still to run."""
