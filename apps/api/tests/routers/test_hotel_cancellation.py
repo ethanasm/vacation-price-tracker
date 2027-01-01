@@ -191,6 +191,7 @@ async def test_a_deadline_in_the_past_is_refused_but_an_old_one_can_be_switched_
     [
         {"time_zone": "Europe/Atlantis"},
         {"time_zone": "EST"},
+        {"time_zone": "Etc/GMT+5"},
         {"time_zone": "../../etc/passwd"},
         {"time": "18:00:30"},
         {"time": "18:00+02:00"},

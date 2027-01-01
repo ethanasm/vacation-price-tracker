@@ -70,6 +70,8 @@ class CancellationReminder(SQLModel, table=True):
     )
     #: Why it is not sent: the last failed try while pending, or what closed it.
     reason: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    #: Runs that got through on one channel only, or may have. After a few of them it is closed as sent.
+    partial_tries: int = Field(default=0, sa_column=Column(SmallInteger, server_default="0", nullable=False))
     claimed_by: uuid.UUID | None = Field(default=None, nullable=True)
     claimed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     email_sent_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))

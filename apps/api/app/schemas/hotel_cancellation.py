@@ -14,8 +14,8 @@ _FURTHEST = dt.timedelta(days=3 * 365)
 
 @cache
 def _zones() -> frozenset[str]:
-    # A place, never "localtime" or an old alias like "EST": the reminder names it.
-    return frozenset(name for name in available_timezones() if "/" in name) | {"UTC"}
+    # A place, because the reminder names it: no "localtime", no "EST", and no "Etc/GMT+5", which is UTC-5.
+    return frozenset(name for name in available_timezones() if "/" in name and not name.startswith("Etc/")) | {"UTC"}
 
 
 class CancellationUpdate(BaseModel):
@@ -70,4 +70,4 @@ class HotelCancellationOut(BaseModel):
     cutoff_at: dt.datetime = Field(description="The same moment in UTC")
     remind: bool
     revision: uuid.UUID
-    reminders: list[ReminderOut] = Field(description="The ones still to come and the ones already sent")
+    reminders: list[ReminderOut] = Field(description="The ones still to come, and what became of the others")

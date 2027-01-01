@@ -6,8 +6,9 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
-from app.clients.email import EmailSendError
+from app.clients.email import EmailConfigError, EmailSendError
 from app.core.feature_flags import FeatureFlags, set_feature_flag
 from app.models import CancellationReminder, DeviceToken, HotelCancellation, Trip, TripPurchase, User
 from sqlmodel import select
@@ -151,37 +152,90 @@ async def test_nothing_goes_out_after_the_deadline(worker_db, booked, clock, ema
     clock.now = CUTOFF
     assert await _run() == {"due": 2, "skipped": 1, "missed": 1}
     assert not email.await_count and not push.await_count
-    assert await _states(worker_db) == {72: ("skipped", "later_one_due"), 24: ("missed", "not_running")}
+    assert await _states(worker_db) == {72: ("skipped", "later_one_due"), 24: ("missed", "unknown")}
     [missed] = [record for record in caplog.records if getattr(record, "event", "") == "reminders.cancellation.missed"]
-    assert (missed.levelno, missed.alert, missed.reason) == (logging.ERROR, "urgent", "not_running")
+    assert (missed.levelno, missed.alert, missed.reason) == (logging.ERROR, "urgent", "unknown")
+
+
+async def test_a_failed_channel_is_tried_again_alone(worker_db, booked, email, push):
+    email.side_effect = [EmailSendError("down", 500), {"id": "x"}]
+    assert await _run() == {"due": 1, "partial": 1}
+    assert (await _states(worker_db))[72] == ("pending", "email_failed")
+    assert await _run() == {"due": 1, "sent": 1}
+    assert (email.await_count, push.await_count) == (2, 1)
+    assert len({call.kwargs["idempotency_key"] for call in email.await_args_list}) == 1
+    row = (await _rows(worker_db))[72]
+    assert row.email_sent_at and row.push_sent_at
+
+
+async def test_one_channel_is_enough_when_the_other_keeps_failing(worker_db, booked, email, push):
+    push.side_effect = ExpoPushError("down")
+    assert [await _run() for _ in range(4)] == [
+        {"due": 1, "partial": 1},
+        {"due": 1, "partial": 1},
+        {"due": 1, "sent": 1},
+        {"due": 0},
+    ]
+    assert (email.await_count, push.await_count) == (1, 3)
+    assert (await _states(worker_db))[72] == ("sent", "push_refused")
+
+
+@pytest.mark.parametrize("answer", [ExpoPushUnanswered("slow"), []])
+async def test_a_push_nobody_answered_about_is_repeated_a_few_times(worker_db, booked, email, push, answer):
+    await _change(worker_db, User, email_notifications_enabled=False)
+    push.side_effect = [answer, [{"status": "ok"}]]
+    assert await _run() == {"due": 1, "partial": 1}
+    assert (await _states(worker_db))[72] == ("pending", "push_unanswered")
+    assert await _run() == {"due": 1, "sent": 1}
+    assert await _states(worker_db) == {72: ("sent", None), 24: ("pending", None)}
+
+
+async def test_a_push_never_answered_about_stops_after_three(worker_db, booked, push):
+    await _change(worker_db, User, email_notifications_enabled=False)
+    push.side_effect = ExpoPushUnanswered("slow")
+    for _ in range(5):
+        await _run()
+    assert push.await_count == 3
+    row = (await _rows(worker_db))[72]
+    assert (row.status.value, row.reason, row.push_sent_at) == ("sent", "push_unanswered", None)
+
+
+async def test_when_nothing_gets_through_it_is_tried_until_the_deadline(worker_db, booked, clock, email, push, caplog):
+    clock.now = CUTOFF - timedelta(hours=24)
+    email.side_effect, push.side_effect = EmailSendError("down", 500), ExpoPushError("down")
+    await _run()
+    for _ in range(5):
+        assert await _run() == {"due": 1, "failed": 1}
+    clock.now = CUTOFF
+    assert await _run() == {"due": 1, "missed": 1}
+    assert (await _states(worker_db))[24] == ("missed", "email_failed, push_refused")
+
+
+async def test_one_that_got_through_in_part_is_not_missed(worker_db, booked, clock, email):
+    clock.now = CUTOFF - timedelta(hours=24)
+    email.side_effect = EmailSendError("down", 500)
+    assert await _run() == {"due": 2, "skipped": 1, "partial": 1}
+    clock.now = CUTOFF
+    assert await _run() == {"due": 1, "sent": 1}
+
+
+async def test_an_email_resend_already_took_counts(worker_db, booked, email):
+    """The trip was renamed after a first try whose answer was lost, so the same key has other words."""
+    email.side_effect = EmailSendError("reused", 409)
+    assert await _run() == {"due": 1, "sent": 1}
 
 
 @pytest.mark.parametrize(
-    ("email_error", "push_error", "outcome"),
-    [
-        (EmailSendError("down", 500), None, "sent"),
-        (None, ExpoPushError("down"), "sent"),
-        # It may have gone out, so it is not repeated.
-        (EmailSendError("down", 500), ExpoPushUnanswered("slow"), "sent"),
-        # Resend already took this key with other words: the trip was renamed after the first try.
-        (EmailSendError("reused", 409), ExpoPushError("down"), "sent"),
-        (EmailSendError("down", 500), ExpoPushError("down"), "failed"),
-    ],
-)
-async def test_one_channel_is_enough_and_none_is_tried_again(
-    worker_db, booked, email, push, email_error, push_error, outcome
-):
-    email.side_effect = email_error
-    if push_error:
-        push.side_effect = push_error
-    assert await _run() == {"due": 1, outcome: 1}
-    if outcome == "sent":
-        assert await _run() == {"due": 0}
-        return
-    assert (await _states(worker_db))[72] == ("pending", "send_failed")
-    email.side_effect = None
-    assert await _run() == {"due": 1, "sent": 1}
-    assert len({call.kwargs["idempotency_key"] for call in email.await_args_list}) == 1
+    ("status", "codes", "person"),
+    [(403, None, True), (429, None, False), (500, None, False), (None, ["MessageTooBig"], True),
+     (None, ["MessageRateExceeded"], False), (None, None, False)],
+)  # fmt: skip
+def test_only_a_refusal_that_needs_a_person_alerts(status, codes, person):
+    error = EmailSendError("no", status)
+    if status:
+        error.__cause__ = httpx.HTTPStatusError("no", request=None, response=httpx.Response(status))
+    assert reminders._needs_a_person(error, codes) is person
+    assert reminders._needs_a_person(EmailConfigError("placeholder"), None)
 
 
 async def test_a_phone_that_refuses_it_has_not_got_it(worker_db, booked, email, push):

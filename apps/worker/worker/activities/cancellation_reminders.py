@@ -6,8 +6,10 @@ edit, an opt-out, an account turned off, a later reminder, the deadline itself) 
 after the claim. No price is looked up.
 
 Missing one can cost the user a hotel night, so a reminder that reached nobody is tried
-until the deadline, and one cut off while sending is sent again. Resend drops the second
-email by its key; Expo has no such key, so a phone could then get it twice.
+until the deadline. Each open channel is tracked on its own: one that failed while the other
+got through, and a push Expo never answered about, get ``_PARTIAL_TRIES`` runs. A send cut off
+in the middle is sent again. Resend drops a second email by its key; Expo has no such key, so
+a phone can get a reminder more than once.
 """
 
 import asyncio
@@ -16,8 +18,9 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 
-from app.clients.email import EmailError, EmailSendError, ResendClient
+from app.clients.email import EmailConfigError, EmailError, EmailSendError, ResendClient
 from app.core.admission import may_use_app
 from app.core.config import settings
 from app.core.constants import ReminderStatus
@@ -53,8 +56,17 @@ _CLAIM_LASTS = timedelta(minutes=2)
 #: Sent this long after it was due, a reminder counts as late.
 _LATE = timedelta(minutes=15)
 
+#: How many runs may leave one channel without an answer before the reminder is closed as sent.
+_PARTIAL_TRIES = 3
+
 _NO_CHANNEL = "no_channel"
-_SEND_FAILED = "send_failed"
+
+
+class _Push(StrEnum):
+    TAKEN = "taken"
+    #: Expo may have it. Asking again could repeat it.
+    UNANSWERED = "unanswered"
+    REFUSED = "refused"
 
 
 @dataclass(frozen=True)
@@ -70,6 +82,10 @@ class _Reminder:
     due_at: datetime
     email: str | None
     devices: list[DeviceToken]
+    #: What earlier runs got through on.
+    emailed_at: datetime | None
+    pushed_at: datetime | None
+    partial_tries: int
 
 
 @activity.defn
@@ -123,20 +139,36 @@ async def _remind(reminder_id: uuid.UUID) -> str:
         await _close(reminder_id, claim, reason=_NO_CHANNEL, claimed_by=None, claimed_at=None)
         return _NO_CHANNEL
 
-    emailed = reminder.email is not None and await _send_email(reminder)
-    pushed = bool(reminder.devices) and await _send_push(reminder)
+    emailed_at, pushed_at = reminder.emailed_at, reminder.pushed_at
+    left: list[str] = []
+    unanswered = False
+    if reminder.email is not None and emailed_at is None:
+        if await _send_email(reminder):
+            emailed_at = datetime.now(UTC)
+        else:
+            left.append("email_failed")
+    if reminder.devices and pushed_at is None:
+        push = await _send_push(reminder)
+        if push is _Push.TAKEN:
+            pushed_at = datetime.now(UTC)
+        else:
+            unanswered = push is _Push.UNANSWERED
+            left.append(f"push_{push.value}")
+
+    got_through = bool(emailed_at or pushed_at)
+    tries = reminder.partial_tries + (got_through or unanswered)
+    done = (got_through and not left) or ((got_through or unanswered) and tries >= _PARTIAL_TRIES)
+    values = {
+        "email_sent_at": emailed_at,
+        "push_sent_at": pushed_at,
+        "partial_tries": tries,
+        "reason": ", ".join(left) or None,
+    }
+    if not done:
+        await _close(reminder_id, claim, **values, claimed_by=None, claimed_at=None)
+        return "partial" if got_through or unanswered else "failed"
+    await _close(reminder_id, claim, **values, status=ReminderStatus.SENT)
     now = datetime.now(UTC)
-    if not (emailed or pushed):
-        await _close(reminder_id, claim, reason=_SEND_FAILED, claimed_by=None, claimed_at=None)
-        return "failed"
-    await _close(
-        reminder_id,
-        claim,
-        status=ReminderStatus.SENT,
-        reason=None,
-        email_sent_at=now if emailed else None,
-        push_sent_at=now if pushed else None,
-    )
     late = now - reminder.due_at > _LATE
     logger.info(
         "Sent a cancellation reminder",
@@ -144,8 +176,9 @@ async def _remind(reminder_id: uuid.UUID) -> str:
             "event": "reminders.cancellation.sent",
             "trip_id": str(reminder.trip_id),
             "user_id": str(reminder.user_id),
-            "email": emailed,
-            "push": pushed,
+            "email": emailed_at is not None,
+            "push": pushed_at is not None,
+            "reason": values["reason"],
             "late": late,
         },
     )
@@ -210,11 +243,15 @@ async def _load(reminder_id: uuid.UUID, claim: uuid.UUID) -> _Reminder | str:
         email = await _email_address(session, user)
         devices = await _devices(session, user)
 
+    over = as_utc(cancellation.cutoff_at) <= now
+    if (later is not None or over) and (row.email_sent_at or row.push_sent_at):
+        await _close(row.id, claim, status=ReminderStatus.SENT)
+        return "sent"  # The channel still missing has run out of time.
     if later is not None:
         return await _skip(row, claim, "later_one_due")
     if not may_use_app(email=user.email, approved=user.approved):
         return await _skip(row, claim, "account_off")
-    if as_utc(cancellation.cutoff_at) <= now:
+    if over:
         return await _miss(row, claim)
     return _Reminder(
         id=row.id,
@@ -226,6 +263,9 @@ async def _load(reminder_id: uuid.UUID, claim: uuid.UUID) -> _Reminder | str:
         due_at=as_utc(row.due_at),
         email=email,
         devices=devices,
+        emailed_at=row.email_sent_at,
+        pushed_at=row.push_sent_at,
+        partial_tries=row.partial_tries,
     )
 
 
@@ -236,7 +276,7 @@ async def _skip(row: CancellationReminder, claim: uuid.UUID, reason: str) -> str
 
 async def _miss(row: CancellationReminder, claim: uuid.UUID) -> str:
     """The deadline passed unannounced. Someone may have lost money, unless nothing of theirs was switched on."""
-    reason = row.reason or "not_running"
+    reason = row.reason or "unknown"  # No run got as far as an answer.
     await _close(row.id, claim, status=ReminderStatus.MISSED, reason=reason)
     unreachable = reason == _NO_CHANNEL
     logger.log(
@@ -299,19 +339,22 @@ async def _send_email(reminder: _Reminder) -> bool:
     return True
 
 
-async def _send_push(reminder: _Reminder) -> bool:
-    """Whether a phone got it. One that may have gone out counts: a second copy can't be told from the first."""
+async def _send_push(reminder: _Reminder) -> _Push:
+    """What Expo said. Taken once it accepted the reminder for one phone."""
     messages = [_message(device, reminder) for device in reminder.devices]
     try:
         tickets = await ExpoPushClient().send(messages)
     except ExpoPushError as exc:
         _log_refused(reminder, "push", exc)
-        return isinstance(exc, ExpoPushUnanswered)
+        return _Push.UNANSWERED if isinstance(exc, ExpoPushUnanswered) else _Push.REFUSED
     await _prune_dead_tokens(_dead_tokens_from_tickets(messages, tickets))
-    refused = [code for code in _ticket_errors(tickets) if code != "DeviceNotRegistered"]
+    errors = _ticket_errors(tickets)
+    refused = sorted({code for code in errors if code != "DeviceNotRegistered"})
     if refused:
-        _log_refused(reminder, "push", None, sorted(set(refused)))
-    return len(_ticket_errors(tickets)) < len(messages)
+        _log_refused(reminder, "push", None, refused)
+    if any(isinstance(ticket, dict) and ticket.get("status") == "ok" for ticket in tickets):
+        return _Push.TAKEN
+    return _Push.REFUSED if len(errors) == len(messages) else _Push.UNANSWERED
 
 
 def _message(device: DeviceToken, reminder: _Reminder) -> ExpoPushMessage:
@@ -325,6 +368,16 @@ def _message(device: DeviceToken, reminder: _Reminder) -> ExpoPushMessage:
     return message
 
 
+def _needs_a_person(exc: Exception | None, codes: list[str] | None) -> bool:
+    """Whether trying again can't help: a wrong key or sender, or a message the service won't take."""
+    if isinstance(exc, EmailConfigError):
+        return True
+    answer = getattr(exc.__cause__, "response", None) if exc else None
+    if answer is not None:
+        return 400 <= answer.status_code < 500 and answer.status_code not in (408, 429)
+    return any(code != "MessageRateExceeded" for code in codes or [])
+
+
 def _log_refused(reminder: _Reminder, channel: str, exc: Exception | None, codes: list[str] | None = None) -> None:
     logger.warning(
         "A cancellation reminder was refused",
@@ -335,6 +388,6 @@ def _log_refused(reminder: _Reminder, channel: str, exc: Exception | None, codes
             "trip_id": str(reminder.trip_id),
             "user_id": str(reminder.user_id),
             "error_codes": codes,
-            "alert": "action",
+            "alert": "action" if _needs_a_person(exc, codes) else None,
         },
     )

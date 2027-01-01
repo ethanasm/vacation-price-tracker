@@ -48,6 +48,7 @@ def upgrade() -> None:
         sa.Column("due_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("status", sa.String(20), server_default="pending", nullable=False),
         sa.Column("reason", sa.Text(), nullable=True),
+        sa.Column("partial_tries", sa.SmallInteger(), server_default="0", nullable=False),
         sa.Column("claimed_by", sa.Uuid(), nullable=True),
         sa.Column("claimed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("email_sent_at", sa.DateTime(timezone=True), nullable=True),
