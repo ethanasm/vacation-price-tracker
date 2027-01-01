@@ -691,6 +691,27 @@ test('undoPurchase passes a 404 through as ApiError', async () => {
   );
 });
 
+test('a cancellation deadline is PUT, and DELETEd by its revision', async () => {
+  const seen: [string, string, unknown][] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      seen.push([init?.method ?? 'GET', String(url), init?.body ? JSON.parse(String(init.body)) : null]);
+      return init?.method === 'PUT' ? jsonResponse({ data: {} }) : new Response(null, { status: 204 });
+    },
+  });
+  const body = { date: '2027-09-18', time: '18:00', time_zone: 'Europe/Berlin', remind: true, revision: null };
+  await client.saveCancellation('t1', 'p/1', body);
+  await client.removeCancellation('t1', 'p/1', 'r 1');
+  const path = 'https://api.test/v1/trips/t1/purchases/p%2F1/cancellation';
+  assert.deepEqual(seen, [
+    ['PUT', path, body],
+    ['DELETE', `${path}?revision=r%201`, null],
+  ]);
+});
+
 test('getInsights GETs /v1/insights with the bearer token and unwraps the envelope', async () => {
   let seenUrl = '';
   let seenMethod = '';

@@ -6,7 +6,7 @@
  * A bought side is absent server-side (no prices, no offers, its tracking flag
  * off), so these helpers only deal with the purchase record itself.
  */
-import type { Purchase, PurchaseCreate, PurchaseKind } from "@/lib/api";
+import type { CancellationUpdate, Purchase, PurchaseCreate, PurchaseKind } from "@/lib/api";
 import { dayNumber } from "@/lib/chart-scale";
 import { formatDayLabel } from "@/lib/price-history";
 
@@ -72,6 +72,39 @@ export function purchaseRecordLine(purchase: Purchase): string {
 /** `Flights bought · $512`, the chart marker's label. */
 export function purchaseMarkerLabel(purchase: Purchase): string {
   return `${PURCHASE_COPY[purchase.kind].record} · ${formatMoney(purchase.price)}`;
+}
+
+/** The redesigned trip page's words for buying a side. Shared with mobile; keep identical. */
+export const BOUGHT_COPY = {
+  flight: {
+    tab: "Flights",
+    open: "Mark flights as bought",
+    marked: "Flights marked as bought",
+    undo: "This removes the flights receipt. Price checks resume. Your booking stays with the seller.",
+  },
+  hotel: {
+    tab: "Hotel",
+    open: "Mark hotel as bought",
+    marked: "Hotel marked as bought",
+    undo: "This removes the hotel receipt and any cancellation reminders. Price checks resume. Your booking stays with the seller.",
+  },
+} as const satisfies Record<PurchaseKind, Record<string, string>>;
+
+/** `Bought Mar 1 · $1,850`, a bought side's chip. */
+export function boughtChip(purchase: Purchase): string {
+  return `Bought ${formatDayLabel(purchase.purchased_on)} · ${formatMoney(purchase.price)}`;
+}
+
+/** What marking `kind` changes, said before it is saved. `others` are the sides still tracked after it. */
+export function marksLine(others: readonly PurchaseKind[]): string {
+  const [left] = others;
+  if (!left) return "No booking is made. Price checks stop for this trip.";
+  return `No booking is made. ${left === "flight" ? "Flights stay tracked." : "The hotel stays tracked."}`;
+}
+
+/** What was paid across every purchase. */
+export function paidTotal(purchases: readonly Purchase[]): number {
+  return paidInCents(purchases) / 100;
 }
 
 function paidInCents(purchases: readonly Purchase[]): number {
@@ -223,6 +256,7 @@ export function purchaseBody(
   kind: PurchaseKind,
   draft: PurchaseDraft,
   offerKey: string | null | undefined,
+  cancellation?: CancellationUpdate | null,
 ): PurchaseCreate {
   const body: PurchaseCreate = {
     kind,
@@ -231,6 +265,7 @@ export function purchaseBody(
     label: draft.label.trim(),
   };
   if (offerKey) body.offer_key = offerKey;
+  if (cancellation) body.cancellation = cancellation;
   return body;
 }
 

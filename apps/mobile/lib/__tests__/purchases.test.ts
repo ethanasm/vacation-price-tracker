@@ -4,12 +4,14 @@ import type { ChartPoint } from '../aurora';
 import type { Purchase } from '../api/client';
 import { ApiError, NetworkError } from '../api/errors';
 import {
+  BOUGHT_COPY,
   MARK_COPY,
   MARK_FAILED_TITLE,
   MARKED_MESSAGE,
   UNDO_FAILED_TITLE,
   UNDONE_MESSAGE,
   PURCHASE_MIN_DATE,
+  boughtChip,
   boughtSides,
   closesMarkSheet,
   orderedPurchases,
@@ -20,6 +22,7 @@ import {
   isUndoGone,
   markerLabelPlacement,
   markPrefill,
+  marksLine,
   markableSides,
   nothingLeftToTrack,
   paidTotal,
@@ -432,5 +435,22 @@ describe('markerLabelPlacement', () => {
     assert.equal(markerLabelPlacement(100, 320, 2, plotBottom).bottom, 54);
     // Larger text makes the labels taller, so the step grows with them.
     assert.equal(markerLabelPlacement(100, 320, 1, plotBottom, 1.3).bottom, 22 + 16 * 1.3);
+  });
+});
+
+describe("the redesigned trip page's words", () => {
+  it('says what was paid and what stays tracked', () => {
+    assert.equal(boughtChip(purchase('hotel', '1488.50')), 'Bought Dec 9 · $1,488.50');
+    assert.equal(marksLine(['flight']), 'No booking is made. Flights stay tracked.');
+    assert.equal(marksLine(['hotel']), 'No booking is made. The hotel stays tracked.');
+    assert.equal(marksLine([]), 'No booking is made. Price checks stop for this trip.');
+    assert.match(BOUGHT_COPY.hotel.undo, /any cancellation reminders/);
+  });
+
+  it('sends the deadline with the hotel', () => {
+    const cancellation = { date: '2027-09-18', time: '18:00', time_zone: 'Europe/Berlin', remind: false, revision: null };
+    const form = { label: 'Eviva', price: '538', date: '2026-12-10' };
+    assert.deepEqual(buildPurchaseBody('hotel', form, null, cancellation).cancellation, cancellation);
+    assert.equal('cancellation' in buildPurchaseBody('hotel', form, null, null), false);
   });
 });

@@ -17,6 +17,8 @@ interface FeaturesContextType {
   multiCityTrips: boolean;
   /** The redesigned trip page. */
   tripDetailV2: boolean;
+  /** Saving a booked hotel's cancellation deadline. */
+  cancellationReminders: boolean;
   ready: boolean;
   refresh: () => Promise<void>;
 }
@@ -26,6 +28,7 @@ const RETRY_MS = 15_000;
 const OFF: FeaturesContextType = {
   multiCityTrips: false,
   tripDetailV2: false,
+  cancellationReminders: false,
   ready: false,
   refresh: async () => {},
 };
@@ -37,6 +40,7 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
   const { isAuthenticated } = useAuth();
   const [multiCityTrips, setMultiCityTrips] = useState(false);
   const [tripDetailV2, setTripDetailV2] = useState(false);
+  const [cancellationReminders, setCancellationReminders] = useState(false);
   const [ready, setReady] = useState(false);
   const [failures, setFailures] = useState(0);
 
@@ -45,6 +49,7 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
       const features = await api.features.get();
       setMultiCityTrips(features.multi_city_trips);
       setTripDetailV2(features.trip_detail_v2);
+      setCancellationReminders(features.hotel_cancellation_reminders);
       setFailures(0);
     } catch {
       setFailures((count) => count + 1);
@@ -64,7 +69,10 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
     return () => clearTimeout(timer);
   }, [isAuthenticated, failures, refresh]);
 
-  const value = useMemo(() => ({ multiCityTrips, tripDetailV2, ready, refresh }), [multiCityTrips, tripDetailV2, ready, refresh]);
+  const value = useMemo(
+    () => ({ multiCityTrips, tripDetailV2, cancellationReminders, ready, refresh }),
+    [multiCityTrips, tripDetailV2, cancellationReminders, ready, refresh],
+  );
   return <FeaturesContext.Provider value={value}>{children}</FeaturesContext.Provider>;
 }
 

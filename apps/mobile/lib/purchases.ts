@@ -7,7 +7,7 @@
  * false), so the screens only add the record, the mark/undo actions and the
  * nothing-left-to-track state.
  */
-import type { Purchase, PurchaseCreate, PurchaseKind } from './api/client';
+import type { CancellationUpdate, Purchase, PurchaseCreate, PurchaseKind } from './api/client';
 import { ApiError, isProblem } from './api/errors';
 import { addDaysIso, parseIsoDate } from './trip-form';
 import type { TrackedSides } from './offer-snapshot';
@@ -88,6 +88,34 @@ export function purchaseRecordLine(p: Purchase): string {
 /** Chart marker label: `Flights bought · $512`. */
 export function purchaseMarkerLabel(p: Purchase): string {
   return `${SIDE_DONE[p.kind]} · ${formatMoney(p.price)}`;
+}
+
+/** The redesigned trip page's words for buying a side. Shared with web; keep identical. */
+export const BOUGHT_COPY = {
+  flight: {
+    tab: 'Flights',
+    open: 'Mark flights as bought',
+    marked: 'Flights marked as bought',
+    undo: 'This removes the flights receipt. Price checks resume. Your booking stays with the seller.',
+  },
+  hotel: {
+    tab: 'Hotel',
+    open: 'Mark hotel as bought',
+    marked: 'Hotel marked as bought',
+    undo: 'This removes the hotel receipt and any cancellation reminders. Price checks resume. Your booking stays with the seller.',
+  },
+} as const satisfies Record<PurchaseKind, Record<string, string>>;
+
+/** `Bought Mar 1 · $1,850`, a bought side's chip. */
+export function boughtChip(p: Purchase): string {
+  return `Bought ${purchaseDayLabel(p.purchased_on)} · ${formatMoney(p.price)}`;
+}
+
+/** What marking a side changes, said before it is saved. `others` are the sides still tracked after it. */
+export function marksLine(others: readonly PurchaseKind[]): string {
+  const [left] = others;
+  if (!left) return 'No booking is made. Price checks stop for this trip.';
+  return `No booking is made. ${left === 'flight' ? 'Flights stay tracked.' : 'The hotel stays tracked.'}`;
 }
 
 /** What was paid across every purchase, summed in cents. */
@@ -208,7 +236,12 @@ export function validatePurchaseForm(form: PurchaseForm, today: string): Purchas
 }
 
 /** The POST body; `offerKey` is the pick's server stable_key, when there was one. */
-export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerKey: string | null | undefined): PurchaseCreate {
+export function buildPurchaseBody(
+  kind: PurchaseKind,
+  form: PurchaseForm,
+  offerKey: string | null | undefined,
+  cancellation?: CancellationUpdate | null,
+): PurchaseCreate {
   const body: PurchaseCreate = {
     kind,
     price: (toCents(plainPrice(form.price)) / 100).toFixed(2),
@@ -216,6 +249,7 @@ export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerK
     label: form.label.trim(),
   };
   if (offerKey) body.offer_key = offerKey;
+  if (cancellation) body.cancellation = cancellation;
   return body;
 }
 

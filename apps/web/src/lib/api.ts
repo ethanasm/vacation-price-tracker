@@ -85,6 +85,10 @@ import type {
   InsightsSummary as GeneratedInsightsSummary,
 } from "./api/index";
 
+/** Until when a booked hotel can be cancelled for free, as the user saved it. */
+export type HotelCancellation = NonNullable<GeneratedTripDetail["hotel_cancellation"]>;
+export type CancellationUpdate = NonNullable<GeneratedPurchaseCreate["cancellation"]>;
+
 /** The hotel a trip is priced by. */
 export type PickedHotel = NonNullable<GeneratedTripDetail["picked_hotel"]>;
 
@@ -632,7 +636,7 @@ export const api = {
     /**
      * The flags a client reads to decide which screens to show.
      */
-    async get(): Promise<{ multi_city_trips: boolean; trip_detail_v2: boolean }> {
+    async get(): Promise<{ multi_city_trips: boolean; trip_detail_v2: boolean; hotel_cancellation_reminders: boolean }> {
       const response = await fetchWithAuth("/v1/features");
 
       if (!response.ok) {
@@ -1072,6 +1076,34 @@ export const api = {
           error.detail,
           error.type
         );
+      }
+    },
+
+    /**
+     * Save until when a booked hotel can be cancelled for free, and whether to remind.
+     * 409 when it changed since `revision`, 422 for a time that can't be.
+     */
+    async saveCancellation(tripId: string, purchaseId: string, body: CancellationUpdate): Promise<void> {
+      const response = await fetchWithAuth(`/v1/trips/${tripId}/purchases/${purchaseId}/cancellation`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to save the deadline", error.detail, error.type);
+      }
+    },
+
+    /** Forget the deadline that `revision` names, and its reminders. */
+    async removeCancellation(tripId: string, purchaseId: string, revision: string): Promise<void> {
+      const response = await fetchWithAuth(
+        `/v1/trips/${tripId}/purchases/${purchaseId}/cancellation?revision=${encodeURIComponent(revision)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to remove the deadline", error.detail, error.type);
       }
     },
 

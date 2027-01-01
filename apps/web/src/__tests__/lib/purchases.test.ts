@@ -1,7 +1,9 @@
 import type { Purchase } from "../../lib/api";
 import {
+  BOUGHT_COPY,
   MARKER_LINE_HEIGHT,
   PURCHASE_COPY,
+  boughtChip,
   boughtSides,
   draftErrors,
   bookedLine,
@@ -9,7 +11,9 @@ import {
   everythingBookedLine,
   formatMoney,
   localIsoDate,
+  marksLine,
   nothingLeftToTrack,
+  paidTotal,
   purchaseBody,
   purchaseDraft,
   purchaseMarkerLabel,
@@ -374,5 +378,23 @@ describe("PURCHASE_COPY", () => {
     expect(PURCHASE_COPY.hotel.button).toBe("I booked this hotel");
     expect(PURCHASE_COPY.flight.marked).toBe("Flights marked as bought. They're no longer tracked.");
     expect(PURCHASE_COPY.hotel.undone).toBe("Hotels are tracked again.");
+  });
+});
+
+describe("the redesigned trip page's words", () => {
+  it("says what was paid and what stays tracked", () => {
+    expect(boughtChip(purchase("hotel"))).toBe("Bought Dec 10 · $1,488.50");
+    expect(paidTotal([purchase("flight", { price: "0.10" }), purchase("hotel", { price: "0.20" })])).toBe(0.3);
+    expect(marksLine(["flight"])).toBe("No booking is made. Flights stay tracked.");
+    expect(marksLine(["hotel"])).toBe("No booking is made. The hotel stays tracked.");
+    expect(marksLine([])).toBe("No booking is made. Price checks stop for this trip.");
+    expect(BOUGHT_COPY.hotel.undo).toContain("any cancellation reminders");
+  });
+
+  it("sends the deadline with the hotel", () => {
+    const cancellation = { date: "2027-09-18", time: "18:00", time_zone: "Europe/Berlin", remind: false, revision: null };
+    const draft = { label: "Eviva", price: "538", purchasedOn: "2026-12-10" };
+    expect(purchaseBody("hotel", draft, null, cancellation).cancellation).toEqual(cancellation);
+    expect(purchaseBody("hotel", draft, null, null)).not.toHaveProperty("cancellation");
   });
 });

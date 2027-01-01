@@ -1548,6 +1548,34 @@ describe("API Client", () => {
     });
   });
 
+  describe("a hotel's cancellation deadline", () => {
+    const path = "https://localhost:8000/v1/trips/t1/purchases/p1/cancellation";
+    const body = { date: "2027-09-18", time: "18:00", time_zone: "Europe/Berlin", remind: true, revision: null };
+
+    it("is PUT, and deleted by its revision", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, status: 200 }).mockResolvedValueOnce({ ok: true, status: 204 });
+      await api.trips.saveCancellation("t1", "p1", body);
+      await api.trips.removeCancellation("t1", "p1", "r 1");
+      const [[putUrl, put], [deleteUrl, remove]] = mockFetch.mock.calls;
+      expect([putUrl, put.method, JSON.parse(put.body)]).toEqual([path, "PUT", body]);
+      expect([deleteUrl, remove.method]).toEqual([`${path}?revision=r%201`, "DELETE"]);
+    });
+
+    it("carries the problem type, or a default message", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({ type: "https://x/problems/cancellation-changed", detail: "Changed." }),
+      });
+      await expect(api.trips.saveCancellation("t1", "p1", body)).rejects.toMatchObject({
+        status: 409,
+        type: "https://x/problems/cancellation-changed",
+      });
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+      await expect(api.trips.removeCancellation("t1", "p1", "r1")).rejects.toThrow("Failed to remove the deadline");
+    });
+  });
+
   describe("api.trips.update side-bought", () => {
     it("carries the problem type on a 409 so the edit page can tell it from a duplicate name", async () => {
       mockFetch.mockResolvedValueOnce({

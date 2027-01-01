@@ -40,6 +40,9 @@ export type BookingOptions = components['schemas']['BookingOptions'];
 export type BookingTicket = components['schemas']['BookingTicket'];
 export type BookingOption = components['schemas']['BookingOption'];
 export type PurchaseCreate = components['schemas']['PurchaseCreate'];
+/** Until when a booked hotel can be cancelled for free, as the user saved it. */
+export type HotelCancellation = components['schemas']['HotelCancellationOut'];
+export type CancellationUpdate = components['schemas']['CancellationUpdate'];
 /** How the trip's alert applies now that a side is bought (read-time, display only). */
 export type AlertAdjustment = components['schemas']['AlertAdjustment'];
 
@@ -99,6 +102,10 @@ export interface ApiClient {
   bookingOptions(tripId: string, kind: PurchaseKind): Promise<BookingOptions>;
   markBought(tripId: string, body: PurchaseCreate): Promise<Purchase>;
   undoPurchase(tripId: string, purchaseId: string): Promise<void>;
+  /** 409 when it changed since `body.revision`, 422 for a time that can't be. */
+  saveCancellation(tripId: string, purchaseId: string, body: CancellationUpdate): Promise<void>;
+  /** Forget the deadline that `revision` names, and its reminders. */
+  removeCancellation(tripId: string, purchaseId: string, revision: string): Promise<void>;
   getInsights(): Promise<InsightsResponse>;
   getInsightsSummary(): Promise<InsightsSummary>;
   sendChatMessage(body: { message: string; thread_id?: string; trip_id?: string }): Promise<Response>;
@@ -133,6 +140,9 @@ interface Envelope<T> {
   data: T;
   meta?: Record<string, unknown> | null;
 }
+
+const cancellationPath = (tripId: string, purchaseId: string) =>
+  `/v1/trips/${encodeURIComponent(tripId)}/purchases/${encodeURIComponent(purchaseId)}/cancellation`;
 
 export function createApiClient(opts: ApiClientOptions): ApiClient {
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -412,6 +422,22 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       // 204 No Content: the side is tracked again. A 404 passes through; the
       // caller treats a missing purchase as already undone (isUndoGone).
       const path = `/v1/trips/${encodeURIComponent(tripId)}/purchases/${encodeURIComponent(purchaseId)}`;
+      const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
+      await ensureOk(res, path);
+    },
+
+    async saveCancellation(tripId, purchaseId, body) {
+      const path = cancellationPath(tripId, purchaseId);
+      const res = await request(path, {
+        method: 'PUT',
+        headers: buildHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify(body),
+      });
+      await ensureOk(res, path);
+    },
+
+    async removeCancellation(tripId, purchaseId, revision) {
+      const path = `${cancellationPath(tripId, purchaseId)}?revision=${encodeURIComponent(revision)}`;
       const res = await request(path, { method: 'DELETE', headers: buildHeaders() });
       await ensureOk(res, path);
     },
