@@ -9,6 +9,7 @@ the outbox once per day, sending one Resend email per user. It is chained onto t
 end of the scheduled refresh so every snapshot is written before it runs.
 """
 
+import contextlib
 import hashlib
 import logging
 import uuid
@@ -21,6 +22,7 @@ from app.core.constants import NotificationStatus, ThresholdType
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.review_access import is_review_email
 from app.core.security import make_unsubscribe_token
+from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.device_token import DeviceToken
 from app.models.notification_outbox import NotificationOutbox
@@ -35,6 +37,7 @@ from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
 from app.services.ticket_fares import current_fares, repriced_since, same_search
 from app.services.trip_legs import flight_basis_key, load_live
+from redis.exceptions import RedisError
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
@@ -559,6 +562,8 @@ def _whole(value: Decimal) -> str:
 # apps/mobile/lib/notifications.ts, which creates both on the device.
 _ANDROID_CHANNEL_ID = "price-drops"
 _ANDROID_CATEGORY_ID = "price-drop"
+#: Far longer than checks can share a snapshot, or than Temporal retries one.
+_PUSH_CLAIM_SECONDS = 24 * 60 * 60
 
 
 def _push_message(device: DeviceToken, title: str, body: str, trip_id: uuid.UUID) -> ExpoPushMessage:
@@ -627,14 +632,37 @@ async def _prune_dead_tokens(dead_tokens: list[str]) -> None:
     )
 
 
+def _push_claim_key(snapshot_id: uuid.UUID) -> str:
+    return f"push:sent:{snapshot_id}"
+
+
+async def _claim_push(snapshot_id: uuid.UUID) -> bool:
+    """True for the first caller. Without Redis, a second push beats a missed one."""
+    try:
+        return bool(await redis_client.set(_push_claim_key(snapshot_id), "1", nx=True, ex=_PUSH_CLAIM_SECONDS))
+    except RedisError as exc:
+        logger.warning(
+            "Push claim unavailable, sending anyway",
+            exc_info=exc,
+            extra={"event": "notifications.push.claim_failed", "snapshot_id": str(snapshot_id)},
+        )
+        return True
+
+
+async def _release_push(snapshot_id: uuid.UUID) -> None:
+    """Let another check of the same snapshot send the push that failed."""
+    with contextlib.suppress(RedisError):
+        await redis_client.delete(_push_claim_key(snapshot_id))
+
+
 @activity.defn
 async def send_push_notification_activity(snapshot_id: str) -> int:
     """Send an Expo push to each of the user's devices when a price-drop outbox
     row exists for this snapshot. Returns the number of messages Expo accepted.
 
-    Idempotent on ``snapshot_id`` (reads, never mutates, the dedup state). A
-    delivery failure is logged and swallowed (returns 0) so it never fails the
-    price-check workflow — the email digest remains the durable channel.
+    Sent once per ``snapshot_id``: two checks within a minute share a snapshot, and
+    each of them runs this. A delivery failure is logged and swallowed (returns 0)
+    so it never fails the price-check workflow — the email digest remains the durable channel.
     """
     snapshot_uuid = uuid.UUID(snapshot_id)
     async with AsyncSessionLocal() as session:
@@ -650,6 +678,9 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
         )
         messages = [_push_message(device, title, body, trip.id) for device in devices]
 
+    if not await _claim_push(snapshot_uuid):
+        return 0
+
     # Network send is outside the DB session (no row writes needed for the send).
     try:
         tickets = await ExpoPushClient().send(messages)
@@ -664,6 +695,7 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
                 "device_count": len(messages),
             },
         )
+        await _release_push(snapshot_uuid)
         return 0
 
     # Prune tokens Expo reports as unregistered so dead devices don't linger.

@@ -326,6 +326,14 @@ Detailed phase checklists live in the knowledge vault
 - **Single root `pnpm-lock.yaml`** — run pnpm from the repo root; never generate
   `apps/web/pnpm-lock.yaml`.
 
+## Baseline Run
+
+`scripts/baseline/run.sh` runs the real API, worker, Postgres, Redis and Temporal
+against stand-ins for SearchApi, Groq, Resend and Expo, with a clock it moves by hand.
+It checks creating, picking, hotel stay changes, chat, alerts, buying and how many
+searches each costs. Run it after changing price checks, limits or alerts (35 seconds).
+`--live N` spends up to N paid searches, so it needs Ethan's yes.
+
 ## Pre-Commit Validation
 
 **Always run `pnpm verify` before committing.** It runs the same checks as CI via Nx
