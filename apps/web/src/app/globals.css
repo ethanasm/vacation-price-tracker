@@ -114,6 +114,11 @@ body {
     height: auto;
   }
 
+  /* Leave the same clearance as the footer when Tab scrolls a control into view. */
+  html:has([data-floating-chat-toggle]) {
+    scroll-padding-block-end: 5.5rem;
+  }
+
   body {
     min-height: 100vh;
     min-height: 100dvh;

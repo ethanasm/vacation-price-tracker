@@ -8,7 +8,7 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import { AUDIT_ROUTES } from "./audit-routes";
+import { AUDIT_ROUTES, AUDIT_TRIP_ID } from "./audit-routes";
 
 /**
  * Responsive audit for the Wayfinding redesign.
@@ -430,6 +430,36 @@ test("audit: fixme registry is empty", () => {
   const rows = loadFixmes();
   expect(rows, `redesign-fixmes.json must stay []: fix the failure instead of registering it\n${JSON.stringify(rows)}`).toEqual([]);
 });
+
+for (const theme of THEMES) {
+  test(`audit: floating chat leaves keyboard focus clear in ${theme}`, async ({ browser, baseURL }) => {
+    const context = await newAuditContext(browser, {
+      fixture: loadFixture("trip-round"),
+      theme,
+      viewport: { width: 390, height: 844 },
+      baseURL: baseURL ?? "http://localhost:3210",
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(`/trips/${AUDIT_TRIP_ID}`);
+      const chat = page.locator("[data-floating-chat-toggle]");
+      const price = page.getByRole("button", { name: "Price", exact: true });
+      await expect(chat).toBeVisible();
+      await expect(price).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.getByRole("button", { name: "Stops", exact: true }).focus();
+      // Put the sort row at the bottom edge, where Chat can cover Price.
+      await price.evaluate((button) => window.scrollBy(0, button.getBoundingClientRect().bottom - innerHeight));
+      await page.keyboard.press("Tab");
+      await expect(price).toBeFocused();
+      await page.screenshot({ path: path.join(SHOT_DIR, `price-focus-${theme}.png`) });
+      const chatTop = await chat.evaluate((button) => button.getBoundingClientRect().top);
+      expect(await price.evaluate((button) => button.getBoundingClientRect().bottom)).toBeLessThanOrEqual(chatTop);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 for (const route of AUDIT_ROUTES) {
   test(`audit: ${route.id}`, async ({ browser, baseURL }) => {
