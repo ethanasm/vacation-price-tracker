@@ -23,7 +23,7 @@ export const MIN_NIGHTS = 3;
 export const MAX_NIGHTS = 14;
 const MAX_WINDOW_DAYS = 60;
 /** The flight calendar reaches this many days ahead, the day back included. */
-const HORIZON_DAYS = 330;
+export const HORIZON_DAYS = 330;
 const MAX_PER_ROOM = 4;
 const MAX_PARTY = 9;
 

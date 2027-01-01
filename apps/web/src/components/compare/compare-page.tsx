@@ -4,9 +4,7 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronLeft,
-  MessageSquare,
   Pencil,
-  Plane,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -14,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChatPanelWithForms } from "@/components/chat/chat-panel-with-forms";
 import { useChatExpanded } from "@/components/dashboard/chat-toggle";
-import { BoardHeader } from "@/components/trip-detail/board-header";
+import { BoardBand, BoardTabs } from "@/components/trip-detail/board-band";
 import shared from "@/components/trip-detail/trip-detail.module.css";
 import { api, ApiError } from "@/lib/api";
 import { ChatProvider } from "@/lib/chat-provider";
@@ -46,29 +44,12 @@ type Open = "search" | "details" | "limits" | { full: string } | null;
 /** The page's yellow header, its phone tabs and the assistant. */
 function Frame({ children }: Readonly<{ children: ReactNode }>) {
   const chat = useChatExpanded(false, "vacation-tracker-compare-chat-expanded");
+  const beside = { open: chat.isExpanded, toggle: chat.setExpanded };
   return (
     <div className={shared.page} data-scroll="page" data-testid="compare-page">
-      <BoardHeader chat={{ open: chat.isExpanded, toggle: chat.setExpanded }} />
+      <BoardBand chat={beside} />
       <div className={`${shared.shell} ${styles.shell}`}>{children}</div>
-      <nav className={shared.tabs} aria-label="Trips and chat">
-        <Link
-          href="/trips"
-          className={`${shared.tab} ${chat.isExpanded ? "" : shared.tabOn}`}
-          aria-current={chat.isExpanded ? undefined : "page"}
-        >
-          <Plane size={20} aria-hidden="true" />
-          Trips
-        </Link>
-        <button
-          type="button"
-          className={`${shared.tab} ${chat.isExpanded ? shared.tabOn : ""}`}
-          aria-expanded={chat.isExpanded}
-          onClick={chat.toggle}
-        >
-          <MessageSquare size={19} aria-hidden="true" />
-          Chat
-        </button>
-      </nav>
+      <BoardTabs chat={beside} />
       {chat.isHydrated && (
         <div
           className={shared.chat}
