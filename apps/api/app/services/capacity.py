@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import plans, spend
 from app.core.config import settings
-from app.core.errors import TripLimitExceeded
+from app.core.errors import PAUSING_HELPS, TripLimitExceeded
 from app.core.schedules import daily_runs_before
 from app.services.accounts import Account, allowance_of, checked_plans, load_account
 from app.services.checks_due import due_today, tracked_trips
@@ -109,7 +109,8 @@ class Room:
                 self._refuse("period", need)
                 raise TripLimitExceeded(
                     "Your plan can't check all of this every day. "
-                    "Put flights on one ticket, or pause or shorten another trip."
+                    "Put flights on one ticket, or pause or shorten another trip.",
+                    extra=PAUSING_HELPS,
                 )
         if account.period is not None and need.rest > self.before.rest:
             left = await _left(self.session, account, now)
@@ -117,12 +118,13 @@ class Room:
                 self._refuse("rest", need)
                 raise TripLimitExceeded(
                     "Your plan's price checks left this month don't cover this every day. "
-                    f"Try again on {self._fits_on(need, left, account.period[1], now):%B %-d}, or pause another trip."
+                    f"Try again on {self._fits_on(need, left, account.period[1], now):%B %-d}, or pause another trip.",
+                    extra=PAUSING_HELPS,
                 )
         own = settings.user_daily_usd_cap_micros // spend.usd(spend.FLAT_CALL_PRICES[spend.SEARCHAPI])
         if need.day > self.before.day and _with_repeats(need.day) > own:
             self._refuse("day", need)
-            raise TripLimitExceeded("We can't check all of this every day. Pause or shorten another trip.")
+            raise TripLimitExceeded("We can't check all of this every day. Pause or shorten another trip.", extra=PAUSING_HELPS)
         if need.app > self.before.app and _with_repeats(need.app) > settings.searchapi_daily_searches:
             self._refuse("app", need)
             raise TripLimitExceeded("We're at the most trips we can check each day right now. Please try again later.")

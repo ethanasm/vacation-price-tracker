@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Select, delete, func, select, update
@@ -19,11 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.searchapi import PROVIDER_NAME
 from app.core import spend
-from app.core.errors import AllowanceUsedUp, ConflictError, MeterUnavailable, NotFoundError
+from app.core.errors import AllowanceUsedUp, AppError, ConflictError, MeterUnavailable, NotFoundError
 from app.models.trip import Trip
 from app.models.user import User
 from app.models.week_comparison import WeekComparison
-from app.schemas.comparison import ComparisonCreate, ComparisonOut, ComparisonsLeft
+from app.schemas.comparison import ComparisonCost, ComparisonCreate, ComparisonOut, ComparisonsLeft
 from app.services.accounts import Account, allowance_of, as_utc, billing_subject, load_account
 from app.services.compare_dates import Stay
 from app.services.compare_weeks import Comparison, Day, Week
@@ -116,7 +117,7 @@ async def _left(session: AsyncSession, account: Account, searches: int) -> Compa
         left = min(left, (await spend.plan_searches_left(subject) or 0) // searches)
     except MeterUnavailable:
         logger.info("Could not read the plan's searches", extra={"event": "comparison.left_unread"})
-    return ComparisonsLeft(used=used, left=left)
+    return ComparisonsLeft(used=used, left=left, resets_at=account.period[1])
 
 
 async def describe(session: AsyncSession, row: WeekComparison) -> ComparisonOut:
@@ -141,6 +142,53 @@ async def _made(session: AsyncSession, row: WeekComparison) -> dict[date, uuid.U
     return {day: trip_id for day, trip_id in made.items() if trip_id in kept}
 
 
+def _same(rows: Iterable[WeekComparison], key: str) -> WeekComparison | None:
+    """The one that already answers this request, or will."""
+    for row in rows:
+        fresh = row.counted and as_utc(row.created_at) > datetime.now(UTC) - FRESH
+        if row.search_key == key and (row.status == "running" or fresh):
+            return row
+    return None
+
+
+async def _require_searches(
+    session: AsyncSession, user_id: uuid.UUID, email: str | None, rows: Iterable[WeekComparison], searches: int
+) -> None:
+    """Refuse a new comparison that can't be paid for, or beside one that runs."""
+    if any(row.status == "running" for row in rows):
+        raise ConflictError(ALREADY)
+    subject = await billing_subject(session, user_id, email)
+    account = await load_account(session, user_id)
+    used = (await _left(session, account, searches)).used
+    if account.plan is not None and account.period is not None and used >= account.plan.comparisons:
+        raise AllowanceUsedUp(
+            "price_checks",
+            max(1, int((account.period[1] - datetime.now(UTC)).total_seconds())),
+            "You've used all the date comparisons in your plan for now.",
+        )
+    await spend.ensure_allowance(subject, searches)
+    await spend.ensure_search_budget(subject, searches, whole=True)
+
+
+async def cost(session: AsyncSession, user_id: uuid.UUID, email: str | None, wanted: ComparisonCreate) -> ComparisonCost:
+    """What :func:`start` would do with this request now, without starting it."""
+    await _end_lost(session, user_id)
+    rows = (await session.execute(_own(user_id))).scalars().all()
+    search = wanted.week_search()
+    same, blocked = _same(rows, search_key(wanted)), None
+    if same is None:
+        try:
+            await _require_searches(session, user_id, email, rows, search.searches)
+        except AppError as exc:
+            blocked = exc.detail
+    return ComparisonCost(
+        days=search.window.days,
+        repeat=same.id if same else None,
+        blocked=blocked,
+        comparisons=await _left(session, await load_account(session, user_id), search.searches),
+    )
+
+
 async def start(
     session: AsyncSession, user_id: uuid.UUID, email: str | None, wanted: ComparisonCreate
 ) -> tuple[WeekComparison, bool]:
@@ -155,26 +203,10 @@ async def start(
     # Holds the user's place until the commit, so the last comparison of a period goes to one request.
     await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
     key, rows = search_key(wanted), (await session.execute(_own(user_id))).scalars().all()
-    for row in rows:
-        fresh = row.counted and as_utc(row.created_at) > now - FRESH
-        if row.search_key == key and (row.status == "running" or fresh):
-            await session.commit()
-            return row, False
-    if any(row.status == "running" for row in rows):
-        raise ConflictError(ALREADY)
-
-    searches = wanted.week_search().searches
-    subject = await billing_subject(session, user_id, email)
-    account = await load_account(session, user_id)
-    used = (await _left(session, account, searches)).used
-    if account.plan is not None and account.period is not None and used >= account.plan.comparisons:
-        raise AllowanceUsedUp(
-            "price_checks",
-            max(1, int((account.period[1] - now).total_seconds())),
-            "You've used all the date comparisons in your plan for now.",
-        )
-    await spend.ensure_allowance(subject, searches)
-    await spend.ensure_search_budget(subject, searches, whole=True)
+    if (same := _same(rows, key)) is not None:
+        await session.commit()
+        return same, False
+    await _require_searches(session, user_id, email, rows, wanted.week_search().searches)
     row = WeekComparison(
         user_id=user_id,
         search_key=key,

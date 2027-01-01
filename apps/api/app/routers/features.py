@@ -22,6 +22,7 @@ class FeaturesResponse(BaseModel):
     multi_city_trips: bool
     hotel_cancellation_reminders: bool
     trip_receipt: bool
+    compare_weeks: bool
     trip_detail_v2: bool
 
 

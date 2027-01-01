@@ -1261,6 +1261,254 @@
         }
       }
     },
+    "/v1/comparisons": {
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Start Comparison",
+        "description": "Start comparing, or return the running or recent comparison for the same request.",
+        "operationId": "start_comparison_v1_comparisons_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComparisonCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_ComparisonOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/comparisons/cost": {
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Get Comparison Cost",
+        "description": "Whether this comparison is free or uses one, and whether it can start. Sends no search.",
+        "operationId": "get_comparison_cost_v1_comparisons_cost_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComparisonCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_ComparisonCost_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/comparisons/nearby/{trip_id}": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Get Nearby Start",
+        "description": "A trip's own search with the days around it, and what the trip costs now to compare with.",
+        "operationId": "get_nearby_start_v1_comparisons_nearby__trip_id__get",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_NearbyStart_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/comparisons/newest": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Get Newest Comparison",
+        "description": "The last comparison that can still be opened, for a page opened again or on another device.",
+        "operationId": "get_newest_comparison_v1_comparisons_newest_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_Union_ComparisonOut__NoneType__"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/comparisons/{comparison_id}": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Get Comparison",
+        "description": "What is known so far. Ask again every few seconds while it is ``running``.",
+        "operationId": "get_comparison_v1_comparisons__comparison_id__get",
+        "parameters": [
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_ComparisonOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/comparisons/{comparison_id}/trips": {
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Track Week",
+        "description": "Save a verified week as an ordinary trip with its flights and hotel picked. Asking twice makes one trip.\n\nNobody types the name here, so one that is taken gets a number. A refusal (no room in the plan) leaves\nthe comparison as it was, to try again.",
+        "operationId": "track_week_v1_comparisons__comparison_id__trips_post",
+        "parameters": [
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackWeek"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_TrackedWeek_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/insights": {
       "get": {
         "tags": [
@@ -1923,6 +2171,54 @@
         ],
         "title": "APIResponse[ChatResponse]"
       },
+      "APIResponse_ComparisonCost_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ComparisonCost"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[ComparisonCost]"
+      },
+      "APIResponse_ComparisonOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ComparisonOut"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[ComparisonOut]"
+      },
       "APIResponse_ExcludedOffer_": {
         "properties": {
           "data": {
@@ -2019,6 +2315,30 @@
         ],
         "title": "APIResponse[InsightsSummary]"
       },
+      "APIResponse_NearbyStart_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/NearbyStart"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[NearbyStart]"
+      },
       "APIResponse_Purchase_": {
         "properties": {
           "data": {
@@ -2091,6 +2411,30 @@
         ],
         "title": "APIResponse[RefreshStatusResponse]"
       },
+      "APIResponse_TrackedWeek_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TrackedWeek"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[TrackedWeek]"
+      },
       "APIResponse_TripDetailResponse_": {
         "properties": {
           "data": {
@@ -2162,6 +2506,37 @@
           "data"
         ],
         "title": "APIResponse[TripResponse]"
+      },
+      "APIResponse_Union_ComparisonOut__NoneType__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[Union[ComparisonOut, NoneType]]"
       },
       "APIResponse_list_ConversationResponse__": {
         "properties": {
@@ -2705,6 +3080,272 @@
         "title": "ChatResponse",
         "description": "Response model for non-streaming chat operations.\n\nUsed for conversation listing and retrieval, not for the\nmain streaming chat endpoint."
       },
+      "Comparison": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "default": "searchapi"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/Day"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "hotels": {
+            "items": {
+              "$ref": "#/components/schemas/SampledHotel"
+            },
+            "type": "array",
+            "title": "Hotels"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/Week"
+            },
+            "type": "array",
+            "title": "Weeks"
+          },
+          "searches": {
+            "type": "integer",
+            "title": "Searches",
+            "default": 0
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done",
+            "default": false
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "searches",
+                  "limit",
+                  "timed_out",
+                  "failed",
+                  "no_hotels"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
+          }
+        },
+        "type": "object",
+        "title": "Comparison",
+        "description": "What is known so far. Complete in itself at every step, so a page can open on any of them."
+      },
+      "ComparisonCost": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat"
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "comparisons": {
+            "$ref": "#/components/schemas/ComparisonsLeft"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "repeat",
+          "blocked",
+          "comparisons"
+        ],
+        "title": "ComparisonCost",
+        "description": "What starting this comparison would take. Asking sends no search."
+      },
+      "ComparisonCreate": {
+        "properties": {
+          "origin": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Origin"
+          },
+          "destination": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Destination"
+          },
+          "first_day": {
+            "type": "string",
+            "format": "date",
+            "title": "First Day"
+          },
+          "last_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Day"
+          },
+          "nights": {
+            "type": "integer",
+            "title": "Nights"
+          },
+          "adults": {
+            "type": "integer",
+            "maximum": 9.0,
+            "minimum": 1.0,
+            "title": "Adults",
+            "default": 1
+          },
+          "flight_prefs": {
+            "$ref": "#/components/schemas/FlightPrefs"
+          },
+          "hotel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HotelWish"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin",
+          "destination",
+          "first_day",
+          "last_day",
+          "nights"
+        ],
+        "title": "ComparisonCreate",
+        "description": "A round trip of ``nights`` nights, leaving on any day from ``first_day`` to ``last_day``."
+      },
+      "ComparisonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done"
+            ],
+            "title": "Status"
+          },
+          "search": {
+            "$ref": "#/components/schemas/ComparisonCreate"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Comparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trips": {
+            "additionalProperties": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "title": "Trips"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "comparisons": {
+            "$ref": "#/components/schemas/ComparisonsLeft"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "search",
+          "result",
+          "trips",
+          "created_at",
+          "expires_at",
+          "comparisons"
+        ],
+        "title": "ComparisonOut"
+      },
+      "ComparisonsLeft": {
+        "properties": {
+          "used": {
+            "type": "integer",
+            "title": "Used"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left"
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used",
+          "left"
+        ],
+        "title": "ComparisonsLeft",
+        "description": "How many the account used of its plan's period, and how many more fit now. No number without a plan."
+      },
       "ConversationResponse": {
         "properties": {
           "id": {
@@ -2803,6 +3444,70 @@
           "email"
         ],
         "title": "CurrentUserResponse"
+      },
+      "Day": {
+        "properties": {
+          "depart": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart"
+          },
+          "back": {
+            "type": "string",
+            "format": "date",
+            "title": "Back"
+          },
+          "flights": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flights"
+          },
+          "hotel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hotel"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "estimated",
+              "no_flights",
+              "unknown"
+            ],
+            "title": "Status",
+            "default": "unknown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "depart",
+          "back"
+        ],
+        "title": "Day",
+        "description": "A departure day's rough price for the whole party. An unknown price stays None, never a guess."
       },
       "DeviceTokenRegister": {
         "properties": {
@@ -3037,6 +3742,77 @@
         ],
         "title": "ExtraCostsUpdate",
         "description": "All of a trip's added costs. An empty list removes them."
+      },
+      "Fare": {
+        "properties": {
+          "seller": {
+            "type": "string",
+            "title": "Seller"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "seat": {
+            "type": "string",
+            "enum": [
+              "free",
+              "fee",
+              "none",
+              "unknown"
+            ],
+            "title": "Seat"
+          },
+          "basic": {
+            "type": "boolean",
+            "title": "Basic"
+          },
+          "sold_by_airline": {
+            "type": "boolean",
+            "title": "Sold By Airline"
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
+          },
+          "refunds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refunds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seller",
+          "name",
+          "seat",
+          "basic",
+          "sold_by_airline",
+          "changes",
+          "refunds"
+        ],
+        "title": "Fare",
+        "description": "The fare a ticket is priced at, as saved and as the clients read it."
       },
       "FareTerms": {
         "properties": {
@@ -3754,6 +4530,142 @@
         "title": "HotelPrefs",
         "description": "Hotel preferences for a trip."
       },
+      "HotelStay": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "check_in": {
+            "type": "string",
+            "format": "date",
+            "title": "Check In"
+          },
+          "check_out": {
+            "type": "string",
+            "format": "date",
+            "title": "Check Out"
+          },
+          "nights": {
+            "type": "integer",
+            "title": "Nights"
+          },
+          "rooms": {
+            "type": "integer",
+            "title": "Rooms"
+          },
+          "seller": {
+            "type": "string",
+            "title": "Seller"
+          },
+          "room_total": {
+            "type": "string",
+            "title": "Room Total"
+          },
+          "total": {
+            "type": "string",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "name",
+          "key",
+          "check_in",
+          "check_out",
+          "nights",
+          "rooms",
+          "seller",
+          "room_total",
+          "total"
+        ],
+        "title": "HotelStay",
+        "description": "A hotel priced for the nights the flights leave, in local dates."
+      },
+      "HotelWish": {
+        "properties": {
+          "city": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "City"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 290
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "min_stars": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Stars"
+          },
+          "rooms": {
+            "type": "integer",
+            "maximum": 9.0,
+            "minimum": 1.0,
+            "title": "Rooms",
+            "default": 1
+          },
+          "adults_per_room": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Adults Per Room",
+            "default": 2
+          }
+        },
+        "type": "object",
+        "required": [
+          "city"
+        ],
+        "title": "HotelWish",
+        "description": "A named hotel (``token``), or any in ``city`` with at least ``min_stars``."
+      },
       "InsightsResponse": {
         "properties": {
           "trips": {
@@ -4019,6 +4931,53 @@
         ],
         "title": "MobileTokenResponse",
         "description": "The JWT pair + user, returned in the BODY (never Set-Cookie) for mobile."
+      },
+      "NearbyStart": {
+        "properties": {
+          "trip_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Trip Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "depart": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart"
+          },
+          "back": {
+            "type": "string",
+            "format": "date",
+            "title": "Back"
+          },
+          "search": {
+            "$ref": "#/components/schemas/ComparisonCreate"
+          },
+          "tracked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackedPrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "trip_id",
+          "name",
+          "depart",
+          "back",
+          "search",
+          "tracked"
+        ],
+        "title": "NearbyStart",
+        "description": "A trip as a comparison of the days around it. ``search`` can be sent as it is, or with other days."
       },
       "NotificationPrefs-Input": {
         "properties": {
@@ -4836,6 +5795,24 @@
         "title": "RunningSubscription",
         "description": "A subscription that is open now, or whose last payment can still be fixed. Two mean the person pays twice and has to cancel one."
       },
+      "SampledHotel": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "name"
+        ],
+        "title": "SampledHotel"
+      },
       "SideInsight": {
         "properties": {
           "kind": {
@@ -5212,6 +6189,77 @@
         ],
         "title": "TicketFare",
         "description": "The fare a ticket is priced at."
+      },
+      "TrackWeek": {
+        "properties": {
+          "depart": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "notification_prefs": {
+            "$ref": "#/components/schemas/NotificationPrefs-Input"
+          }
+        },
+        "type": "object",
+        "required": [
+          "depart",
+          "name",
+          "notification_prefs"
+        ],
+        "title": "TrackWeek",
+        "description": "Save one of the verified weeks as a trip."
+      },
+      "TrackedPrice": {
+        "properties": {
+          "total": {
+            "type": "string",
+            "title": "Total"
+          },
+          "nights": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nights"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "nights"
+        ],
+        "title": "TrackedPrice",
+        "description": "What the trip costs now, before the user's own added costs."
+      },
+      "TrackedWeek": {
+        "properties": {
+          "trip_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Trip Id"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trip_id",
+          "created"
+        ],
+        "title": "TrackedWeek"
       },
       "TripCreate": {
         "properties": {
@@ -6711,6 +7759,126 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Week": {
+        "properties": {
+          "depart": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart"
+          },
+          "back": {
+            "type": "string",
+            "format": "date",
+            "title": "Back"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "checking",
+              "verified",
+              "unavailable"
+            ],
+            "title": "Status",
+            "default": "checking"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_fare",
+                  "no_hotel",
+                  "impossible_stay",
+                  "failed",
+                  "timed_out",
+                  "searches",
+                  "limit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "flights": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flights"
+          },
+          "fare": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Fare"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Picks"
+          },
+          "legs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Legs"
+          },
+          "hotel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HotelStay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "depart",
+          "back"
+        ],
+        "title": "Week",
+        "description": "One of the best dates. Trackable only when ``verified``."
       }
     }
   }
