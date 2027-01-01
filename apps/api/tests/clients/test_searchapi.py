@@ -470,7 +470,7 @@ async def test_hotel_sellers_cheapest_first_one_line_each(monkeypatch):
 
     async def get(params):
         asked.update(params)
-        return {"property": {"all_offers": listed}}
+        return {"property": {"name": "Hotel Torbräu", "all_offers": listed}}
 
     monkeypatch.setattr(client, "_get", get)
     found = await client.list_hotel_sellers(hotel_id="H", checkin="2027-06-10", checkout="2027-06-15", adults=2)
@@ -480,6 +480,7 @@ async def test_hotel_sellers_cheapest_first_one_line_each(monkeypatch):
         ("D", 400, None),
     ]
     assert (found[1].free_cancellation_until, found[1].guests) == ("Jun 15", 2)
+    assert {s.hotel for s in found} == {"Hotel Torbräu"}
     assert (asked["property_token"], asked["adults"]) == ("H", "2")
 
 

@@ -90,7 +90,7 @@ class HotelWish(BaseModel):
 
     @model_validator(mode="after")
     def named(self) -> HotelWish:
-        """A trip picks its hotel by name, so a token alone could not be tracked.
+        """A trip shows its picked hotel by name when a check doesn't list it, so a token alone is not enough.
 
         A name alone could be another hotel's: nothing would be looked up by it, and the cheapest in the city saved.
         """

@@ -126,6 +126,9 @@ async def adopt_named_picks(session: AsyncSession) -> int:
 
     Runs when the API starts. One left by name has no price until the user picks again. That goes for the hotel of
     a date comparison too: it was never picked from a check, so the one a check lists may be its namesake.
+
+    Checks from before SearchApi can't tell two hotels apart, so they don't count against the one property found.
+    A pick made from those could still be a namesake's. Leaving all of them without a price would be worse.
     """
     picks = (
         await session.execute(
