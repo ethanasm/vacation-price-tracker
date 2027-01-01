@@ -16,6 +16,7 @@ from app.core.constants import (
 )
 from app.schemas.hotel_cancellation import HotelCancellationOut
 from app.schemas.insights import SideInsight
+from app.schemas.receipt import TripReceipt
 
 
 class FlightPrefs(BaseModel):
@@ -471,6 +472,8 @@ class TripResponse(BaseModel):
     picked_hotel: PickedHotel | None = None
     # The trip's flights in order (a round trip has two, a one-way one).
     legs: list[TripLegOut] = Field(default_factory=list)
+    # What the trip costs, line by line. None with the trip_receipt flag off.
+    receipt: TripReceipt | None = None
 
     model_config = {"from_attributes": True}
 

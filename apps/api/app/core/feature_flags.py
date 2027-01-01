@@ -32,6 +32,7 @@ class FeatureFlags:
     SPACED_CHECKS = "spaced_checks"
     HOTEL_CANCELLATION_REMINDERS = "hotel_cancellation_reminders"
     COMPARE_WEEKS = "compare_weeks"
+    TRIP_RECEIPT = "trip_receipt"
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,11 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
         "Find the cheapest dates for a round trip (/v1/comparisons). Off starts none; saved trips stay.",
         False,
     ),
+    FeatureFlagSpec(
+        FeatureFlags.TRIP_RECEIPT,
+        "A trip's receipt with the user's own added costs. Off hides both and keeps what was saved.",
+        False,
+    ),
 )
 
 # Flags every signed-in client may read (``GET /v1/features``). The rest stay
@@ -99,6 +105,7 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
 CLIENT_VISIBLE_FLAGS: tuple[str, ...] = (
     FeatureFlags.MULTI_CITY_TRIPS,
     FeatureFlags.HOTEL_CANCELLATION_REMINDERS,
+    FeatureFlags.TRIP_RECEIPT,
 )
 
 # Flags that change which flight prices a trip is compared against. Flipping one

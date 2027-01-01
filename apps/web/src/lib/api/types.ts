@@ -530,6 +530,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/extra-costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Extra Costs
+         * @description Replace the trip's added costs; an empty list removes them. 409 when they changed since ``revision``.
+         */
+        put: operations["put_extra_costs_v1_trips__trip_id__extra_costs_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/trips/{trip_id}/purchases/{purchase_id}/cancellation": {
         parameters: {
             query?: never;
@@ -1459,6 +1479,54 @@ export interface components {
             offer_key: string;
         };
         /**
+         * ExtraCost
+         * @description A cost the user added, in USD for the whole party. ``bags`` is the party's checked bags.
+         */
+        ExtraCost: {
+            /**
+             * Kind
+             * @default other
+             * @enum {string}
+             */
+            kind: "bags" | "other";
+            /** Label */
+            label: string;
+            /** Amount */
+            amount: string;
+        };
+        /**
+         * ExtraCostIn
+         * @description One as it is sent. The limits are here alone, so a tighter one can't break reading what was saved.
+         */
+        ExtraCostIn: {
+            /**
+             * Kind
+             * @default other
+             * @enum {string}
+             */
+            kind: "bags" | "other";
+            /** Label */
+            label: string;
+            /**
+             * Amount
+             * @description In USD, for the whole party
+             */
+            amount: number | string;
+        };
+        /**
+         * ExtraCostsUpdate
+         * @description All of a trip's added costs. An empty list removes them.
+         */
+        ExtraCostsUpdate: {
+            /** Items */
+            items: components["schemas"]["ExtraCostIn"][];
+            /**
+             * Revision
+             * @description The receipt's extra_costs_revision this edit was made from. None before the first save
+             */
+            revision?: string | null;
+        };
+        /**
          * FareTerms
          * @description A fare: who sells it and what it includes.
          *
@@ -2126,6 +2194,33 @@ export interface components {
             offer_key?: string | null;
         };
         /**
+         * ReceiptSide
+         * @description The flights or the hotel.
+         *
+         *     ``tracked`` has the newest check's quote. ``bought`` has what was paid. ``no_price`` is tracked, and the
+         *     newest check has no price for it as it is now. ``incomplete`` is a hotel without its settings or a
+         *     check-out day, which no check can price.
+         */
+        ReceiptSide: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flight" | "hotel";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "tracked" | "bought" | "no_price" | "incomplete";
+            /** Amount */
+            amount?: string | null;
+            /**
+             * Rooms
+             * @description Set when the quote is one room's price times this many, so it is an estimate
+             */
+            rooms?: number | null;
+        };
+        /**
          * RefreshStartResponse
          * @description Schema for refresh start response.
          */
@@ -2487,6 +2582,7 @@ export interface components {
             picked_hotel?: components["schemas"]["PickedHotel"] | null;
             /** Legs */
             legs?: components["schemas"]["TripLegDetail"][];
+            receipt?: components["schemas"]["TripReceipt"] | null;
             /** Is Round Trip */
             is_round_trip: boolean;
             /** Adults */
@@ -2645,6 +2741,45 @@ export interface components {
             picked_label?: string | null;
         };
         /**
+         * TripReceipt
+         * @description A trip's costs for the whole party. Only ``tracked_total`` is a quote, and only quotes move the alert.
+         */
+        TripReceipt: {
+            /**
+             * Sides
+             * @description Flights before hotel. A side that is not part of the trip is left out
+             */
+            sides: components["schemas"]["ReceiptSide"][];
+            /** Extra Costs */
+            extra_costs: components["schemas"]["ExtraCost"][];
+            /** Extra Costs Revision */
+            extra_costs_revision?: string | null;
+            /**
+             * Tracked Total
+             * @description Today's quotes for what is left to buy. None when one is missing or all is bought
+             */
+            tracked_total?: string | null;
+            /** Paid Total */
+            paid_total: string;
+            /** Extra Costs Total */
+            extra_costs_total: string;
+            /**
+             * Estimated Total
+             * @description Quotes, paid and added costs together. None while a tracked side has no price
+             */
+            estimated_total?: string | null;
+            /**
+             * Alert Price
+             * @description What the alert in force compares with its price now. None when it has nothing to judge
+             */
+            alert_price?: string | null;
+            /**
+             * Next Check At
+             * @description When the next scheduled check is due. None when none is
+             */
+            next_check_at?: string | null;
+        };
+        /**
          * TripResponse
          * @description Schema for trip list response.
          */
@@ -2692,6 +2827,7 @@ export interface components {
             picked_hotel?: components["schemas"]["PickedHotel"] | null;
             /** Legs */
             legs?: components["schemas"]["TripLegOut"][];
+            receipt?: components["schemas"]["TripReceipt"] | null;
         };
         /**
          * TripStatus
@@ -3631,6 +3767,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_extra_costs_v1_trips__trip_id__extra_costs_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtraCostsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_TripDetailResponse_"];
+                };
             };
             /** @description Validation Error */
             422: {
