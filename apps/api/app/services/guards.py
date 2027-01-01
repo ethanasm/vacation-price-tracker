@@ -60,10 +60,11 @@ def require_ai_permission(allowed: bool | None) -> None:
         raise AiPermissionNeeded()
 
 
-async def require_manual_refresh(db: AsyncSession, subject: spend.Subject, *, trips: int = 1) -> None:
+async def require_manual_refresh(db: AsyncSession, subject: spend.Subject, *, searches: int | None = None) -> None:
     """Refuse a manual refresh when it is switched off or the caller cannot afford it.
 
-    One check has to fit in the day's budget, and all ``trips`` in what the plan leaves for refreshes.
+    One check has to fit in the day's budget, and ``searches``, which refreshing every trip takes, in what the
+    plan leaves for refreshes. One trip's refresh gives none and is counted as a full check.
 
     Raises:
         FeatureDisabled: the ``manual_refresh`` flag is off.
@@ -73,8 +74,11 @@ async def require_manual_refresh(db: AsyncSession, subject: spend.Subject, *, tr
     """
     if not await is_feature_enabled(db, FeatureFlags.MANUAL_REFRESH):
         raise FeatureDisabled("Manual refresh is turned off right now. Prices still update daily.")
-    await spend.ensure_allowance(subject, checks=trips)
-    await spend.ensure_search_budget(subject)
+    if searches is None or subject.allowance is None:
+        await spend.ensure_search_budget(subject)
+    else:
+        await spend.ensure_allowance(subject, searches)
+        await spend.ensure_search_budget(subject, max(1, min(searches, spend.PRICE_CHECK_SEARCHES)))
 
 
 async def claim_trip_cooldown(redis: Any, trip_id: uuid.UUID | str) -> int | None:

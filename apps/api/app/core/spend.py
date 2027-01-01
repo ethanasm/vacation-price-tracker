@@ -204,6 +204,9 @@ class Allowance:
     chat_micros: int
     #: Of the searches, what the daily checks still to come need. Nothing else may use it.
     checks_micros: int
+    #: The same for a sweep of other flight combinations: a full check a day for each trip. A trip can need
+    #: more later, when a hotel is added to it, and a sweep runs without anyone asking.
+    kept_from_sweeps_micros: int = 0
 
     def limit(self, api: str, *, daily_check: bool) -> int:
         if api != SEARCHAPI:
@@ -964,20 +967,18 @@ async def searches_remaining(subject: Subject) -> int:
     return max(0, left)
 
 
-async def ensure_allowance(subject: Subject, *, checks: int = 1) -> None:
-    """Refuse when the user's plan has fewer than ``checks`` checks left to use now."""
-    # A plan never checks more trips than it covers.
-    checks = max(1, min(checks, plans.STANDARD.trips))
+async def ensure_allowance(subject: Subject, searches: int = plans.STANDARD.check_searches) -> None:
+    """Refuse when the user's plan has fewer than ``searches`` left to use now: one check's worth when not given."""
     left = await _allowance_left(subject, SEARCHAPI)
-    if left is not None and left < checks * plans.STANDARD.check_searches * usd(FLAT_CALL_PRICES[SEARCHAPI]):
+    if left is not None and left < searches * usd(FLAT_CALL_PRICES[SEARCHAPI]):
         raise _allowance_error(subject, SEARCHAPI)
 
 
 async def ensure_search_budget(subject: Subject, searches: int = PRICE_CHECK_SEARCHES) -> None:
     """Refuse up front when fewer than ``searches`` SearchApi searches are left today."""
-    await ensure_allowance(subject)
     if subject.allowance is not None:
         searches = min(searches, plans.STANDARD.check_searches)
+        await ensure_allowance(subject, searches)
     if await searches_remaining(subject) < searches:
         raise _price_check_limit_error()
 

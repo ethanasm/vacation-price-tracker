@@ -21,7 +21,7 @@ import math
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from sqlalchemy import and_, func, or_, select
@@ -237,41 +237,52 @@ async def uncovered_trips(session: AsyncSession, accounts: Iterable[Account]) ->
     return {trip_id for trip_id, user_id, nth in rows if nth > plan_trips[user_id]}
 
 
-async def searches_to_come(session: AsyncSession, account: Account, now: datetime) -> int:
-    """Searches the daily checks of the account's trips still need before its period, or each trip, ends.
-
-    Worked out from the trips as they are now, so an edit, a pick, a pause or a purchase counts at once.
-    """
-    if account.plan is None or account.period is None:
-        return 0
-    last_day = func.coalesce(Trip.return_date, Trip.depart_date)
+async def _checked_plans(session: AsyncSession, account: Account) -> dict[uuid.UUID, tuple[date, int]]:
+    """The last day and the searches a check needs, for each trip the plan covers and that has a side to track."""
+    if account.plan is None:
+        return {}
     rows = await session.execute(
-        select(Trip.id, last_day)
+        select(Trip.id, func.coalesce(Trip.return_date, Trip.depart_date))
         .where(Trip.user_id == account.user_id, Trip.status.in_(CHECKED))
         .order_by(Trip.created_at, Trip.id)
         .limit(account.plan.trips)
     )
     last_days = {trip_id: day for trip_id, day in rows}
-    needed = 0
-    for trip_id, shape in (await check_shapes(session, list(last_days))).items():
-        # A trip is checked through its last day, in UTC (``expire_past_trips``).
-        over = datetime.combine(last_days[trip_id] + timedelta(days=1), time.min, UTC)
-        needed += daily_runs_before(min(account.period[1], over), now) * plan_check(shape).searches
-    return math.ceil(needed * (1 + plans.RETRIES_KEPT))
+    shapes = await check_shapes(session, list(last_days))
+    return {trip_id: (last_days[trip_id], plan_check(shape).searches) for trip_id, shape in shapes.items()}
 
 
-async def allowance_of(session: AsyncSession, account: Account) -> spend.Allowance | None:
-    """What the account may spend this period, with the coming daily checks of its trips set aside."""
+async def refresh_searches(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """Searches that checking every trip of the user once takes."""
+    found = await _checked_plans(session, await load_account(session, user_id))
+    return sum(searches for _, searches in found.values())
+
+
+async def allowance_of(session: AsyncSession, account: Account, now: datetime | None = None) -> spend.Allowance | None:
+    """What the account may spend this period, with the coming daily checks of its trips set aside.
+
+    Worked out from the trips as they are now, so an edit, a pick, a pause or a purchase counts at once.
+    """
     if account.plan is None or account.period is None:
         return None
     start, end = account.period
+    now = now or datetime.now(UTC)
+    needed = most = 0
+    for last_day, searches in (await _checked_plans(session, account)).values():
+        # A trip is checked through its last day, in UTC (``expire_past_trips``).
+        runs = daily_runs_before(min(end, datetime.combine(last_day + timedelta(days=1), time.min, UTC)), now)
+        needed += runs * searches
+        most += runs * max(searches, account.plan.check_searches)
+    # The part on top never takes the last searches: a new trip's first check needs some.
+    spare = min(math.ceil(needed * plans.RETRIES_KEPT), account.plan.searches - plans.EXTRAS_LEAVE - needed)
     price = spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
     return spend.Allowance(
         period=start.strftime("%Y%m%d%H%M"),
         ends_at=int(end.timestamp()),
         searches_micros=account.plan.searches * price,
         chat_micros=spend.usd(account.plan.chat_usd),
-        checks_micros=await searches_to_come(session, account, datetime.now(UTC)) * price,
+        checks_micros=(needed + max(0, spare)) * price,
+        kept_from_sweeps_micros=most * price,
     )
 
 

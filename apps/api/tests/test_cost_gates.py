@@ -400,9 +400,12 @@ async def test_refresh_all_needs_room_in_the_plan_for_every_trip(
     for number in range(3):
         _new_trip(client_with_csrf, f"Trip {number}")
     monkeypatch.setattr(spend, "ensure_allowance", ensure)
+    subject = spend.Subject("u", allowance=spend.Allowance("p", 0, 0, 0, 0))
+    monkeypatch.setattr(trips_module.accounts, "billing_subject", AsyncMock(return_value=subject))
+    monkeypatch.setattr(trips_module.accounts, "refresh_searches", AsyncMock(return_value=14))
     refused = client_with_csrf.post("/v1/trips/refresh-all")
     assert (refused.status_code, refused.json()["type"]) == (429, PROBLEMS + "allowance-used-up")
-    assert ensure.await_args.kwargs == {"checks": 3}
+    assert ensure.await_args.args[1] == 14
     workflows.refresh_all.assert_not_awaited()
 
 

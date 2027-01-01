@@ -26,7 +26,7 @@ from app.routers.account import get_plan
 from app.routers.auth import UserResponse
 from app.routers.trips import update_trip_status
 from app.schemas.trip import TripStatusUpdate
-from app.services import account_deletion, accounts
+from app.services import account_deletion, accounts, guards
 from app.services.check_plan import check_shapes, plan_check
 from app.tools.pause_resume import ResumeTripTool
 from pydantic import ValidationError
@@ -442,7 +442,9 @@ async def test_searches_for_the_coming_daily_checks_are_kept(test_session, monke
     assert subject.allowance is not None
     assert subject.plan == "paid"
     kept = subject.allowance.checks_micros
-    assert kept > 0
+    # Without tickets a trip needs the price level and three hotel pages; then one in twenty on top.
+    assert kept == (10 * 2 * 4 + 4) * SEARCH
+    assert subject.allowance.kept_from_sweeps_micros == 10 * 2 * 9 * SEARCH
     assert subject.allowance.limit(SEARCHAPI, daily_check=True) == 900 * SEARCH
     assert subject.allowance.limit(SEARCHAPI, daily_check=False) == 900 * SEARCH - kept
     assert subject.allowance.limit(GROQ, daily_check=False) == spend.usd(0.25)
@@ -528,6 +530,26 @@ async def test_only_covered_trips_keep_searches(test_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_third_trip_gets_its_first_check_in_a_full_month(test_session, monkeypatch):
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda _end, _now: 31)
+    await _switch_on(test_session)
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=30))
+    for number in range(3):
+        trip = await _trip_to_check(
+            test_session, user, [[None, None]], track_hotels=True, created_at=NOW + timedelta(minutes=number)
+        )
+        rooms = TripHotelPrefs(trip_id=trip.id, rooms=1, adults_per_room=2, preferred_room_types=["suite"])
+        test_session.add(rooms)
+    await test_session.commit()
+    monkeypatch.setattr(spend._allowances, "used", AsyncMock(return_value=2 * 9 * SEARCH))
+    subject = await accounts.billing_subject(test_session, user.id, user.email)
+    assert subject.allowance is not None
+    assert subject.allowance.checks_micros == (900 - plans.EXTRAS_LEAVE) * SEARCH  # 837, and not a whole twentieth more.
+    assert await accounts.may_start_check(test_session, user.id)
+
+
+@pytest.mark.asyncio
 async def test_checks_end_with_the_trip_or_the_period(test_session, monkeypatch):
     monkeypatch.setattr(settings, "daily_refresh_cron", "0 6 * * *")
     monkeypatch.setattr(settings, "price_check_timezone", "UTC")
@@ -537,11 +559,17 @@ async def test_checks_end_with_the_trip_or_the_period(test_session, monkeypatch)
     account = accounts.Account(user.id, "subscribed", plans.STANDARD, (start, start + timedelta(days=30)))
     trip = await _trip_to_check(test_session, user, [["a", "b"]])
     a_check = plan_check((await check_shapes(test_session, [trip.id]))[trip.id]).searches
+
+    async def kept() -> int:
+        allowance = await accounts.allowance_of(test_session, account, start)
+        assert allowance is not None
+        return allowance.checks_micros // SEARCH
+
     # May 21 to June 8, the day home included.
-    assert await accounts.searches_to_come(test_session, account, start) == 19 * a_check
+    assert await kept() == 19 * a_check
     trip.return_date = date(2027, 9, 1)
     await test_session.commit()
-    assert await accounts.searches_to_come(test_session, account, start) == 30 * a_check
+    assert await kept() == 30 * a_check
 
 
 def _subject(searches: int, *, kept: int = 0, daily_check: bool = False) -> spend.Subject:
@@ -598,10 +626,10 @@ async def test_a_refresh_needs_room_for_a_whole_check(test_session, monkeypatch)
     with pytest.raises(AllowanceUsedUp):
         await spend.ensure_search_budget(_subject(8))
 
-    # Refreshing three trips needs room for all three.
-    await spend.ensure_allowance(_subject(27), checks=3)
+    # Refreshing every trip needs room for what they all need, and no more.
+    await guards.require_manual_refresh(test_session, _subject(4), searches=4)
     with pytest.raises(AllowanceUsedUp):
-        await spend.ensure_allowance(_subject(26), checks=3)
+        await guards.require_manual_refresh(test_session, _subject(26), searches=27)
 
     await _switch_on(test_session)
     user = await _user(test_session)

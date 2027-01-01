@@ -21,7 +21,7 @@ from app.services.temporal import start_refresh_all_workflow, trigger_price_chec
 from app.tools.base import BaseTool
 
 
-async def _refresh_refusal(db: AsyncSession, user_id: str, *, trips: int = 1) -> str | None:
+async def _refresh_refusal(db: AsyncSession, user_id: str, *, searches: int | None = None) -> str | None:
     """Why a manual refresh may not start for this user, or None when it may.
 
     The same gate as the REST refresh routes: the kill switch, then the
@@ -30,7 +30,7 @@ async def _refresh_refusal(db: AsyncSession, user_id: str, *, trips: int = 1) ->
     """
     try:
         subject = spend.current_subject() or await accounts.billing_subject(db, user_id, None)
-        await guards.require_manual_refresh(db, subject, trips=trips)
+        await guards.require_manual_refresh(db, subject, searches=searches)
     except (FeatureDisabled, DailyLimitReached, MeterUnavailable, SubscriptionRequired) as exc:
         return str(exc.detail)
     return None
@@ -66,7 +66,7 @@ class RefreshAllTripPricesTool(BaseTool):
             ToolResult with workflow ID or error if refresh is in progress.
         """
         user_uuid = uuid.UUID(user_id)
-        refusal = await _refresh_refusal(db, user_id, trips=await accounts.checked_trips(db, user_uuid))
+        refusal = await _refresh_refusal(db, user_id, searches=await accounts.refresh_searches(db, user_uuid))
         if refusal:
             return self.error(refusal)
 
