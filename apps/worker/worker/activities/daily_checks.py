@@ -14,7 +14,7 @@ from app.clients.searchapi import account_use
 from app.core import limits
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.config import settings
-from app.core.schedules import last_daily_run
+from app.core.schedules import FAR_EVERY_DAYS, last_daily_run
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 #: No trip priced for this long, while some were due, means the daily check is not working.
 PRICED_WITHIN = timedelta(hours=26)
-SKIPS_KEPT_SECONDS = 3 * 86400
+SKIPS_KEPT_SECONDS = 5 * 86400
 #: SearchApi may count this many searches more than we did since the last comparison, or this share.
 COUNT_TOLERANCE = 10
 COUNT_TOLERANCE_SHARE = 0.05
@@ -92,19 +92,25 @@ async def check_price_checks(run_finished: bool, now: datetime) -> CheckResult:
     """
     zone = ZoneInfo(settings.price_check_timezone)
     today = last_daily_run(now)
-    yesterday = (today.astimezone(zone) - timedelta(days=1)).astimezone(UTC)
     has_price = or_(PriceSnapshot.flight_price.is_not(None), PriceSnapshot.hotel_price.is_not(None))
     async with AsyncSessionLocal() as session:
-        needs = {need.trip_id: need.searches for need in await tracked_trips(session)}
+        needs = {need.trip_id: need for need in await tracked_trips(session, now)}
         edited = await _can_be_checked(session, needs)
-        due = {trip_id for trip_id, when in edited.items() if when <= today}
+        due = {trip_id for trip_id, when in edited.items() if when <= today and not needs[trip_id].resting}
         reached = await _with_check(session, due, today)
         priced = await _with_check(session, edited, now - PRICED_WITHIN, has_price)
         bad = await failed_checks(session, due, today)
         # A search limit leaving a trip out is planned for, so it is counted apart from failures.
         skipped = (due & await _skipped_on(today.date())) - reached
-        before = {trip_id for trip_id in bad - skipped if edited[trip_id] <= yesterday}
-        twice = await failed_checks(session, before, yesterday, today) - await _skipped_on(yesterday.date())
+        twice: set[uuid.UUID] = set()
+        before = bad - skipped
+        # The run each trip was last due in: yesterday's, or up to three days ago on spaced checks.
+        for days in range(1, FAR_EVERY_DAYS + 1):
+            run = (today.astimezone(zone) - timedelta(days=days)).astimezone(UTC)
+            due_then = {trip_id for trip_id in before if needs[trip_id].scheduled_on(run.date())}
+            before -= due_then
+            there = {trip_id for trip_id in due_then if edited[trip_id] <= run}
+            twice |= await failed_checks(session, there, run, today) - await _skipped_on(run.date())
     counts = {
         "due": len(due),
         "checked": len(due - bad),
@@ -113,7 +119,7 @@ async def check_price_checks(run_finished: bool, now: datetime) -> CheckResult:
         "skipped": len(skipped),
         "missed_twice": len(twice),
         "priced_26h": len(priced),
-        "searches_planned": sum(needs[trip_id] for trip_id in due),
+        "searches_planned": sum(needs[trip_id].searches for trip_id in due),
         "searches_used": await limits.used_today(limits.SEARCHES),
         "run_finished": run_finished,
     }
@@ -137,7 +143,7 @@ async def check_price_checks(run_finished: bool, now: datetime) -> CheckResult:
         return {
             **result,
             "status": "warn",
-            "summary": f"{len(twice)} trip(s) missed two days in a row. {summary}",
+            "summary": f"{len(twice)} trip(s) missed two checks in a row. {summary}",
             "alert": "action",
         }
     return result

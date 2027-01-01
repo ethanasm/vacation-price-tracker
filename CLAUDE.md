@@ -147,7 +147,7 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 `LANGFUSE_*` (LLM/MCP tracing).
 
 **Feature flags:** boolean feature gates (`email_notifications`,
-`push_notifications`, `beta_optimizer`, `multi_city_trips`) live in the DB
+`push_notifications`, `beta_optimizer`, `multi_city_trips`, `spaced_checks`) live in the DB
 `feature_flags` table (`app/core/feature_flags.py`), seeded on startup (all
 disabled except `multi_city_trips`, which seeds on) and toggled at runtime (no
 redeploy) — not env vars. The worker looks for price drops when either

@@ -13,7 +13,7 @@ from app.core import plans, spend
 from app.core.config import settings
 from app.core.constants import SEARCHAPI, JWTClaims, TripStatus
 from app.core.errors import AllowanceUsedUp, MeterUnavailable, SubscriptionRequired, TripLimitExceeded
-from app.core.schedules import check_to_come, daily_runs_before, last_daily_run, times
+from app.core.schedules import check_to_come, daily_runs_before, due_on, last_daily_run, times
 from app.core.security import create_access_token
 from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription, UsedTrial
@@ -432,7 +432,7 @@ async def test_deleting_the_account_does_not_give_a_second_trial(test_session):
 
 @pytest.mark.asyncio
 async def test_searches_for_the_coming_daily_checks_are_kept(test_session, monkeypatch):
-    monkeypatch.setattr(accounts, "daily_runs_before", lambda _end, _now: 10)
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda *_: 10)
     await _switch_on(test_session)
     user = await _user(test_session)
     await _subscribe(test_session, user, ends_in=timedelta(days=10))
@@ -482,7 +482,7 @@ async def _trip_to_check(session, user: User, tickets: list[list[str | None]], *
 
 @pytest.mark.asyncio
 async def test_each_trip_keeps_what_its_own_checks_need(test_session, monkeypatch):
-    monkeypatch.setattr(accounts, "daily_runs_before", lambda _end, _now: 10)
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda *_: 10)
     monkeypatch.setattr(plans, "RETRIES_KEPT", 0)
     await _switch_on(test_session)
     user = await _user(test_session)
@@ -518,7 +518,7 @@ async def test_each_trip_keeps_what_its_own_checks_need(test_session, monkeypatc
 
 @pytest.mark.asyncio
 async def test_only_covered_trips_keep_searches(test_session, monkeypatch):
-    monkeypatch.setattr(accounts, "daily_runs_before", lambda _end, _now: 20)
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda *_: 20)
     await _switch_on(test_session)
     user = await _user(test_session)
     await _subscribe(test_session, user, ends_in=timedelta(days=10))
@@ -531,7 +531,7 @@ async def test_only_covered_trips_keep_searches(test_session, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_third_trip_gets_its_first_check_in_a_full_month(test_session, monkeypatch):
-    monkeypatch.setattr(accounts, "daily_runs_before", lambda _end, _now: 31)
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda *_: 31)
     await _switch_on(test_session)
     user = await _user(test_session)
     await _subscribe(test_session, user, ends_in=timedelta(days=30))
@@ -857,3 +857,51 @@ def test_the_newest_daily_run(monkeypatch):
     assert last_daily_run(today - timedelta(seconds=1)) == today - timedelta(days=1)
     monkeypatch.setattr(settings, "daily_refresh_cron", "*/5 * * * *")
     assert last_daily_run(today) == today - timedelta(days=1)
+
+
+# --- Spaced checks: every third day until 90 days before departure -------------------
+
+
+def test_spaced_checks_turn_daily_90_days_before_departure():
+    depart = date(2027, 6, 1)
+    due = [ahead for ahead in range(100, 86, -1) if due_on(depart, depart - timedelta(days=ahead))]
+    assert due == [99, 96, 93, 90, 89, 88, 87]
+    assert due_on(depart, depart + timedelta(days=2))  # Under way: daily until the last day.
+
+
+def test_runs_of_a_spaced_trip_are_the_days_it_is_due(monkeypatch):
+    monkeypatch.setattr(settings, "price_check_timezone", "America/Los_Angeles")
+    monkeypatch.setattr(settings, "daily_refresh_cron", "0 5 * * *")
+    now = datetime(2027, 3, 1, 20, tzinfo=UTC)  # After the day's run; the clocks change on March 14.
+    end = now + timedelta(days=30)
+    for ahead in (60, 89, 90, 91, 94, 105, 200):
+        depart = (now + timedelta(days=ahead)).date()
+        days = [(now + timedelta(days=day)).date() for day in range(1, 31)]
+        assert daily_runs_before(end, now, depart) == sum(due_on(depart, day) for day in days)
+    assert daily_runs_before(end, now, (now + timedelta(days=200)).date()) == 10
+    assert daily_runs_before(end, now) == 30
+
+
+@pytest.mark.asyncio
+async def test_spaced_checks_keep_fewer_searches_and_are_off_by_default(test_session, monkeypatch):
+    monkeypatch.setattr(plans, "RETRIES_KEPT", 0)
+    await _switch_on(test_session)
+    user = await _user(test_session)
+    await _subscribe(test_session, user, ends_in=timedelta(days=12))
+    far = (NOW + timedelta(days=200)).date()
+    trip = await _trip_to_check(test_session, user, [["a"]], return_date=None, depart_date=far)
+
+    async def kept() -> int:
+        return (await accounts.billing_subject(test_session, user.id, user.email)).allowance.checks_micros // SEARCH
+
+    daily = await kept()
+    test_session.add(FeatureFlag(name="spaced_checks", description="", enabled=True))
+    await test_session.commit()
+    assert daily in (11 * 3, 12 * 3)
+    assert await kept() in (4 * 3, 5 * 3)  # By the hour the test runs at, with one more for an edit.
+    trip.depart_date = (NOW + timedelta(days=60)).date()
+    await test_session.commit()
+    assert await kept() == daily
+
+    monkeypatch.setattr(settings, "cost_cap_exempt_emails", user.email)
+    assert not (await accounts.load_account(test_session, user.id)).spaced

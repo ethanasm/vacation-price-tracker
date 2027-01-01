@@ -1,20 +1,21 @@
 import logging
 import uuid
-from collections.abc import Iterable
-from datetime import UTC, date, datetime
+from collections.abc import Iterable, Mapping
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from app.core.admission import may_use_app
 from app.core.cache_keys import CacheKeys
 from app.core.constants import TripStatus
-from app.core.schedules import check_to_come
+from app.core.schedules import FAR_EVERY_DAYS, check_to_come, due_on
 from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotTicketPrice
 from app.models.trip import Trip
+from app.models.trip_leg import TripLeg
 from app.models.user import User
-from app.services.accounts import load_accounts, uncovered_trips
+from app.services.accounts import as_utc, load_account, load_accounts, uncovered_trips
 from app.services.check_plan import HAS_SIDE_TO_TRACK
 from app.services.guards import release_refresh_lock_if_owner
 from sqlalchemy import func, update
@@ -70,7 +71,8 @@ async def expire_past_trips() -> int:
 
 
 @activity.defn
-async def get_active_trips(user_id: str) -> list[str]:
+async def get_active_trips(user_id: str, scheduled: bool = False) -> list[str]:
+    """The user's trips to check. ``scheduled`` leaves out those the daily run does not check today."""
     logger.info(
         "Fetching active trips for user_id=%s",
         user_id,
@@ -78,13 +80,18 @@ async def get_active_trips(user_id: str) -> list[str]:
     )
     async with AsyncSessionLocal() as session:
         result = await session.execute(
-            select(Trip.id).where(
+            select(Trip.id, Trip.depart_date).where(
                 Trip.user_id == uuid.UUID(user_id),
                 Trip.status.notin_(INACTIVE_STATUSES),
                 HAS_SIDE_TO_TRACK,
             )
         )
-        trip_ids = [str(trip_id) for trip_id in result.scalars().all()]
+        rows = result.all()
+        if scheduled:
+            account = await load_account(session, user_id)
+            resting = await resting_trips(session, dict(map(tuple, rows)) if account.spaced else {}, datetime.now(UTC))
+            rows = [row for row in rows if row[0] not in resting]
+        trip_ids = [str(row[0]) for row in rows]
         logger.info(
             "Found %d active trips for user_id=%s",
             len(trip_ids),
@@ -148,20 +155,23 @@ async def get_trips_to_retry() -> list[str]:
     async with AsyncSessionLocal() as session:
         rows = (
             await session.execute(
-                select(Trip.id, User)
+                select(Trip.id, Trip.depart_date, User)
                 .join(User, User.id == Trip.user_id)
                 .where(Trip.status.notin_(INACTIVE_STATUSES), HAS_SIDE_TO_TRACK)
             )
         ).all()
-        accounts = await load_accounts(session, [user for _, user in rows])
+        accounts = await load_accounts(session, [user for *_, user in rows])
         uncovered = await uncovered_trips(session, accounts.values())
         trip_ids = [
             trip_id
-            for trip_id, user in rows
+            for trip_id, _, user in rows
             if may_use_app(email=user.email, approved=user.approved)
             and accounts[user.id].may_check
             and trip_id not in uncovered
         ]
+        spaced = {trip_id: depart for trip_id, depart, user in rows if accounts[user.id].spaced}
+        resting = await resting_trips(session, spaced, now)
+        trip_ids = [trip_id for trip_id in trip_ids if trip_id not in resting]
         failed = await failed_checks(session, trip_ids, midnight)
         retry = [str(trip_id) for trip_id in trip_ids if trip_id in failed]
     logger.info(
@@ -172,15 +182,51 @@ async def get_trips_to_retry() -> list[str]:
     return retry
 
 
+async def resting_trips(session: Any, spaced: Mapping[uuid.UUID, date], now: datetime) -> set[uuid.UUID]:
+    """Of the ``spaced`` trips, given with their departure days, those the run of ``now``'s day leaves out.
+
+    Today is not one of their days, and a good check has answered the trip as it is now since the last that was.
+    So a failed check, an edit, a new pick or a resumed trip doesn't wait for three days.
+    """
+    today = now.astimezone(UTC).date()
+    between = {trip_id: depart for trip_id, depart in spaced.items() if not due_on(depart, today)}
+    if not between:
+        return set()
+    changed = await session.execute(
+        select(Trip.id, Trip.updated_at, func.max(TripLeg.picked_at))
+        .outerjoin(TripLeg, TripLeg.trip_id == Trip.id)
+        .where(Trip.id.in_(between))
+        .group_by(Trip.id, Trip.updated_at)
+    )
+    since = {}
+    for trip_id, edited, picked in changed:
+        days = (today - timedelta(days=back) for back in range(1, FAR_EVERY_DAYS + 1))
+        last = next(day for day in days if due_on(between[trip_id], day))
+        since[trip_id] = max(
+            datetime.combine(last, time.min, UTC), as_utc(edited), *([as_utc(picked)] if picked is not None else [])
+        )
+    return set(between) - await failed_checks(session, between, since)
+
+
 async def failed_checks(
-    session: Any, trip_ids: Iterable[uuid.UUID], since: datetime, until: datetime | None = None
+    session: Any,
+    trip_ids: Iterable[uuid.UUID],
+    since: datetime | Mapping[uuid.UUID, datetime],
+    until: datetime | None = None,
 ) -> set[uuid.UUID]:
-    """The trips whose newest check since ``since`` (and before ``until``) failed on a side, or that had none."""
+    """The trips whose newest check since ``since`` (and before ``until``) failed on a side, or that had none.
+
+    ``since`` is one time for all, or one for each trip.
+    """
     wanted = set(trip_ids)
+    if not wanted:
+        return set()
+    start = since if isinstance(since, datetime) else min(since.values())
     ranked = (
         select(
             PriceSnapshot.id,
             PriceSnapshot.trip_id,
+            PriceSnapshot.created_at.label("created_at"),
             PriceSnapshot.raw_data["errors"].label("errors"),
             func.row_number()
             .over(partition_by=PriceSnapshot.trip_id, order_by=PriceSnapshot.created_at.desc())
@@ -188,14 +234,18 @@ async def failed_checks(
         )
         .where(
             PriceSnapshot.trip_id.in_(wanted),
-            PriceSnapshot.created_at >= since,
+            PriceSnapshot.created_at >= start,
             *([PriceSnapshot.created_at < until] if until else []),
         )
         .subquery()
     )
-    newest = (
-        await session.execute(select(ranked.c.id, ranked.c.trip_id, ranked.c.errors).where(ranked.c.rank == 1))
-    ).all()
+    newest = [
+        (snapshot_id, trip_id, errors)
+        for snapshot_id, trip_id, errors, when in await session.execute(
+            select(ranked.c.id, ranked.c.trip_id, ranked.c.errors, ranked.c.created_at).where(ranked.c.rank == 1)
+        )
+        if isinstance(since, datetime) or as_utc(when) >= since[trip_id]
+    ]
     failed_tickets = set(
         (
             await session.execute(
