@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import CabinClass, StopsMode, ThresholdType
-from app.core.errors import SubscriptionRequired, TripLimitExceeded
+from app.core.errors import MeterUnavailable, SubscriptionRequired, TripLimitExceeded
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
@@ -161,7 +161,7 @@ class CreateTripTool(BaseTool):
         # Last: the place it takes is held until the trip is saved.
         try:
             await accounts.hold_room_for_trip(db, user_uuid, new=True)
-        except (SubscriptionRequired, TripLimitExceeded) as exc:
+        except (MeterUnavailable, SubscriptionRequired, TripLimitExceeded) as exc:
             return self.error(str(exc.detail))
         return None
 
@@ -240,7 +240,7 @@ class CreateTripTool(BaseTool):
                 await ensure_trip_legs(db, trip)
                 await room.check()
             await db.commit()
-        except TripLimitExceeded as exc:
+        except (MeterUnavailable, TripLimitExceeded) as exc:
             return self.error(str(exc.detail))
         except IntegrityError:
             await db.rollback()

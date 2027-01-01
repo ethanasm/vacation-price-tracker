@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -530,8 +531,10 @@ async def test_only_covered_trips_keep_searches(test_session, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_third_trip_gets_its_first_check_in_a_full_month(test_session, monkeypatch):
-    monkeypatch.setattr(accounts, "daily_runs_before", lambda *_: 31)
+@pytest.mark.parametrize(("runs", "at_once"), [(30, True), (31, False)])
+async def test_a_third_trip_gets_its_first_check_when_the_daily_ones_leave_it(test_session, monkeypatch, runs, at_once):
+    """Searches sent twice come first. Made before the first of 31 daily runs, it waits for that run."""
+    monkeypatch.setattr(accounts, "daily_runs_before", lambda *_: runs)
     await _switch_on(test_session)
     user = await _user(test_session)
     await _subscribe(test_session, user, ends_in=timedelta(days=30))
@@ -545,8 +548,8 @@ async def test_a_third_trip_gets_its_first_check_in_a_full_month(test_session, m
     monkeypatch.setattr(spend._allowances, "used", AsyncMock(return_value=2 * 9 * SEARCH))
     subject = await accounts.billing_subject(test_session, user.id, user.email)
     assert subject.allowance is not None
-    assert subject.allowance.checks_micros == (900 - plans.EXTRAS_LEAVE) * SEARCH  # 837, and not a whole twentieth more.
-    assert await accounts.may_start_check(test_session, user.id)
+    assert subject.allowance.checks_micros == math.ceil(runs * 27 * 1.05) * SEARCH
+    assert await accounts.may_start_check(test_session, user.id) is at_once
 
 
 @pytest.mark.asyncio
@@ -615,7 +618,7 @@ async def test_settling_corrects_the_allowance():
 @pytest.mark.asyncio
 async def test_chat_stops_when_its_allowance_is_used():
     subject = _subject(3)
-    await spend._allowances.add(spend._allowance_key(subject, GROQ), spend.usd(0.1), subject.allowance.ends_at)
+    await spend._allowances.add(spend._allowance_key(subject, GROQ), spend.usd(0.1), subject.allowance.ends_at, "1")
     with pytest.raises(AllowanceUsedUp, match="assistant"):
         await spend.ensure_paid_budget(subject)
 
@@ -766,7 +769,8 @@ async def test_resuming_needs_room_in_the_plan(test_session, mock_redis, monkeyp
     await test_session.refresh(paused)
 
     # With searches for the daily checks and no extra one, it waits for the daily one.
-    used.return_value = (200 - daily_runs_before(NOW + timedelta(days=9), NOW) * each) * SEARCH
+    needed = daily_runs_before(NOW + timedelta(days=9), NOW) * each
+    used.return_value = (200 - math.ceil(needed * (1 + plans.RETRIES_KEPT))) * SEARCH
     resumed = await ResumeTripTool().execute({"trip_id": str(paused.id)}, str(user.id), test_session)
     assert "daily one" in resumed.data["message"]
 

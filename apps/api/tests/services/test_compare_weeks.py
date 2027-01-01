@@ -1,6 +1,7 @@
 """One comparison against a made-up Google: what it asks, what it finds and where it stops (V14 to V17)."""
 
 import asyncio
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -165,6 +166,24 @@ async def test_sixty_days_with_hotels_take_21_searches_and_price_three_weeks():
     assert best.hotel.seller == "Booking.com"  # The cheaper one is for a single guest.
     assert best.picks == [f"{day(10)}:UA1", f"{day(17)}:UA2"]
     assert best.fare["seat"] == "free"
+
+
+@pytest.mark.parametrize("moved", [{"origin"}, {"destination"}, {"home"}])
+async def test_a_week_with_flights_to_another_airport_is_never_verified(monkeypatch, moved):
+    real = Client._segment
+
+    def elsewhere(self, query, leg, number=None):
+        segment = real(self, query, leg, number)
+        changes = {
+            "origin": {"origin": "OAK"} if leg == 0 else {"destination": "OAK"},
+            "destination": {"destination": "JFK"} if leg == 0 else {"origin": "JFK"},
+            "home": {"destination": "OAK"} if leg == 1 else {},
+        }[next(iter(moved))]
+        return replace(segment, **changes)
+
+    monkeypatch.setattr(Client, "_segment", elsewhere)
+    found = await compare(ask(days=7, hotel=HOTEL), Google().source)
+    assert not [week for week in found.weeks if week.status == "verified"]
 
 
 async def test_flights_alone_ask_for_no_hotel():

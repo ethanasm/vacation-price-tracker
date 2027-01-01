@@ -36,6 +36,7 @@ from app.clients.searchapi import (
     SearchApiNotConfigured,
     SearchApiRateLimitError,
     SellerList,
+    flies,
 )
 from app.core.cache_keys import CacheKeys, CacheTTL
 from app.services.searchapi_pricing import FlightSource, itinerary_key, names_flights
@@ -145,9 +146,9 @@ class FlightMemory:
     def _answers(self, path: Path, found: FlightList | SellerList) -> bool:
         """Whether an answer is about the flights asked for, by the checks the walk makes, and not empty."""
         if isinstance(found, SellerList):
-            return bool(found.fares) and names_flights(found, path)
-        day = self._query.slices[len(path)].depart_date
-        return any((itinerary_key(i) or "").startswith(day) for i in found.itineraries)
+            return bool(found.fares) and names_flights(found, path, self._query.slices)
+        leg = self._query.slices[len(path)]
+        return any((itinerary_key(i) or "").startswith(leg.depart_date) and flies(i, leg) for i in found.itineraries)
 
     # -- asking ahead -------------------------------------------------------
 

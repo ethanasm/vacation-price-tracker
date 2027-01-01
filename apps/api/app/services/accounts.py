@@ -315,8 +315,8 @@ async def allowance_of(session: AsyncSession, account: Account, now: datetime | 
             runs = min(runs, daily_runs_before(ends, now, first_day) + 1)
         needed += runs * searches
         most += runs * max(searches, account.plan.check_searches)
-    # The part on top never takes the last searches: a new trip's first check needs some.
-    spare = min(math.ceil(needed * plans.RETRIES_KEPT), account.plan.searches - plans.EXTRAS_LEAVE - needed)
+    # The part on top leaves one check's worth: a new trip's first check needs it.
+    spare = min(math.ceil(needed * plans.RETRIES_KEPT), account.plan.searches - account.plan.check_searches - needed)
     price = spend.usd(spend.FLAT_CALL_PRICES[SEARCHAPI])
     return spend.Allowance(
         period=start.strftime("%Y%m%d%H%M"),

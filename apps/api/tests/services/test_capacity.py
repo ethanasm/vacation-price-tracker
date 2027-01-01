@@ -3,11 +3,13 @@
 import asyncio
 import itertools
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from app.clients.searchapi import SearchApiClient
-from app.core import plans, spend
+from app.core import plans, quota, spend
 from app.core.config import settings
 from app.core.constants import TripStatus
 from app.core.errors import DailyLimitReached, GlobalBudgetExceeded, MeterUnavailable, TripLimitExceeded
@@ -20,6 +22,7 @@ from app.models.trip_leg import TripLeg
 from app.services import accounts, capacity, checks_due
 from app.tools.create_trip import CreateTripTool
 from app.tools.pause_resume import ResumeTripTool
+from redis.exceptions import ConnectionError as RedisDown
 from sqlalchemy import func, select
 
 from tests.routers import test_excluded_offers, test_purchases, test_trip_legs
@@ -108,12 +111,10 @@ async def test_what_was_already_used_this_month_counts(test_session, monkeypatch
     await test_session.rollback()
     await test_session.refresh(user)
 
-    async def unread(*_):
-        raise MeterUnavailable()
-
-    # Nothing is spent here, so a meter that is down doesn't keep a trip from being saved.
-    monkeypatch.setattr(spend, "plan_searches_left", unread)
-    assert await _admits(test_session, user)
+    # What can't be read is not promised.
+    monkeypatch.setattr(spend._allowances, "used", AsyncMock(side_effect=RedisDown()))
+    with pytest.raises(MeterUnavailable):
+        await _admits(test_session, user)
 
 
 async def test_a_change_that_needs_less_is_never_refused(test_session):
@@ -337,21 +338,129 @@ async def test_a_travelers_own_optional_work_leaves_their_own_checks():
 
 
 async def test_a_refusal_says_the_rest_is_kept_and_until_when(caplog):
-    """Chat shares the dollars and isn't held to the searches kept."""
-    subject = spend.Subject("one", kept=spend.Kept(app=125, own=125, wait=600))
+    """Chat pays from the same dollars, so it is held to what is kept too."""
+    subject = spend.Subject("one", kept=spend.Kept(app=100, own=100, wait=600))
+    with spend.bill_to(subject):
+        await spend.reserve_paid(spend.GROQ, 25 * SEARCH)
+        with pytest.raises(DailyLimitReached, match="kept for the daily price update") as chat:
+            await spend.reserve_paid(spend.GROQ, 1000)
+    assert (chat.value.limit, chat.value.retry_after) == ("assistant", 600)
+    with pytest.raises(DailyLimitReached, match="kept for the daily price update"):
+        await spend.ensure_paid_budget(subject)
     with spend.bill_to(subject), pytest.raises(DailyLimitReached, match="kept for the daily update") as refused:
         async with spend.paid_call(spend.SEARCHAPI):
             pass
     assert refused.value.retry_after == 600
     with pytest.raises(DailyLimitReached, match="kept for the daily update"):
         await spend.ensure_search_budget(subject)
+    assert not [r for r in caplog.records if getattr(r, "event", "") == "cost.cap.reached"]
+    with spend.bill_to(replace(subject, kept=spend.Kept())):
+        await spend.reserve_paid(spend.GROQ, settings.user_daily_usd_cap_micros - 25 * SEARCH)
+    # With the dollars spent, the ordinary limit is the true answer.
     with spend.bill_to(subject):
-        await spend.reserve_paid(spend.GROQ, 1000)
-        assert not [r for r in caplog.records if getattr(r, "event", "") == "cost.cap.reached"]
-        # With the dollars spent, the ordinary limit is the true answer.
-        await spend.reserve_paid(spend.GROQ, settings.user_daily_usd_cap_micros - 1000)
         with pytest.raises(DailyLimitReached, match="midnight"):
             await spend.reserve_paid(spend.SEARCHAPI, SEARCH)
+
+
+@pytest.mark.parametrize("action", ["resume", "chat", "create", "split", "undo"])
+async def test_nothing_dearer_is_saved_while_redis_cannot_say_what_is_left(api, test_session, monkeypatch, action):
+    user = await _signed_in(api, test_session, [NINE] * (3 if action in ("resume", "chat") else 2))
+    user_id = user.id
+    trip_id = (await test_session.scalars(select(Trip.id).order_by(Trip.created_at.desc()).limit(1))).one()
+    url = f"/v1/trips/{trip_id}"
+    if action in ("resume", "chat"):
+        assert api.patch(url + "/status", json={"status": "paused"}).status_code == 200
+    if action == "undo":
+        purchase = test_purchases._bought(api, str(trip_id), "hotel")
+    if action == "split":
+        legs = await test_session.scalars(select(TripLeg.id).where(TripLeg.trip_id == trip_id).order_by(TripLeg.position))
+        detail = {"id": str(trip_id), "legs": [{"id": str(leg)} for leg in legs]}
+    before = (await capacity.measure(test_session, user_id)).before
+
+    with monkeypatch.context() as down:
+        down.setattr(spend._allowances, "used", AsyncMock(side_effect=RedisDown()))
+        if action == "chat":
+            answer = await ResumeTripTool().execute({"trip_id": str(trip_id)}, str(user_id), test_session)
+            assert "Try again shortly" in answer.error
+        else:
+            if action == "resume":
+                answer = api.patch(url + "/status", json={"status": "active"})
+            elif action == "create":
+                answer = api.post("/v1/trips", json=_body(), headers={"X-Idempotency-Key": "down"})
+            elif action == "split":
+                answer = test_trip_legs._group(api, detail, 0, True)
+            else:
+                answer = test_purchases._undo(api, str(trip_id), purchase["id"])
+            assert answer.status_code == 503
+        await test_session.rollback()  # As the end of the request does.
+        test_session.expire_all()
+        # Pausing needs nothing more, so it still works.
+        other = (await test_session.scalars(select(Trip.id).order_by(Trip.created_at).limit(1))).one()
+        assert (await capacity.measure(test_session, user_id)).before == before
+        assert api.patch(f"/v1/trips/{other}/status", json={"status": "paused"}).status_code == 200
+
+
+@pytest.mark.parametrize("gone", ["app", "chat"])
+async def test_a_trip_today_has_no_searches_left_for_waits_until_tomorrow(api, test_session, gone):
+    user = await _signed_in(api, test_session, [NINE] * 3)
+    trip_id = (await test_session.scalars(select(Trip.id).order_by(Trip.created_at.desc()).limit(1))).one()
+    url = f"/v1/trips/{trip_id}/status"
+    assert api.patch(url, json={"status": "paused"}).status_code == 200
+    if gone == "app":
+        assert (await incr_and_check_global_budget(SEARCHES, 301, 320, keep=19))[0]  # 19 left, for 27.
+    else:
+        with spend.bill_to(spend.Subject(str(user.id))):
+            await spend.reserve_paid(spend.GROQ, settings.user_daily_usd_cap_micros - 20 * SEARCH)
+    refused = api.patch(url, json={"status": "active"})
+    assert (refused.status_code, "tomorrow" in refused.json()["detail"]) == (400, True)
+
+
+async def test_a_search_is_not_sent_when_the_apps_count_cannot_be_read(test_session, monkeypatch):
+    """The dollars and the plan's search that were held for it are given back."""
+    user = await _subscriber(test_session, [NINE])
+    allowance = await accounts.allowance_of(test_session, await accounts.load_account(test_session, user.id))
+    payer, client = spend.Subject(str(user.id), allowance=allowance, daily_check=True), SearchApiClient("offline")
+    client._request = AsyncMock(return_value={})
+    with spend.bill_to(payer):
+        with monkeypatch.context() as down:
+            down.setattr(quota._backend, "consume", AsyncMock(side_effect=RedisDown()))
+            with pytest.raises(MeterUnavailable):
+                await client._send({"type": "x"})
+        client._request.assert_not_awaited()
+        assert (await spend.plan_searches_left(payer), await spend.paid_spend_today(payer)) == (900, 0)
+        await client._send({"type": "x"})
+    assert (await spend.plan_searches_left(payer), await global_budget_used(SEARCHES)) == (899, 1)
+
+
+@pytest.mark.parametrize("how", ["cancelled", "refund failed"])
+async def test_a_search_stopped_before_it_was_sent_costs_nothing(test_session, monkeypatch, how):
+    user = await _subscriber(test_session, [NINE])
+    allowance = await accounts.allowance_of(test_session, await accounts.load_account(test_session, user.id))
+    payer, client = spend.Subject(str(user.id), allowance=allowance, daily_check=True), SearchApiClient("offline")
+    client._request = AsyncMock(return_value={})
+    waiting = asyncio.Event()
+
+    async def count():
+        waiting.set()
+        if how == "cancelled":
+            await asyncio.Event().wait()
+        raise GlobalBudgetExceeded()
+
+    with spend.bill_to(payer):
+        with monkeypatch.context() as patched:
+            patched.setattr(client, "_charge_app", count)
+            if how == "refund failed":
+                patched.setattr(spend._allowances, "add", AsyncMock(side_effect=RedisDown()))
+            search = asyncio.create_task(client._send({"type": "x"}))
+            await waiting.wait()
+            if how == "cancelled":
+                search.cancel()
+            with pytest.raises((asyncio.CancelledError, GlobalBudgetExceeded)):
+                await search
+        assert await spend.plan_searches_left(payer) == 900
+        await client._send({"type": "x"})
+    assert (await spend.plan_searches_left(payer), await spend.paid_spend_today(payer)) == (899, SEARCH)
+    assert not spend._owed
 
 
 async def test_a_refused_request_never_takes_a_scheduled_checks_place():

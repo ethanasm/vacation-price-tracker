@@ -2,8 +2,8 @@
 
 A trip that is saved is promised a check every day. So a new trip, a resumed one
 and every edit that makes checks dearer are measured first: against a whole month
-of the owner's plan, what is left of the current one, the owner's dollars a day and the
-app's searches a day. Flights count as not picked, because a pick can be cleared at any time.
+of the owner's plan, what is left of the current one, the owner's dollars a day, the
+app's searches a day, and what is left today for the checks still to run. Flights count as not picked, because a pick can be cleared at any time.
 
 Ask :func:`measure` before the change, and :meth:`Room.check` after it and before the commit.
 Only a change that needs more than before is refused, so nobody is kept from making a trip smaller.
@@ -21,10 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import plans, spend
 from app.core.config import settings
-from app.core.errors import MeterUnavailable, TripLimitExceeded
+from app.core.errors import TripLimitExceeded
 from app.core.schedules import daily_runs_before
 from app.services.accounts import Account, allowance_of, checked_plans, load_account
-from app.services.checks_due import tracked_trips
+from app.services.checks_due import due_today, tracked_trips
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,9 @@ class _Need:
     day: int
     #: The whole app's, on one day when every trip is checked.
     app: int
+    #: The whole app's and the owner's own, for the checks that are still to run today.
+    due_app: int
+    due_own: int
 
 
 def _with_repeats(searches: int) -> float:
@@ -64,16 +67,14 @@ async def _need(session: AsyncSession, account: Account, now: datetime) -> _Need
             rest += daily_runs_before(min(end, over), now) * searches
     tracked = await tracked_trips(session, now)
     day = 0 if account.exempt else sum(trip.most for trip in tracked if trip.user_id == account.user_id)
-    return _Need(period, rest, day, sum(trip.most for trip in tracked))
+    due_app, due_own = await due_today(session, tracked, account.user_id, now)
+    return _Need(period, rest, day, sum(trip.most for trip in tracked), due_app, 0 if account.exempt else due_own)
 
 
 async def _left(session: AsyncSession, account: Account, now: datetime) -> int | None:
-    """The searches left of the plan's current period. None when Redis can't say: nothing is spent here."""
+    """The searches left of the plan's current period. None without a plan."""
     subject = spend.Subject(str(account.user_id), allowance=await allowance_of(session, account, now), daily_check=True)
-    try:
-        return await spend.plan_searches_left(subject)
-    except MeterUnavailable:
-        return None
+    return await spend.plan_searches_left(subject)
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,7 @@ class Room:
 
         Raises:
             TripLimitExceeded: not every daily check would fit. The caller rolls back.
+            MeterUnavailable: Redis can't say what is left, so nothing more is promised. The caller rolls back.
         """
         await self.session.flush()
         if self.session.get_bind().dialect.name == "postgresql":
@@ -103,7 +105,7 @@ class Room:
                 )
         if account.period is not None and need.rest > self.before.rest:
             left = await _left(self.session, account, now)
-            if left is not None and need.rest > left:
+            if left is not None and _with_repeats(need.rest) > left:
                 self._refuse("rest", need)
                 raise TripLimitExceeded(
                     "Your plan's price checks left this month don't cover this every day. "
@@ -116,6 +118,16 @@ class Room:
         if need.app > self.before.app and _with_repeats(need.app) > settings.searchapi_daily_searches:
             self._refuse("app", need)
             raise TripLimitExceeded("We're at the most trips we can check each day right now. Please try again later.")
+        if need.due_app > self.before.due_app or need.due_own > self.before.due_own:
+            await self._check_today(need, exempt=account.exempt)
+
+    async def _check_today(self, need: _Need, *, exempt: bool) -> None:
+        """Refuse when what is left of today, after refreshes and chat, can't pay for the checks still to run."""
+        app, own = await spend.searches_left_today(spend.Subject(str(self.user_id), exempt=exempt))
+        for limit, left in (("due_app", app), ("due_own", own)):
+            if left is not None and _with_repeats(getattr(need, limit)) > left:
+                self._refuse(limit, need)
+                raise TripLimitExceeded("There aren't enough price checks left today for this. Please try again tomorrow.")
 
     def _refuse(self, limit: str, need: _Need) -> None:
         logger.warning(

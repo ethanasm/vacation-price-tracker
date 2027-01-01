@@ -220,15 +220,15 @@ On top of the per-minute limiter, two Redis-backed daily defenses guard against
 unbounded spend (a user parked at the per-minute cap for hours, or a leaked
 session). All counters carry a UTC day bucket in their key and a
 seconds-to-midnight TTL, so they **auto-reset at UTC midnight — no cron**. The
-helpers in this module **fail open** on a Redis error; the spend meter in the
-next section does not. Always on (like the per-minute limiter); there is no
+request quotas **fail open** on a Redis error; the app's count of SearchApi searches
+(`incr_and_check_global_budget`) and the spend meter in the next section do not. Always on (like the per-minute limiter); there is no
 on/off flag — set a limit very high to effectively disable it.
 
 **This module is an adapter over the `mcp-budget-governor` library** — the
 design was extracted from here into that package and adopted back. The Lua, the
 key scheme, and the gated/ungated counter semantics live in the library (tested
 there against fakeredis executing the scripts for real, plus a real-Redis CI
-job); `quota.py` keeps vpt's public function signatures, fail-open behaviour,
+job); `quota.py` keeps vpt's public function signatures, fail-open request quotas,
 and the catalogued Axiom events (`budget.breaker_tripped`,
 `quota.release_failed`; the middleware's `quota.daily_exceeded` /
 `budget.breaker_rejected` are unchanged). Counter keys are the library's scheme:
@@ -298,9 +298,10 @@ account is `free` with the limits from before.
   keeps them, and only the oldest ones the plan covers are checked.
 - **A trip is refused when its daily checks would not fit** (`services/capacity.py`): over a
   31-day month of the plan, in what is left of the current one, in the owner's
-  `USER_DAILY_USD_CAP`, or in the app's
-  `SEARCHAPI_DAILY_SEARCHES` with every other trip (this last one holds for free accounts
-  too). Any route or chat tool that can make a check dearer calls `capacity.measure` before
+  `USER_DAILY_USD_CAP`, in the app's
+  `SEARCHAPI_DAILY_SEARCHES` with every other trip, or in what is left today for the checks
+  still to run (these last two hold for free accounts too). While Redis can't say what is left,
+  a dearer change gets 503 and nothing is saved. Any route or chat tool that can make a check dearer calls `capacity.measure` before
   the change and `room.check()` before the commit. A change that needs no more than
   before always passes, and so does a pause. Flights count as not picked, because clearing a
   pick makes a check dearer and is never refused. `trips.capacity_refused` logs which limit it was. Three trips of 9
@@ -313,7 +314,8 @@ account is `free` with the limits from before.
   the plan allows this period. `reserve_paid` takes each call from it first. What the
   coming daily checks need is kept back: each covered trip's own `plan_check`
   (`services/check_plan.py`) for every day until the period or the trip ends, and
-  `RETRIES_KEPT` on top. It is worked out on each request, so edits count at once. A
+  `RETRIES_KEPT` on top, short of one check's worth for a new trip's first one. Searches
+  today's scheduled checks still need (`Subject.kept`) are held back from chat's dollars too. It is worked out on each request, so edits count at once. A
   plan longer than a month gets one allowance a month, counted from its first day (`usage_window`). Only a subject with `daily_check` may use
   it. Use `billing_subject`, not `spend.subject_for`, in anything that can reach a paid
   API: it raises `SubscriptionRequired` (403) for a locked account.

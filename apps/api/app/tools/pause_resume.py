@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TripStatus
-from app.core.errors import SubscriptionRequired, TripLimitExceeded
+from app.core.errors import MeterUnavailable, SubscriptionRequired, TripLimitExceeded
 from app.db.redis import redis_client
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
@@ -146,7 +146,7 @@ class ResumeTripTool(BaseTool):
                 trip.status = TripStatus.ACTIVE
                 db.add(trip)
                 await room.check()
-        except (SubscriptionRequired, TripLimitExceeded) as exc:
+        except (MeterUnavailable, SubscriptionRequired, TripLimitExceeded) as exc:
             return self.error(str(exc.detail))
         await db.commit()
 

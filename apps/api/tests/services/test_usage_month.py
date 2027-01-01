@@ -91,7 +91,7 @@ async def _traveler(session, trips: list[list[int]], departs: datetime) -> User:
     return user
 
 
-async def _month(session, trips: list[list[int]], *, days: int, plan: plans.Plan, away: int = 40) -> dict[str, int]:
+async def _month(session, trips: list[list[int]], *, days: int, plan: plans.Plan, away: int = 40, repeats: int = 0) -> dict[str, int]:
     """Searches free on the first day and left on the last, and the daily checks that found too few and were skipped."""
     user = await _traveler(session, trips, START + timedelta(days=away))
     loaded = await accounts.load_account(session, user.id)
@@ -122,6 +122,9 @@ async def _month(session, trips: list[list[int]], *, days: int, plan: plans.Plan
                 continue
             assert all([await _search(payer) for _ in range(needed)])
             used += needed
+            if repeats:
+                repeats -= 1
+                assert await _search(payer)
     # What was kept for searches sent twice, when none was.
     return {"free": free, "left": await spend_all(START + timedelta(days=days, hours=-1)), "checks": used, "skipped": skipped}
 
@@ -135,8 +138,8 @@ def _found(free: int, left: int, checks: int, skipped: int = 0) -> dict[str, int
     ("trips", "expected"),
     [
         ([NINE], _found(607, 14, 279)),
-        # A comparison takes 24: one on the first day and a second by the end, not three.
-        ([NINE] * 3, _found(45, 18, 837)),
+        # A comparison takes 24: none on the first day and two by the end, if no search had to be sent twice.
+        ([NINE] * 3, _found(21, 42, 837)),
         # More than the plan holds: the last checks of the month are skipped.
         ([TEN] * 3, _found(0, 0, 900, skipped=3)),
         ([FOURTEEN] * 3, _found(0, 4, 896, skipped=29)),
@@ -145,6 +148,13 @@ def _found(free: int, left: int, checks: int, skipped: int = 0) -> dict[str, int
 )
 async def test_a_paid_month_of_31_days(test_session, trips, expected):
     assert await _month(test_session, trips, days=31, plan=plans.STANDARD) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeats", [19, 42])
+async def test_searches_sent_twice_cost_no_check(test_session, repeats):
+    """One in twenty is billed twice, after everything else was used on the first day."""
+    assert await _month(test_session, [NINE] * 3, days=31, plan=plans.STANDARD, repeats=repeats) == _found(21, 42 - repeats, 837)
 
 
 @pytest.mark.asyncio

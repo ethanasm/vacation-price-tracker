@@ -27,11 +27,12 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 import httpx
+from mcp_budget_governor import BackendUnavailable
 
 from app.clients.price_mock import mock_flight_result, mock_hotel_result
 from app.core import spend
 from app.core.config import settings
-from app.core.errors import GlobalBudgetExceeded
+from app.core.errors import GlobalBudgetExceeded, MeterUnavailable
 from app.core.quota import incr_and_check_global_budget
 from app.schemas.flight_search import FlightSearchFlight, FlightSearchResult, leg_stops
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel, HotelSearchResult
@@ -212,6 +213,11 @@ class Itinerary:
     duration_minutes: int | None
     token: str | None
     """Lists the next flights, or, on the last one, who sells the ticket."""
+
+
+def flies(itinerary: Itinerary, leg: Slice) -> bool:
+    """Whether the flights go from the asked airport to the asked airport, wherever they stop on the way."""
+    return itinerary.segments[0].origin == leg.origin and itinerary.segments[-1].destination == leg.destination
 
 
 @dataclass(frozen=True)
@@ -582,9 +588,12 @@ class SearchApiClient:
     async def _charge_app(self) -> None:
         subject = spend.current_subject()
         keep = subject.kept.app if subject is not None else 0
-        within, _ = await incr_and_check_global_budget(
-            spend.SEARCHAPI_SEARCHES, 1, settings.searchapi_daily_searches, keep=keep
-        )
+        try:
+            within, _ = await incr_and_check_global_budget(
+                spend.SEARCHAPI_SEARCHES, 1, settings.searchapi_daily_searches, keep=keep
+            )
+        except BackendUnavailable as exc:
+            raise MeterUnavailable(extra={"limit": exc.limit_name}) from exc
         if not within and keep:
             raise GlobalBudgetExceeded("Today's remaining price checks are kept for everyone's daily update. Try again after it.")
         if not within:
@@ -603,8 +612,9 @@ class SearchApiClient:
         sent = False
         try:
             async with spend.paid_call(PROVIDER_NAME) as charge:
+                charge.sent = False
                 await self._charge_app()  # Second, so a user past their own cap uses none of the shared searches.
-                sent = True
+                charge.sent = sent = True
                 return await self._request(params, key, charge)
         finally:
             if not sent and self._searches is not None:
@@ -839,7 +849,8 @@ class SearchApiClient:
             max_stops=max_stops,
         )
         found = await self.list_flights(query)
-        flights = [f for i in found.itineraries if (f := _search_flight(i, bool(return_date), found.page_url)) is not None]
+        listed = [i for i in found.itineraries if flies(i, slices[0])]
+        flights = [f for i in listed if (f := _search_flight(i, bool(return_date), found.page_url)) is not None]
         if sort == "duration":
             flights.sort(key=lambda f: f.duration_minutes or 10**6)
         return FlightSearchResult(
