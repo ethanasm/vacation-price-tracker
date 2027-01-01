@@ -215,7 +215,8 @@ class PriceCheckWorkflow:
             send_push_notification_activity,
             snapshot_id,
             start_to_close_timeout=timedelta(seconds=20),
-            retry_policy=RetryPolicy(maximum_attempts=3),
+            # Room for an attempt that only waits until a cut off one can't be sending any more.
+            retry_policy=RetryPolicy(maximum_attempts=5),
         )
 
         await self._start_fare_sweeps(trip_id, snapshot_id)

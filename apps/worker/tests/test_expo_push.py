@@ -1,5 +1,6 @@
 """Tests for the Expo push client (HTTP mocked)."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -8,6 +9,7 @@ from worker.clients.expo_push import (
     EXPO_PUSH_URL,
     ExpoPushClient,
     ExpoPushError,
+    ExpoPushUnanswered,
 )
 
 
@@ -58,3 +60,34 @@ async def test_send_http_error_raises():
     with patch("worker.clients.expo_push.httpx.AsyncClient", return_value=fake_client):
         with pytest.raises(ExpoPushError):
             await ExpoPushClient().send([{"to": "ExponentPushToken[a]", "title": "x", "body": "y", "data": {}}])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "unanswered"),
+    [
+        (httpx.ConnectError("no route"), False),
+        (httpx.ConnectTimeout("slow"), False),
+        (httpx.Response(503), False),
+        (httpx.Response(400), False),
+        (httpx.Response(502), True),
+        (httpx.Response(504), True),
+        (httpx.ReadTimeout("slow"), True),
+        (httpx.RemoteProtocolError("cut off"), True),
+        (httpx.Response(200, text="<html>"), True),
+        (None, True),  # Never answers, so the limit on the whole send ends it.
+    ],
+)
+async def test_a_failed_send_says_whether_it_may_have_gone_out(monkeypatch, answer, unanswered):
+    async def handle(request):
+        if answer is None:
+            await asyncio.sleep(5)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_: real(transport=httpx.MockTransport(handle)))
+    with pytest.raises(ExpoPushError) as failed:
+        await ExpoPushClient(0.1).send([{"to": "ExponentPushToken[a]", "title": "x", "body": "y", "data": {}}])
+    assert isinstance(failed.value, ExpoPushUnanswered) is unanswered

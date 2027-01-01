@@ -9,11 +9,10 @@ the outbox once per day, sending one Resend email per user. It is chained onto t
 end of the scheduled refresh so every snapshot is written before it runs.
 """
 
-import contextlib
 import hashlib
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.clients.email import EmailError, ResendClient
@@ -22,7 +21,6 @@ from app.core.constants import NotificationStatus, ThresholdType
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.review_access import is_review_email
 from app.core.security import make_unsubscribe_token
-from app.db.redis import redis_client
 from app.db.session import AsyncSessionLocal
 from app.models.device_token import DeviceToken
 from app.models.notification_outbox import NotificationOutbox
@@ -37,13 +35,13 @@ from app.services.purchases import effective_alert
 from app.services.snapshot_prices import snapshot_prices
 from app.services.ticket_fares import current_fares, repriced_since, same_search
 from app.services.trip_legs import flight_basis_key, load_live
-from redis.exceptions import RedisError
-from sqlalchemy import delete
+from sqlalchemy import and_, delete, or_, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
-from worker.clients.expo_push import ExpoPushClient, ExpoPushError, ExpoPushMessage
+from worker.clients.expo_push import ExpoPushClient, ExpoPushError, ExpoPushMessage, ExpoPushUnanswered
 
 logger = logging.getLogger(__name__)
 
@@ -562,8 +560,8 @@ def _whole(value: Decimal) -> str:
 # apps/mobile/lib/notifications.ts, which creates both on the device.
 _ANDROID_CHANNEL_ID = "price-drops"
 _ANDROID_CATEGORY_ID = "price-drop"
-#: Far longer than checks can share a snapshot, or than Temporal retries one.
-_PUSH_CLAIM_SECONDS = 24 * 60 * 60
+#: Longer than one send can take (``DEFAULT_TIMEOUT_SECONDS`` of ``ExpoPushClient``), so a claim this old was cut off.
+_PUSH_ATTEMPT_TAKES = timedelta(seconds=16)
 
 
 def _push_message(device: DeviceToken, title: str, body: str, trip_id: uuid.UUID) -> ExpoPushMessage:
@@ -632,10 +630,6 @@ async def _prune_dead_tokens(dead_tokens: list[str]) -> None:
     )
 
 
-def _push_claim_key(snapshot_id: uuid.UUID) -> str:
-    return f"push:sent:{snapshot_id}"
-
-
 def _push_owner() -> str:
     """Names this activity, the same on each of its retries."""
     if not activity.in_activity():
@@ -645,25 +639,52 @@ def _push_owner() -> str:
 
 
 async def _claim_push(snapshot_id: uuid.UUID, owner: str) -> bool:
-    """True for the first owner, and for its retries. Without Redis, a second push beats a missed one."""
-    key = _push_claim_key(snapshot_id)
-    try:
-        if await redis_client.set(key, owner, nx=True, ex=_PUSH_CLAIM_SECONDS):
-            return True
-        return await redis_client.get(key) == owner
-    except RedisError as exc:
-        logger.warning(
-            "Push claim unavailable, sending anyway",
-            exc_info=exc,
-            extra={"event": "notifications.push.claim_failed", "snapshot_id": str(snapshot_id)},
+    """Whether this activity sends the alert's push. True for one check, and for its retry when it was cut off.
+
+    Kept in the alert's own row, so it holds without Redis. A database that is down raises, and Temporal retries.
+    """
+    now = datetime.now(UTC)
+    cut_off = and_(
+        NotificationOutbox.push_claimed_by == owner, NotificationOutbox.push_claimed_at < now - _PUSH_ATTEMPT_TAKES
+    )
+    async with AsyncSessionLocal() as session:
+        claimed = await session.execute(
+            update(NotificationOutbox)
+            .where(
+                NotificationOutbox.snapshot_id == snapshot_id,
+                NotificationOutbox.push_sent_at.is_(None),
+                or_(NotificationOutbox.push_claimed_by.is_(None), cut_off),
+            )
+            .values(push_claimed_by=owner, push_claimed_at=now)
         )
-        return True
+        await session.commit()
+        if claimed.rowcount:
+            return True
+        row = (
+            await session.execute(select(NotificationOutbox).where(NotificationOutbox.snapshot_id == snapshot_id))
+        ).scalar_one_or_none()
+    if row is not None and row.push_sent_at is None and row.push_claimed_by == owner:
+        # An earlier attempt of this activity may still be sending.
+        raise ApplicationError("The push may still be going out", next_retry_delay=_PUSH_ATTEMPT_TAKES)
+    return False
 
 
-async def _release_push(snapshot_id: uuid.UUID) -> None:
-    """Let another check of the same snapshot send the push that failed."""
-    with contextlib.suppress(RedisError):
-        await redis_client.delete(_push_claim_key(snapshot_id))
+async def _close_push(snapshot_id: uuid.UUID, *, sent: bool) -> None:
+    """Mark the push sent for good, or let another check send it. Never raises: by then a retry would repeat it."""
+    values = {"push_sent_at": datetime.now(UTC)} if sent else {"push_claimed_by": None, "push_claimed_at": None}
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(
+                update(NotificationOutbox).where(NotificationOutbox.snapshot_id == snapshot_id).values(**values)
+            )
+            await session.commit()
+    except SQLAlchemyError as exc:
+        # The claim stands, so no other check sends it either.
+        logger.error(
+            "Could not record what became of a push",
+            exc_info=exc,
+            extra={"event": "notifications.push.close_failed", "snapshot_id": str(snapshot_id), "sent": sent},
+        )
 
 
 @activity.defn
@@ -672,7 +693,8 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
     row exists for this snapshot. Returns the number of messages Expo accepted.
 
     Sent once per ``snapshot_id``: two checks within a minute share a snapshot, and
-    each of them runs this. A delivery failure is logged and swallowed (returns 0)
+    each of them runs this. Only an attempt cut off while it was sending (a stopped
+    worker) is repeated, and that one may have gone out already: Expo takes no key to tell. A delivery failure is logged and swallowed (returns 0)
     so it never fails the price-check workflow — the email digest remains the durable channel.
     """
     snapshot_uuid = uuid.UUID(snapshot_id)
@@ -696,6 +718,7 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
     try:
         tickets = await ExpoPushClient().send(messages)
     except ExpoPushError as exc:
+        unanswered = isinstance(exc, ExpoPushUnanswered)
         logger.error(
             "Expo push send failed",
             exc_info=exc,
@@ -704,10 +727,13 @@ async def send_push_notification_activity(snapshot_id: str) -> int:
                 "trip_id": str(trip.id),
                 "user_id": str(outbox.user_id),
                 "device_count": len(messages),
+                "unanswered": unanswered,
             },
         )
-        await _release_push(snapshot_uuid)
+        # One that may have gone out isn't sent again: the email still tells the user.
+        await _close_push(snapshot_uuid, sent=unanswered)
         return 0
+    await _close_push(snapshot_uuid, sent=True)
 
     # Prune tokens Expo reports as unregistered so dead devices don't linger.
     await _prune_dead_tokens(_dead_tokens_from_tickets(messages, tickets))
