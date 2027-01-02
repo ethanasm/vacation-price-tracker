@@ -126,7 +126,15 @@ async function show(screen) {
     });
   });
   shown.push({ tree, client });
-  await pause(20);
+  /** Until nothing has been loading or saving for a moment: one answer can ask for the next. */
+  const settle = async () => {
+    const end = Date.now() + 3000;
+    for (let quiet = 0; quiet < 2 && Date.now() < end; ) {
+      await pause(10);
+      quiet = client.isFetching() + client.isMutating() === 0 ? quiet + 1 : 0;
+    }
+  };
+  await settle();
   const words = (node) => (typeof node === 'string' ? node : (node.children ?? []).map(words).join(' '));
   const host = (id) => tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id)[0];
   return {
@@ -138,13 +146,13 @@ async function show(screen) {
       assert.ok(host(id), `no ${id}`);
       assert.ok(!host(id).props.disabled, `${id} is off`);
       await TestRenderer.act(async () => void host(id).props.onPress());
-      await pause(20);
+      await settle();
     },
     label: async (label) => {
       const found = tree.root.findAll((n) => n.type === 'rn-pressable' && words(n).trim() === label).at(-1);
       assert.ok(found, `no ${label}`);
       await TestRenderer.act(async () => void found.props.onPress());
-      await pause(20);
+      await settle();
     },
     flip: async (id, on) => {
       await TestRenderer.act(async () => void (host(id).props.onValueChange ?? host(id).props.onPress)(on));
