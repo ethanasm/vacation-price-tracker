@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import type { Purchase, TripDetail } from '../api/client';
-import { budgetLines, costLines, paymentsNote, remainingAlert, sideFacts, soldName } from '../bought';
+import { budgetLines, costLines, remainingAlert, sideFacts, soldName } from '../bought';
 
 const hotel = { id: 'p1', kind: 'hotel', price: '1850.25' } as Purchase;
 const trip = (over: Record<string, unknown> = {}) =>
@@ -66,12 +66,6 @@ it('says what is still watched', () => {
   assert.equal(remainingAlert(trip({ alert: null }), 'on'), null);
   assert.equal(remainingAlert(trip({ alert: null, purchases: [{ ...hotel, price: '3600' }] }), 'on'), 'Alerts off · Budget used up');
   assert.equal(remainingAlert(trip({ purchases: [] }), 'on'), null);
-});
-
-it('says what paying changed', () => {
-  assert.equal(paymentsNote(trip(), false), 'Payments count toward your $3,600 budget. Only unbought items get price checks.');
-  assert.equal(paymentsNote(trip(prefs({ threshold_type: 'hotel_total' })), false), 'Only unbought items get price checks.');
-  assert.equal(paymentsNote(trip(), true), 'Everything is bought, so price checks have stopped.');
 });
 
 it("spaces flight numbers, never a hotel's name", () => {

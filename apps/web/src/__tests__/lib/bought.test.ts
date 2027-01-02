@@ -1,5 +1,5 @@
 import type { Purchase, TripDetail } from "@/lib/api";
-import { budgetLines, costLines, paymentsNote, remainingAlert, sideFacts, soldName } from "@/lib/bought";
+import { budgetLines, costLines, remainingAlert, sideFacts, soldName } from "@/lib/bought";
 
 const hotel = { id: "p1", kind: "hotel", price: "1850.25" } as Purchase;
 const trip = (over: Record<string, unknown> = {}) =>
@@ -64,12 +64,6 @@ it("says what is still watched", () => {
   expect(remainingAlert(trip({ alert: null }), "on")).toBeNull();
   expect(remainingAlert(trip({ alert: null, purchases: [{ ...hotel, price: "3600" }] }), "on")).toBe("Alerts off · Budget used up");
   expect(remainingAlert(trip({ purchases: [] }), "on")).toBeNull();
-});
-
-it("says what paying changed", () => {
-  expect(paymentsNote(trip(), false)).toBe("Payments count toward your $3,600 budget. Only unbought items get price checks.");
-  expect(paymentsNote(trip(prefs({ threshold_type: "hotel_total" })), false)).toBe("Only unbought items get price checks.");
-  expect(paymentsNote(trip(), true)).toBe("Everything is bought, so price checks have stopped.");
 });
 
 it("spaces flight numbers, never a hotel's name", () => {

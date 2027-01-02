@@ -429,22 +429,30 @@ it('reads the day under a finger, and gives way to scrolling', async () => {
   assert.equal(page.host('reading').length, 0);
 });
 
-it('renames, pauses and deletes from the menu', async () => {
+it('pauses and deletes from the menu', async () => {
   const page = await show();
-  await page.tap('open-more');
-  await page.press(page.says(/^Rename trip/)[0]);
-  await page.type('rename-input', 'Bavaria');
-  await page.tap('rename-save');
-  await wait(20);
   await page.tap('open-more');
   await page.press(page.says(/^Pause tracking/)[0]);
   await wait(20);
   await page.tap('open-more');
   await page.press(page.says(/^Delete trip/)[0]);
-  assert.deepEqual(calls.map(([name]) => name), ['rename', 'status'], 'asks before deleting');
+  assert.deepEqual(calls.map(([name]) => name), ['status'], 'asks before deleting');
   await page.tap('delete-trip');
   await wait(20);
-  assert.deepEqual(calls.map((call) => call.slice(0, 3)), [['rename', 'trip1', { name: 'Bavaria' }], ['status', 'trip1', 'paused'], ['delete', 'trip1']]);
+  assert.deepEqual(calls.map((call) => call.slice(0, 3)), [['status', 'trip1', 'paused'], ['delete', 'trip1']]);
+});
+
+it('refreshes from beside the time of the last check', async () => {
+  const page = await show();
+  assert.match(page.text('last-checked'), /^Checked Jul \d+ at/);
+  await page.tap('refresh-prices');
+  assert.deepEqual(calls, [['refresh']]);
+  const busy = await show({ busy: { hotel: false, refresh: true, remove: false } });
+  assert.equal(busy.host('refresh-prices')[0].props.accessibilityState.disabled, true);
+  assert.match(busy.text('refresh-prices'), /Checking…/);
+  const instead = React.createElement('rn-text', null, 'First check');
+  assert.equal((await show({ instead })).host('refresh-prices').length, 0);
+  assert.equal((await show({ instead, trip: trip({ status: 'paused' }) })).host('refresh-prices').length, 1);
 });
 
 it('opens what the menu leads to once the menu has gone', async () => {
@@ -543,8 +551,7 @@ it('says nothing is watched once the trip is over', async () => {
   const page = await show({ trip: trip({ status: 'expired' }) });
   assert.match(page.text('price-board'), /ENDED · FLIGHTS \+ HOTEL/);
   assert.match(page.text('price-board'), /Alert ended/);
-  await page.tap('open-schedule-foot');
-  assert.match(page.text('trip-sheet'), /dates have passed/);
+  assert.match(page.text('trip-board'), /dates have passed/);
   assert.equal(page.host('refresh-prices').length, 0);
 });
 

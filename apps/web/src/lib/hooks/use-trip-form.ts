@@ -731,8 +731,10 @@ export function useTripForm(
     ]
   );
 
+  // The edited trip's own departure, which may have passed.
+  const [savedDepart, setSavedDepart] = useState<Date>();
   // Live validation: re-validate on every form change, only show errors for touched fields
-  const allErrors = useMemo(() => validateTripForm(formData), [formData]);
+  const allErrors = useMemo(() => validateTripForm(formData, savedDepart), [formData, savedDepart]);
 
   useEffect(() => {
     if (allTouchedRef.current) {
@@ -761,17 +763,18 @@ export function useTripForm(
 
   const validate = useCallback((): boolean => {
     allTouchedRef.current = true;
-    const newErrors = validateTripForm(formData);
+    const newErrors = validateTripForm(formData, savedDepart);
     setErrors(newErrors);
     // A problem inside a closed section can't be seen or fixed.
     if (newErrors.hotelCity || newErrors.hotelDates) {
       setFormData((prev) => ({ ...prev, hotelPrefsOpen: true }));
     }
     return !hasErrors(newErrors);
-  }, [formData]);
+  }, [formData, savedDepart]);
 
   const reset = useCallback(() => {
     setFormData(getDefaultFormData());
+    setSavedDepart(undefined);
     setErrors({});
     setTouched({});
     setTouchedLegs(new Set());
@@ -790,6 +793,7 @@ export function useTripForm(
     trackHotelsTouched.current = true;
     savedThreshold.current = data.notificationPrefs.thresholdValue;
     setFormData(data);
+    setSavedDepart(data.tripType === "multi_city" ? data.legs[0]?.date : data.departDate);
     setErrors({});
     setTouched({});
     setTouchedLegs(new Set());

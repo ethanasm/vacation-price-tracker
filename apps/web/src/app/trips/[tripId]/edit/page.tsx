@@ -22,10 +22,16 @@ import { useTripForm, tripDetailToFormData } from "../../../../lib/hooks/use-tri
 import { api, ApiError } from "../../../../lib/api";
 import type { Purchase, TripDetail } from "../../../../lib/api";
 import { PURCHASE_COPY, UNDO_FAILED, boughtSides, purchaseOf } from "../../../../lib/purchases";
-import type { Location } from "../../../../components/trip-form";
+import type { Location, TripPayload } from "../../../../components/trip-form";
 import { logClientEvent, errorMessage } from "../../../../lib/telemetry";
 import { SignBand } from "../../../../components/shell/sign-band";
 import styles from "./page.module.css";
+
+/** The edit without its route and dates, which the server then keeps. */
+function withoutRoute(payload: TripPayload): Partial<TripPayload> {
+  const { origin_airport, destination_code, is_round_trip, depart_date, return_date, ...rest } = payload;
+  return rest;
+}
 
 export default function EditTripPage({
   params,
@@ -160,8 +166,8 @@ export default function EditTripPage({
 
     setIsSubmitting(true);
 
-    // Legs go only when the flights changed, so a rename never resends them
-    // (with the flag off, multi-city legs would be refused).
+    // Flights go only when they changed, so a rename never resends them: the
+    // server refuses past dates, and multi-city legs while the flag is off.
     const savedLegs = [...(trip?.legs ?? [])].sort((a, b) => a.position - b.position);
     const originalLegs = savedLegs.map((leg) => ({
       origin: leg.origin,
@@ -171,7 +177,7 @@ export default function EditTripPage({
     const payload = getPayload(originalLegs.length > 0 ? { originalLegs } : {});
 
     try {
-      await api.trips.update(tripId, payload);
+      await api.trips.update(tripId, originalLegs.length > 0 && !payload.legs ? withoutRoute(payload) : payload);
       toast.success("Trip updated successfully!");
       router.push(`/trips/${tripId}`);
     } catch (error) {
