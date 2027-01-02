@@ -53,6 +53,11 @@ export type NearbyStart = components['schemas']['NearbyStart'];
 export type TrackWeek = components['schemas']['TrackWeek'];
 export type TrackedWeek = components['schemas']['TrackedWeek'];
 
+/** A trip being priced, not tracked yet. */
+export type TripDraft = components['schemas']['DraftOut'];
+export type DraftCreate = components['schemas']['DraftCreate'];
+export type DraftTracked = components['schemas']['DraftTracked'];
+
 export type DeviceTokenRegister = components['schemas']['DeviceTokenRegister'];
 
 export type InsightsResponse = components['schemas']['InsightsResponse'];
@@ -99,9 +104,12 @@ export interface ApiClient {
   getTrip(id: string): Promise<TripDetailResponse>;
   createTrip(body: TripCreate, idempotencyKey: string): Promise<TripDetail>;
   updateTrip(id: string, body: TripUpdate): Promise<TripDetail>;
-  updateTripStatus(id: string, status: 'active' | 'paused'): Promise<TripSummary>;
+  /** With `pauseTripId`, that trip is paused in the same save, or neither changes. */
+  updateTripStatus(id: string, status: 'active' | 'paused', pauseTripId?: string): Promise<TripSummary>;
   deleteTrip(id: string): Promise<void>;
   refreshTrip(id: string): Promise<RefreshStartResponse>;
+  /** Checks every tracked trip. */
+  refreshAll(): Promise<RefreshStartResponse>;
   getRefreshStatus(refreshGroupId: string): Promise<RefreshStatusResponse>;
   excludeOffer(tripId: string, kind: ExcludedOfferKind, offerKey: string): Promise<ExcludedOffer>;
   restoreOffer(tripId: string, exclusionId: string): Promise<void>;
@@ -121,6 +129,16 @@ export interface ApiClient {
     cost(search: ComparisonSearch): Promise<ComparisonCost>;
     start(search: ComparisonSearch): Promise<Comparison>;
     track(id: string, week: TrackWeek): Promise<TrackedWeek>;
+  };
+  /** Pricing a trip before tracking it (`journeys_v2`). One draft at a time. */
+  drafts: {
+    current(): Promise<TripDraft | null>;
+    create(body: DraftCreate): Promise<TripDraft>;
+    update(id: string, body: TripCreate): Promise<TripDraft>;
+    check(id: string): Promise<TripDraft>;
+    discard(id: string): Promise<void>;
+    /** With `pauseTripId`, that trip is paused in the same save, or neither changes. */
+    track(id: string, pauseTripId?: string): Promise<DraftTracked>;
   };
   getInsights(): Promise<InsightsResponse>;
   getInsightsSummary(): Promise<InsightsSummary>;
@@ -298,6 +316,15 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     return env.data;
   }
 
+  async function draftCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const env = await requestJson<Envelope<T>>(`/v1/trip-drafts${path}`, {
+      method,
+      headers: buildHeaders(body === undefined ? undefined : { 'content-type': 'application/json' }),
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return env.data;
+  }
+
   /** POST registers, DELETE unregisters; both take the same body. */
   async function deviceToken(method: 'POST' | 'DELETE', body: DeviceTokenRegister): Promise<void> {
     const path = '/v1/notifications/device-token';
@@ -330,6 +357,19 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       cost: (search) => compare('/cost', search),
       start: (search) => compare('', search),
       track: (id, week) => compare(`/${encodeURIComponent(id)}/trips`, week),
+    },
+
+    drafts: {
+      current: () => draftCall('GET', ''),
+      create: (body) => draftCall('POST', '', body),
+      update: (id, body) => draftCall('PUT', `/${encodeURIComponent(id)}`, body),
+      check: (id) => draftCall('POST', `/${encodeURIComponent(id)}/check`),
+      discard: async (id) => {
+        const path = `/v1/trip-drafts/${encodeURIComponent(id)}`;
+        await ensureOk(await request(path, { method: 'DELETE', headers: buildHeaders() }), path);
+      },
+      track: (id, pauseTripId) =>
+        draftCall('POST', `/${encodeURIComponent(id)}/track`, pauseTripId ? { pause_trip_id: pauseTripId } : {}),
     },
 
     async listTrips(params) {
@@ -373,13 +413,13 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       return env.data;
     },
 
-    async updateTripStatus(id, status) {
+    async updateTripStatus(id, status, pauseTripId) {
       const env = await requestJson<Envelope<TripSummary>>(
         `/v1/trips/${encodeURIComponent(id)}/status`,
         {
           method: 'PATCH',
           headers: buildHeaders({ 'content-type': 'application/json' }),
-          body: JSON.stringify({ status }),
+          body: JSON.stringify(pauseTripId ? { status, pause_trip_id: pauseTripId } : { status }),
         },
       );
       return env.data;
@@ -399,6 +439,14 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         `/v1/trips/${encodeURIComponent(id)}/refresh`,
         { method: 'POST', headers: buildHeaders() },
       );
+      return env.data;
+    },
+
+    async refreshAll() {
+      const env = await requestJson<Envelope<RefreshStartResponse>>('/v1/trips/refresh-all', {
+        method: 'POST',
+        headers: buildHeaders(),
+      });
       return env.data;
     },
 

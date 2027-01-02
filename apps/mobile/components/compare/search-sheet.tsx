@@ -45,7 +45,7 @@ const COST_DELAY_MS = 250;
 type Wanted = { search: ComparisonSearch } | { problem: string };
 
 /** The box that says what starting would use, and the button that starts it. */
-function StartBox({
+export function StartBox({
   wanted,
   runLabel,
   onStarted,
@@ -124,7 +124,7 @@ function StartBox({
 }
 
 /** Two fields side by side, under each other where the text is too large for that. */
-function Row({ children }: { children: React.ReactNode }): React.JSX.Element {
+export function Row({ children }: { children: React.ReactNode }): React.JSX.Element {
   const basis = 130 * Math.max(1, useWindowDimensions().fontScale);
   return (
     <View style={styles.pair}>
@@ -137,11 +137,11 @@ function Row({ children }: { children: React.ReactNode }): React.JSX.Element {
   );
 }
 
-const numbers = (from: number, to: number) =>
+export const numbers = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => ({ value: String(from + index), label: String(from + index) }));
 const NIGHTS = numbers(MIN_NIGHTS, MAX_NIGHTS);
 const PARTY = numbers(1, 9);
-const CABINS = [
+export const CABINS = [
   { value: 'economy', label: 'Economy' },
   { value: 'premium_economy', label: 'Premium economy' },
   { value: 'business', label: 'Business' },

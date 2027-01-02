@@ -20,6 +20,7 @@ export function Action({
   quiet = false,
   disabled = false,
   icon: Icon,
+  leading: Leading,
   testID,
   ref,
 }: {
@@ -28,6 +29,8 @@ export function Action({
   quiet?: boolean;
   disabled?: boolean;
   icon?: LucideIcon;
+  /** An icon before the words. */
+  leading?: LucideIcon;
   testID?: string;
   ref?: ButtonRef;
 }): React.JSX.Element {
@@ -47,6 +50,7 @@ export function Action({
         { opacity: disabled ? 0.6 : pressed ? 0.8 : 1 },
       ]}
     >
+      {Leading ? <Leading size={19} color={quiet ? c.blue : c.signInk} /> : null}
       <T size={16} weight={700} c={quiet ? 'blue' : 'signInk'} style={styles.label}>
         {label}
       </T>
@@ -58,6 +62,7 @@ export function Action({
 /** A press in words, at least 44 points high. */
 export function TextLink({
   label,
+  spoken = label,
   onPress,
   c = 'blue',
   size = 14.6,
@@ -68,6 +73,8 @@ export function TextLink({
   ref,
 }: {
   label: string;
+  /** For a screen reader, when the label alone doesn't say what it is for. */
+  spoken?: string;
   onPress: () => void;
   c?: TProps['c'] & string;
   size?: number;
@@ -85,7 +92,7 @@ export function TextLink({
       ref={ref}
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={spoken}
       onPress={onPress}
       style={({ pressed }) => [styles.link, boxed ? [styles.boxed, { borderColor: colors.soft }] : null, { opacity: pressed ? 0.6 : 1 }]}
     >
