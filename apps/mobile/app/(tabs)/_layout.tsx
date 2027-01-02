@@ -6,6 +6,8 @@ import { Plane, MessageCircle, type LucideIcon } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { pictogramColors } from '@/components/aurora/pictogram';
 import { TAB_ITEM_MAX_WIDTH, tabBarSidePadding } from '@/lib/layout/trips-layout';
+import { BoardTabs } from '@/components/trip-detail/board-band';
+import { useFeatures } from '@/components/use-features';
 import { GlassSurface } from '@/components/aurora/glass-surface';
 
 /** Item area of the bar, above the bottom safe area (wf.css `.tabbar a`). */
@@ -37,6 +39,25 @@ function TabPictogram({
   );
 }
 
+type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
+
+/** The bar of the redesigned pages. On a wide screen the trips list has its links in the band above it. */
+function JourneysTabs({ state, navigateToTab }: TabBarProps): React.JSX.Element {
+  const chat = state.routes[state.index]?.name === 'chat';
+  const open = (name: string) => () => {
+    const tab = state.routes.find((route) => route.name === name);
+    if (tab) navigateToTab(tab.key);
+  };
+  return (
+    <BoardTabs
+      on={chat ? 'chat' : 'trips'}
+      always={chat}
+      onTrips={open('index')}
+      onChat={open('chat')}
+    />
+  );
+}
+
 /**
  * Wayfinding tab bar: surface bar with a 2px ink top border, each tab a
  * pictogram over its label. Inactive tabs are muted with a bare glyph; the
@@ -59,9 +80,11 @@ export default function TabsLayout(): React.JSX.Element {
   const { fontScale, width } = useWindowDimensions();
   const labelGrowth = Math.max(0, Math.ceil(TAB_LABEL_LINE_HEIGHT * (fontScale - 1)));
   const sidePad = tabBarSidePadding(width);
+  const { journeysV2 } = useFeatures();
 
   return (
     <Tabs
+      tabBar={journeysV2 ? (props) => <JourneysTabs {...props} /> : undefined}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: tokens.color.ink,

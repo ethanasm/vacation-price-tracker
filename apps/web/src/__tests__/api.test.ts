@@ -2500,4 +2500,42 @@ describe("API Client", () => {
       mockFetch.mockReset();
     });
   });
+
+  describe("api.drafts", () => {
+    it("reads, checks, tracks and drops, and sends a pause in the same save", async () => {
+      const trip = { name: "Munich" } as Parameters<typeof api.drafts.create>[0];
+      mockFetch.mockImplementation(async (_url: string, init: RequestInit) =>
+        init.method === "DELETE" ? { ok: true, status: 204 } : { ok: true, status: 200, json: async () => ({ data: { trip_id: "d1" } }) },
+      );
+      expect(await api.drafts.current()).toEqual({ trip_id: "d1" });
+      await api.drafts.create(trip);
+      await api.drafts.update("d1", trip);
+      await api.drafts.check("d1");
+      await api.drafts.track("d1");
+      await api.drafts.track("d1", "t1");
+      await api.drafts.discard("d1");
+      await api.trips.updateStatus("d1", "active", "t1");
+      await api.users.setNotifications({ email: false });
+      expect(mockFetch.mock.calls.map(([url, init]) => [init.method, url.split("/v1")[1], init.body && JSON.parse(init.body)])).toEqual([
+        ["GET", "/trip-drafts", undefined],
+        ["POST", "/trip-drafts", trip],
+        ["PUT", "/trip-drafts/d1", trip],
+        ["POST", "/trip-drafts/d1/check", undefined],
+        ["POST", "/trip-drafts/d1/track", {}],
+        ["POST", "/trip-drafts/d1/track", { pause_trip_id: "t1" }],
+        ["DELETE", "/trip-drafts/d1", undefined],
+        ["PATCH", "/trips/d1/status", { status: "active", pause_trip_id: "t1" }],
+        ["PATCH", "/users/preferences", { email_notifications_enabled: false }],
+      ]);
+
+      const refuse = (status: number, body: object) =>
+        mockFetch.mockImplementation(async () => ({ ok: false, status, json: async () => body }));
+      refuse(410, { detail: "It ended." });
+      await expect(api.drafts.track("d1")).rejects.toMatchObject({ status: 410, detail: "It ended." });
+      refuse(400, { detail: "Full.", pausing_helps: true });
+      await expect(api.drafts.track("d1")).rejects.toMatchObject({ pausingHelps: true });
+      await expect(api.users.setNotifications({ push: true })).rejects.toMatchObject({ status: 400 });
+      mockFetch.mockReset();
+    });
+  });
 });

@@ -46,6 +46,19 @@ behind `compare_weeks` (off). Its words, dates and sums are in `lib/compare.ts`,
 gives them (`comparisons.left`), never as a promised number. Only a verified week can be tracked. A
 saving isn't shown when the hotel nights differ.
 
+## New trip, Review prices and the trips list
+
+`journeys_v2` (off) swaps `/trips` and `/trips/new` for the approved redesign and adds `/trips/review`, all in
+`components/journeys/`. The routes wait for `useFeatures().ready` before they draw either version.
+
+- A new trip becomes a server draft (`api.drafts`) on **See prices** and is tracked only from Review prices. The form
+  itself is kept in this tab until then (`lib/trip-form-store.ts`), per account, and dropped on sign-out.
+- **Never pause a trip to make room in a call of its own.** `drafts.track(id, pauseId)` and
+  `trips.updateStatus(id, "active", pauseId)` do both in one save, so a failure leaves the other trip tracked.
+- **A pick is never swapped quietly.** The picks from before an edit are kept beside the draft; when one is gone,
+  Review prices names it and waits for an answer before the trip can be tracked.
+- Words and sums are `lib/{new-trip,review,trips-list}.ts`, which the app copies: change both.
+
 ## Nx targets
 
 | Command | What it does |

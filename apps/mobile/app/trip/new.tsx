@@ -81,6 +81,7 @@ import { DateRangeField } from '@/components/aurora/date-range-field';
 import { PriceAlertCard } from '@/components/aurora/price-alert-card';
 import { SelectField } from '@/components/aurora/select-field';
 import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
+import { NewTripScreen } from '@/components/journeys/new-trip-screen';
 import { useFeatures } from '@/components/use-features';
 import { invalidateTripLists } from '@/lib/trip-queries';
 
@@ -107,7 +108,18 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   alertPrice: 'alert',
 };
 
-export default function NewTripScreen(): React.JSX.Element {
+/** Release 1's form (`journeys_v2`), or this one: always when the chat asks for it. */
+export default function NewTripRoute(): React.JSX.Element | null {
+  const { from, ...asked } = useLocalSearchParams<{ from?: string; continue?: string; draft?: string }>();
+  const { known, journeysV2 } = useFeatures();
+  if (from === 'chat') return <NewTripForm />;
+  if (!known) return null;
+  if (!journeysV2) return <NewTripForm />;
+  const mode = asked.draft ? 'draft' : asked.continue ? 'continue' : 'new';
+  return <NewTripScreen key={mode} mode={mode} />;
+}
+
+function NewTripForm(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
   const router = useRouter();

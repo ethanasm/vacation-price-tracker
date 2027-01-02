@@ -37,7 +37,7 @@ import { logClientEvent } from '@/lib/telemetry';
 import { useTheme } from '@/lib/theme';
 import { dateSpan, formatPrice } from '@/lib/trip-board';
 import { todayIso } from '@/lib/trip-form';
-import { invalidateTripLists } from '@/lib/trip-queries';
+import { invalidateTrip, invalidateTripLists } from '@/lib/trip-queries';
 import { Capacity } from './capacity';
 import { formStore } from './form-store';
 import { DarkCard, Kicker, Line, Lines, Notice, Page, PageTitle, useSideBySide } from './parts';
@@ -160,7 +160,7 @@ export function ReviewScreen(): React.JSX.Element {
       const done = await api.drafts.track(tripId, pause?.id);
       await formStore.forget();
       void invalidateTripLists(queryClient);
-      if (pause) void queryClient.invalidateQueries({ queryKey: ['trip', pause.id] });
+      if (pause) void invalidateTrip(queryClient, pause.id);
       say(done.paused ? `Tracking ${done.name}. ${done.paused.name} is paused.` : `Tracking ${done.name}`);
       const open = () => router.replace(`/trip/${done.trip_id}`);
       if (pause) closeSheet(open);

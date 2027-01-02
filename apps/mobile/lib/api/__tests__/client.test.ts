@@ -1128,3 +1128,43 @@ test('comparisons read with GET, ask with POST, and say when pausing a trip woul
   );
   assert.deepEqual(seen, ['GET /newest', 'GET /nearby/t1', 'POST /cost', 'POST ', 'GET /c1', 'POST /c1/trips']);
 });
+
+test('drafts are read, checked, tracked and dropped, and a pause travels in the same save', async () => {
+  const seen: string[] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      const path = String(url).replace('https://api.test/v1', '');
+      const body = typeof init?.body === 'string' ? ` ${init.body}` : '';
+      seen.push(`${init?.method} ${path}${body}`);
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+      if (path.endsWith('/d2/track')) return jsonResponse({ title: 'Gone', detail: 'It ended.' }, 410);
+      return jsonResponse({ data: { trip_id: 'd1' } });
+    },
+  });
+  const trip = { name: 'Munich' } as Parameters<typeof client.drafts.create>[0];
+  assert.deepEqual(await client.drafts.current(), { trip_id: 'd1' });
+  await client.drafts.create(trip);
+  await client.drafts.update('d1', trip);
+  await client.drafts.check('d1');
+  await client.drafts.track('d1');
+  await client.drafts.track('d1', 't1');
+  await client.drafts.discard('d1');
+  await assert.rejects(client.drafts.track('d2'), (err: unknown) => err instanceof ApiError && err.status === 410);
+  await client.updateTripStatus('d1', 'active', 't1');
+  await client.refreshAll();
+  assert.deepEqual(seen, [
+    'GET /trip-drafts',
+    'POST /trip-drafts {"name":"Munich"}',
+    'PUT /trip-drafts/d1 {"name":"Munich"}',
+    'POST /trip-drafts/d1/check',
+    'POST /trip-drafts/d1/track {}',
+    'POST /trip-drafts/d1/track {"pause_trip_id":"t1"}',
+    'DELETE /trip-drafts/d1',
+    'POST /trip-drafts/d2/track {}',
+    'PATCH /trips/d1/status {"status":"active","pause_trip_id":"t1"}',
+    'POST /trips/refresh-all',
+  ]);
+});

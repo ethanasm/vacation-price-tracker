@@ -43,6 +43,7 @@ const STUBS = {
   '@/components/aurora/settings-cog': { SettingsCog: nothing },
   '@/components/aurora/trip-card': { TripCard: (props) => React.createElement('trip', props) },
   '@/components/aurora/trip-action-sheet': { TripActionSheet: nothing },
+  '@/components/journeys/trips-screen': { TripsHome: nothing },
   '@/components/aurora/insights-section': { InsightsSection: nothing, InsightsFootnote: nothing },
 };
 const load = Module._load;

@@ -242,6 +242,13 @@ Buying a side and a booked hotel's cancellation deadline are `purchase-sheet.tsx
 `components/compare/compare-screen.tsx`, behind `compare_weeks` (off). Columns are
 `lib/layout/compare-layout.ts`; words, dates and sums are `lib/compare.ts`, a copy of the web's: change both.
 
+**New trip, Review prices and the trips list** are behind `journeys_v2` (off), in `components/journeys/`:
+`trip/new.tsx` and `(tabs)/index.tsx` choose between them and the old screens, `trip/review.tsx` is new. The chat
+still opens the old form. Rules are the web's (`apps/web/CLAUDE.md`): track and pause in one save, and never swap a
+pick quietly. Words and sums are `lib/{new-trip,review,trips-list}.ts`, copies of the web's: change both. The form is
+kept in the phone's secure storage (`form-store.ts`) until its draft is saved, and dropped on sign-out. `say()` shows
+a short message over whichever screen is open.
+
 ## Maestro E2E flows
 
 E2E flows live under `e2e/flows/` (added by P4). Maestro selects elements by

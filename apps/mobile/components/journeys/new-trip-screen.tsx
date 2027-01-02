@@ -109,7 +109,6 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
     if (!userId) return;
     let stopped = false;
     const settle = (next: Start) => !stopped && setStart(next);
-    setStart({ kind: 'loading' });
     void (async () => {
       const today = todayIso();
       const kept = await formStore.savedForm(userId, today);
@@ -138,13 +137,18 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
     };
   }, [api, userId, mode, attempt]);
 
+  const again = () => {
+    setStart({ kind: 'loading' });
+    setAttempt(attempt + 1);
+  };
+
   if (start.kind === 'open' && userId) return <Builder userId={userId} opened={start} />;
   return (
     <Page testID="new-trip">
       <PageTitle>New trip</PageTitle>
       <View style={styles.under}>
         {start.kind === 'failed' ? (
-          <Notice action={{ label: 'Try again', testID: 'retry-load', onPress: () => setAttempt(attempt + 1) }}>
+          <Notice action={{ label: 'Try again', testID: 'retry-load', onPress: again }}>
             {start.why}
           </Notice>
         ) : (

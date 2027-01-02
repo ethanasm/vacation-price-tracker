@@ -19,6 +19,10 @@ require.cache[AUTH] = {
   id: AUTH, filename: AUTH, loaded: true, exports: { useAuth: () => ({ user: { id: 'u1' }, isLoading: false }) },
 };
 
+// The redesigned form, which the chat never opens, needs secure storage.
+const JOURNEY = path.resolve(__dirname, '../journeys/new-trip-screen.tsx');
+require.cache[JOURNEY] = { id: JOURNEY, filename: JOURNEY, loaded: true, exports: { NewTripScreen: () => null } };
+
 const { it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const React = require('react');
