@@ -87,16 +87,23 @@ function SheetBody({ children }: Readonly<{ children: ReactNode }>) {
   useEffect(() => {
     const element = body.current;
     if (!element) return;
-    const isAlert = (node: Node) =>
-      node instanceof Element && (node.matches('[role="alert"]') || node.querySelector('[role="alert"]') !== null);
+    // New, or already there and only now given its words. An empty one moves nothing.
+    const isAlert = (node: Node) => {
+      const inside = node instanceof Element ? node.querySelector('[role="alert"]') : null;
+      const around = (node instanceof Element ? node : node.parentElement)?.closest('[role="alert"]');
+      return Boolean((around ?? inside)?.textContent);
+    };
     const observer = new MutationObserver((changes) => {
-      if (!changes.some(({ addedNodes }) => Array.from(addedNodes).some(isAlert))) return;
+      const said = changes.some(({ addedNodes, target, type }) =>
+        type === "characterData" ? isAlert(target) : Array.from(addedNodes).some(isAlert),
+      );
+      if (!said) return;
       const focused = document.activeElement;
       const nowhere = focused === document.body || focused?.matches('[role="dialog"]');
       const inUse = nowhere ? pressed.current : focused;
       if (inUse instanceof HTMLButtonElement && element.contains(inUse)) inUse.scrollIntoView({ block: "nearest" });
     });
-    observer.observe(element, { childList: true, subtree: true });
+    observer.observe(element, { childList: true, characterData: true, subtree: true });
     return () => observer.disconnect();
   }, []);
   return (

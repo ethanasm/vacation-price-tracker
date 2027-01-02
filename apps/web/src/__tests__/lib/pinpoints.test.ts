@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { emptyTrip, tripProblem } from "../../lib/new-trip";
+import { emptyTrip, tripPayload, tripProblem } from "../../lib/new-trip";
 import {
   arrived,
   formFromRoute,
@@ -108,7 +108,9 @@ it("keeps only the airline when a link also names an alliance, in the preview, t
   const said = previewOf(both, TODAY, placeForAirport, () => "United");
   expect(said.carried).toContain("United flights");
   expect(said.confirm).not.toContain("No airline filter");
-  expect(formFromRoute(both, TODAY, placeForAirport).airlines).toEqual(["UA"]);
+  expect(tripPayload(formFromRoute(both, TODAY, placeForAirport), placeForAirport).flight_prefs?.airlines).toEqual(["UA"]);
+  // A hotel has no flights to filter.
+  expect(route("hotel_city=Denver&airline=UA&alliance=SKYTEAM")).toEqual(route("hotel_city=Denver"));
   // An airline that isn't one leaves the hint alone.
   expect(route("origin=BOS&airline=united&alliance=SKYTEAM")).toMatchObject({ alliance: "SKYTEAM" });
   expect(fill("origin=BOS&airline=united&alliance=SKYTEAM").airlines).toEqual([]);

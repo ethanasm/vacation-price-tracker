@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { emptyTrip, tripProblem } from '../new-trip';
+import { emptyTrip, tripPayload, tripProblem } from '../new-trip';
 import {
   arrived,
   formFromRoute,
@@ -111,7 +111,9 @@ it('keeps only the airline when a link also names an alliance, in the preview, t
   const said = previewOf(both, TODAY, placeForAirport, () => 'United');
   assert.ok(said.carried.includes('United flights'));
   assert.ok(!said.confirm.includes('No airline filter'));
-  assert.deepEqual(formFromRoute(both, TODAY, placeForAirport).airlines, ['UA']);
+  assert.deepEqual(tripPayload(formFromRoute(both, TODAY, placeForAirport), placeForAirport).flight_prefs?.airlines, ['UA']);
+  // A hotel has no flights to filter.
+  assert.deepEqual(route('hotel_city=Denver&airline=UA&alliance=SKYTEAM'), route('hotel_city=Denver'));
   // An airline that isn't one leaves the hint alone.
   assert.equal(route('origin=BOS&airline=united&alliance=SKYTEAM').alliance, 'SKYTEAM');
   assert.deepEqual(fill('origin=BOS&airline=united&alliance=SKYTEAM').airlines, []);

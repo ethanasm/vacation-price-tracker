@@ -20,7 +20,7 @@
 
 /* Scrolled into view, a button keeps its focus ring clear of the edge and of the sheet's title. */
 .sheet button {
-  scroll-margin: 80px 0 9px;
+  scroll-margin: 5rem 0 9px;
 }
 
 .page button:focus-visible,

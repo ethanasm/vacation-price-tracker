@@ -348,10 +348,14 @@ describe("the assistant's permission", () => {
     screen.getByRole("dialog").focus();
     await fail("Allow AI Assistant");
     expect(scrolled.mock.contexts).toEqual([button("Allow AI Assistant")]);
-    // Someone who has moved on is left where they are.
+    // Moved to the other answer while the first one was being saved: that is the one to keep in view.
+    button("Not now").focus();
+    await fail("Allow AI Assistant");
+    expect(scrolled.mock.contexts).toEqual([button("Not now")]);
+    // Someone who has moved out of the answers is left where they are.
     button("Close").focus();
     await fail("Not now");
-    expect(scrolled.mock.contexts.filter((each) => each !== button("Close"))).toEqual([]);
+    expect(scrolled).not.toHaveBeenCalled();
     expect(button("Close")).toHaveFocus();
     scrolled.mockRestore();
   });
