@@ -10,12 +10,9 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ChatPanelWithForms } from "@/components/chat/chat-panel-with-forms";
-import { useChatExpanded } from "@/components/dashboard/chat-toggle";
-import { BoardBand, BoardTabs } from "@/components/trip-detail/board-band";
+import { BoardPage } from "@/components/trip-detail/board-page";
 import shared from "@/components/trip-detail/trip-detail.module.css";
 import { api, ApiError } from "@/lib/api";
-import { ChatProvider } from "@/lib/chat-provider";
 import {
   allowanceText,
   bestDays,
@@ -40,34 +37,6 @@ import { TopOptions, WeekCard } from "./week-card";
 import styles from "./compare.module.css";
 
 type Open = "search" | "details" | "limits" | { full: string } | null;
-
-/** The page's yellow header, its phone tabs and the assistant. */
-function Frame({ children }: Readonly<{ children: ReactNode }>) {
-  const chat = useChatExpanded(false, "vacation-tracker-compare-chat-expanded");
-  const beside = { open: chat.isExpanded, toggle: chat.setExpanded };
-  return (
-    <div className={shared.page} data-scroll="page" data-testid="compare-page">
-      <BoardBand chat={beside} />
-      <div className={`${shared.shell} ${styles.shell}`}>{children}</div>
-      <BoardTabs chat={beside} />
-      {chat.isHydrated && (
-        <div
-          className={shared.chat}
-          style={{ display: chat.isExpanded ? undefined : "none" }}
-        >
-          <ChatProvider
-            api={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/v1/chat/messages`}
-          >
-            <ChatPanelWithForms
-              onClose={() => chat.setExpanded(false)}
-              onTripCreated={() => {}}
-            />
-          </ChatProvider>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /**
  * The Best Week Finder, or a trip's Nearby Dates when it has a `tripId`. It opens on
@@ -285,7 +254,7 @@ export function ComparePage({
     );
 
   return (
-    <Frame>
+    <BoardPage testId="compare-page" chatKey="vacation-tracker-compare-chat-expanded" className={styles.shell}>
       <div className={styles.title}>
         <div>
           <h1 className={shared.name}>{title}</h1>
@@ -372,6 +341,6 @@ export function ComparePage({
           onClose={() => setOpen(null)}
         />
       )}
-    </Frame>
+    </BoardPage>
   );
 }

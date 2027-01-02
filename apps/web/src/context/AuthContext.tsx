@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { AI_PERMISSION_EVENT, type User, api, AuthError, LOCKED_EVENT } from "../lib/api";
 import { lastSignOut, markSignOut } from "../lib/sign-out-mark";
+import { forgetForms } from "../lib/trip-form-store";
 
 /** Asking who is signed in again, when the page comes back into view, at most this often. */
 const RECHECK_MS = 10_000;
@@ -105,6 +106,7 @@ export function AuthProvider({ children }: Readonly<AuthProviderProps>) {
   const logout = useCallback(async () => {
     await api.auth.logout();
     markSignOut();
+    forgetForms();
     mark.current = lastSignOut();
     endSession("here");
   }, [endSession]);

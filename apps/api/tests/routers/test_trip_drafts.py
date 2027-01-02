@@ -407,6 +407,55 @@ async def test_someone_elses_trip_is_never_paused(trial, test_session):
     assert await _status(test_session, theirs) == TripStatus.ACTIVE
 
 
+# --- Resuming a paused trip in another's place --------------------------------------
+
+
+async def _two_trips(session, user_id):
+    """Munich is tracked; Vienna is paused."""
+    vienna = await _munich(session, user_id)
+    vienna.name, vienna.status = "Vienna", TripStatus.PAUSED
+    await session.commit()
+    return await _munich(session, user_id), vienna
+
+
+async def test_resuming_a_trip_pauses_the_one_it_replaces(trial, test_session):
+    munich, vienna = await _two_trips(test_session, trial.user_id)
+    url = f"/v1/trips/{vienna.id}/status"
+    full = trial.patch(url, json={"status": "active"})
+    assert (full.status_code, full.json()["pausing_helps"]) == (400, True)
+    done = trial.patch(url, json={"status": "active", "pause_trip_id": str(munich.id)})
+    assert done.status_code == 200, done.text
+    assert await _status(test_session, munich) == TripStatus.PAUSED
+    assert await _status(test_session, vienna) == TripStatus.ACTIVE
+    # Munich is paused already, so it makes no room for a third.
+    again = trial.patch(url, json={"status": "active", "pause_trip_id": str(munich.id)})
+    assert again.status_code == 200
+
+
+async def test_a_resume_that_fails_pauses_nothing(trial, test_session, monkeypatch):
+    munich, vienna = await _two_trips(test_session, trial.user_id)
+
+    async def full(_self):
+        raise capacity.TripLimitExceeded("No room today.")
+
+    monkeypatch.setattr(capacity.Room, "check", full)
+    body = {"status": "active", "pause_trip_id": str(munich.id)}
+    assert trial.patch(f"/v1/trips/{vienna.id}/status", json=body).status_code == 400
+    await test_session.rollback()  # The app gives each request its own session.
+    assert await _status(test_session, munich) == TripStatus.ACTIVE
+    assert await _status(test_session, vienna) == TripStatus.PAUSED
+
+
+async def test_a_resume_never_pauses_someone_elses_trip(trial, test_session):
+    _, vienna = await _two_trips(test_session, trial.user_id)
+    other = await _create_user(test_session, email="other@example.com")
+    theirs = await _munich(test_session, other.id)
+    body = {"status": "active", "pause_trip_id": str(theirs.id)}
+    assert trial.patch(f"/v1/trips/{vienna.id}/status", json=body).status_code == 404
+    await test_session.rollback()
+    assert await _status(test_session, theirs) == TripStatus.ACTIVE
+
+
 async def test_a_taken_name_gets_a_number_and_old_prices_a_check(api, test_session):
     await _munich(test_session, api.user_id)
     draft = _draft(api, name="Munich")

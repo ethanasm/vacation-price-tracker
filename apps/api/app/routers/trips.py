@@ -1243,6 +1243,16 @@ async def delete_all_trips(
     return APIResponse(data=BulkDeleteResponse(deleted_count=len({trip.id for trip in trips} - drafts)))
 
 
+async def _pause_for_room(db: AsyncSession, user_id: uuid.UUID, trip_id: uuid.UUID) -> None:
+    """Pause another trip, in the same commit as the one that takes its place."""
+    other = (await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_id))).scalars().first()
+    if other is None:
+        raise TripNotFound()
+    if other.status in accounts.CHECKED:
+        other.status = TripStatus.PAUSED
+        await db.flush()
+
+
 @router.patch("/v1/trips/{trip_id}/status", response_model=APIResponse[TripResponse])
 async def update_trip_status(
     trip_id: uuid.UUID,
@@ -1261,8 +1271,11 @@ async def update_trip_status(
 
     room = None
     if payload.status == TripStatus.ACTIVE and trip.status not in accounts.CHECKED:
-        await accounts.hold_room_for_trip(db, user_id, new=False)
+        await accounts.hold_owner(db, user_id)
         room = await capacity.measure(db, user_id)
+        if payload.pause_trip_id is not None and payload.pause_trip_id != trip.id:
+            await _pause_for_room(db, user_id, payload.pause_trip_id)
+        await accounts.hold_room_for_trip(db, user_id, new=False)
     trip.status = payload.status
     db.add(trip)
     if room is not None:  # A pause always goes through, even when it lets another trip in.

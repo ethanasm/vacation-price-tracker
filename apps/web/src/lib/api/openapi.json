@@ -1577,7 +1577,7 @@
           "trips"
         ],
         "summary": "Edit Draft",
-        "description": "Save the form again. What it leaves as it was keeps its picks, and an unchanged form asks for no prices.",
+        "description": "Save the form again. What it leaves as it was keeps its picks.\n\nAn unchanged form asks for no prices, unless the last ones are old or never came.",
         "operationId": "edit_draft_v1_trip_drafts__trip_id__put",
         "parameters": [
           {
@@ -7934,6 +7934,19 @@
             ],
             "title": "Status",
             "description": "New status: 'active' or 'paused'"
+          },
+          "pause_trip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Trip Id",
+            "description": "With 'active': a trip to pause in the same step, to make room. Nothing changes unless both work."
           }
         },
         "type": "object",

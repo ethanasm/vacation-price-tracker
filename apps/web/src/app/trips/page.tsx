@@ -24,6 +24,7 @@ import { useSSE, type PriceUpdateEvent } from "@/hooks/use-sse";
 import { InsightsSummary, type InsightsListState } from "@/components/insights/insights-summary";
 import { useInsights } from "@/hooks/use-insights";
 import { INSIGHTS_COPY } from "@/lib/insights";
+import { TripsPage } from "@/components/journeys/trips-page";
 import { SignBand } from "@/components/shell/sign-band";
 import styles from "./page.module.css";
 
@@ -144,7 +145,14 @@ function FailedState({ onRetry }: Readonly<{ onRetry: () => void }>) {
   );
 }
 
-export default function DashboardPage() {
+/** The trips list, in the design the `journeys_v2` switch asks for. */
+export default function TripsListPage() {
+  const { journeysV2, ready } = useFeatures();
+  if (!ready) return null;
+  return journeysV2 ? <TripsPage /> : <DashboardPage />;
+}
+
+function DashboardPage() {
   const { multiCityTrips, compareWeeks } = useFeatures();
   const [trips, setTrips] = useState<DisplayTrip[]>([]);
   const [isLoading, setIsLoading] = useState(true);

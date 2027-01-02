@@ -759,7 +759,9 @@ export interface paths {
         get?: never;
         /**
          * Edit Draft
-         * @description Save the form again. What it leaves as it was keeps its picks, and an unchanged form asks for no prices.
+         * @description Save the form again. What it leaves as it was keeps its picks.
+         *
+         *     An unchanged form asks for no prices, unless the last ones are old or never came.
          */
         put: operations["edit_draft_v1_trip_drafts__trip_id__put"];
         post?: never;
@@ -3591,6 +3593,11 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "paused";
+            /**
+             * Pause Trip Id
+             * @description With 'active': a trip to pause in the same step, to make room. Nothing changes unless both work.
+             */
+            pause_trip_id?: string | null;
         };
         /**
          * TripTicketOut

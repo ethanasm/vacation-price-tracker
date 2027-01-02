@@ -73,6 +73,9 @@ export type AlertAdjustment = components["schemas"]["AlertAdjustment"];
 // Comparing dates: the Best Week Finder and Nearby Dates
 export type ComparisonOut = components["schemas"]["ComparisonOut"];
 export type ComparisonCreate = components["schemas"]["ComparisonCreate"];
+export type DraftCreate = components["schemas"]["DraftCreate"];
+export type DraftOut = components["schemas"]["DraftOut"];
+export type DraftTracked = components["schemas"]["DraftTracked"];
 export type ComparisonCost = components["schemas"]["ComparisonCost"];
 export type NearbyStart = components["schemas"]["NearbyStart"];
 export type TrackWeek = components["schemas"]["TrackWeek"];

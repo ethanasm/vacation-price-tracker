@@ -89,7 +89,7 @@ function useCost(wanted: Wanted) {
 }
 
 /** The box that says what starting would use, and the button that starts it. */
-function StartBox({
+export function StartBox({
   wanted,
   runLabel,
   onStarted,
@@ -158,7 +158,7 @@ function StartBox({
   );
 }
 
-function Field({
+export function Field({
   label,
   children,
 }: Readonly<{ label: string; children: (id: string) => ReactNode }>) {
@@ -171,7 +171,7 @@ function Field({
   );
 }
 
-function Choice({
+export function Choice({
   label,
   value,
   options,
@@ -201,7 +201,7 @@ function Choice({
   );
 }
 
-const CABINS = [
+export const CABINS = [
   ["economy", "Economy"],
   ["premium_economy", "Premium economy"],
   ["business", "Business"],
