@@ -51,7 +51,7 @@
       "cache": true,
       "inputs": ["default"],
       "options": {
-        "command": "pnpm tsc --noEmit",
+        "command": "node typecheck.mjs",
         "cwd": "apps/web",
         "forwardAllArgs": false
       }
