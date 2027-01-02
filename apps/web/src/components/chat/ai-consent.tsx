@@ -35,7 +35,12 @@ export function AiConsentSheet({
     }
   };
   return (
-    <Sheet title={AI_CONSENT.title} opener={opener} onClose={onClose}>
+    <Sheet
+      title={AI_CONSENT.title}
+      opener={opener}
+      onClose={onClose}
+      scrollTitleWhenNarrow
+    >
       <p className={styles.strong}>{AI_CONSENT.body}</p>
       <details className={compare.prefs}>
         <summary>{AI_CONSENT.more}</summary>
