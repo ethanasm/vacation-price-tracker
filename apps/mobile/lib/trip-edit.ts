@@ -162,10 +162,9 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
   // API bounds: 1–9 adults.
   const adults = Math.min(9, Math.max(1, Number.parseInt(form.adults, 10) || 1));
 
-  // Every edit sends its flights as legs, so a route change never reaches the
-  // server's old-build refusal. Unchanged Multi-city legs are the exception:
-  // they and the route stay out, so renaming still works while Multi-city is
-  // turned off (any multi-city legs are refused then).
+  // A changed route goes as legs, so it never reaches the server's old-build
+  // refusal. Unchanged flights stay out: the server refuses past dates, and
+  // multi-city legs while the flag is off, and a rename must work in both.
   const rows = formRows(form, isRoundTrip);
   const legs = legsPayload(rows);
   const savedLegs = legsPayload(formLegsFromTrip(trip));
@@ -178,7 +177,7 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
         depart_date: form.departDate.trim(),
         return_date: isRoundTrip ? form.returnDate.trim() : null,
       };
-  const keepRoute = multiCity && sameLegs(legs, savedLegs);
+  const keepRoute = sameLegs(legs, savedLegs);
 
   const body: TripUpdate = {
     name: form.name.trim(),

@@ -450,6 +450,9 @@ it('refreshes from beside the time of the last check', async () => {
   const busy = await show({ busy: { hotel: false, refresh: true, remove: false } });
   assert.equal(busy.host('refresh-prices')[0].props.accessibilityState.disabled, true);
   assert.match(busy.text('refresh-prices'), /Checking…/);
+  const instead = React.createElement('rn-text', null, 'First check');
+  assert.equal((await show({ instead })).host('refresh-prices').length, 0);
+  assert.equal((await show({ instead, trip: trip({ status: 'paused' }) })).host('refresh-prices').length, 1);
 });
 
 it('opens what the menu leads to once the menu has gone', async () => {

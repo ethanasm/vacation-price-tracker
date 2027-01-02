@@ -227,7 +227,7 @@
   font-weight: 550;
 }
 
-.schedule button:hover,
+.schedule button:not([aria-disabled]):hover,
 .more:hover {
   background: var(--wf-surface-alt);
 }

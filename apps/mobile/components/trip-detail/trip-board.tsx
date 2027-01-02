@@ -395,6 +395,9 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       )}
     </View>
   );
+  /** On a phone the header has no room for it. */
+  const foot =
+    phone && tracked ? <View style={[styles.foot, { borderTopColor: c.soft }]}>{schedule}</View> : null;
 
   const notices = [
     trip.status === 'error' || trip.status === 'expired' ? (
@@ -564,6 +567,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           <>
             {instead}
             {toPinpoints}
+            {paused ? foot : null}
           </>
         ) : (
           <>
@@ -578,9 +582,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
                 {list}
               </View>
             </View>
-            {phone && tracked ? (
-              <View style={[styles.foot, { borderTopColor: c.soft }]}>{schedule}</View>
-            ) : null}
+            {foot}
           </>
         )}
       </KeyboardScrollView>

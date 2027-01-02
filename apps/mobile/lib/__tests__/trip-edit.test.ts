@@ -333,6 +333,14 @@ describe('legs on edit', () => {
     assert.ok(!('is_round_trip' in body));
   });
 
+  it('leaves the dates out when the flights are unchanged, so a trip that has left can be renamed', () => {
+    const left = makeTrip({ legs: [tripLeg(0, 'SFO', 'OGG', '2026-09-10'), tripLeg(1, 'OGG', 'SFO', '2026-09-17')] });
+    const body = buildTripUpdate(left, seededForm({ name: 'Maui, done' }));
+    assert.equal(body.name, 'Maui, done');
+    for (const field of ['legs', 'origin_airport', 'depart_date', 'return_date']) assert.ok(!(field in body), field);
+    assert.equal(buildTripUpdate(left, seededForm({ returnDate: '2026-09-18' })).legs?.length, 2);
+  });
+
   it('sends two reversed legs for a round trip and one for a one-way', () => {
     const round = buildTripUpdate(multiCityTrip, seededForm({ origin: 'SFO', destination: 'NRT', departDate: '2027-05-04', returnDate: '2027-05-18' }));
     assert.deepEqual(round.legs, [

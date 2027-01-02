@@ -438,6 +438,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
           <>
             {props.instead}
             {toPinpoints}
+            {tracked && paused && <div className={styles.foot}>{schedule}</div>}
           </>
         ) : (
           <div className={styles.columns}>

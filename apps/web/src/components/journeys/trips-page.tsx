@@ -67,7 +67,6 @@ interface Loaded {
   comparison: Comparison | null;
 }
 
-
 /** The trips list: what each costs, how it moved, and when it is checked next. */
 export function TripsPage() {
   const router = useRouter();

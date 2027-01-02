@@ -556,6 +556,14 @@ describe("the redesigned trip page", () => {
   it("waits for a first price in place of the board", async () => {
     await open(detail({ total_price: null, current_flight_price: null, current_hotel_price: null, last_refreshed: null, picked_hotel: null, legs: [leg("l1", 0, "SFO", "MUC", "2027-09-18", null, [])] }, { status: "pending", price: null }, []));
     expect(screen.queryByTestId("price-board")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Refresh prices" })).toHaveLength(1);
+  });
+
+  it("keeps a phone's refresh while a paused trip has no price yet", async () => {
+    await open(detail({ status: "paused", total_price: null, current_flight_price: null, current_hotel_price: null, last_refreshed: null, picked_hotel: null, legs: [leg("l1", 0, "SFO", "MUC", "2027-09-18", null, [])] }, { status: "pending", price: null }, []));
+    expect(screen.queryByTestId("price-board")).not.toBeInTheDocument();
+    // One in the header, which a phone hides, and one at the foot.
+    expect(screen.getAllByRole("button", { name: "Refresh prices" })).toHaveLength(2);
   });
 
   it("opens booking from the menu, and marking as bought from under each side", async () => {
