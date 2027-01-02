@@ -388,3 +388,12 @@ it('turns the iPhone clock light over the dark band, and back when the page goes
   assert.equal(router.options.statusBarStyle, 'dark');
   shown.length = 0;
 });
+
+it('opens the nearby dates when they are offered, and says nothing of them otherwise', async () => {
+  assert.equal((await show()).host('compare-nearby').length, 0);
+  for (const size of [[390, 844], [1194, 834]]) {
+    const page = await show({ nearby: true }, size);
+    await page.tap('compare-nearby');
+  }
+  assert.deepEqual(router.pushed, ['/trip/trip1/nearby', '/trip/trip1/nearby']);
+});

@@ -72,9 +72,16 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
   const { focus, returnTo } = useFocusTargets();
   const { ready, failed, offline, nearby, comparison, show, reload } = useComparison(tripId);
 
+  const firstQuestion = tripId ? 'Compare nearby dates' : 'Find your best week';
+  const titles: Record<SheetName, string> = {
+    search: comparison && !tripId ? 'Edit search' : firstQuestion,
+    details: 'Price details',
+    limits: 'Comparisons',
+    full: 'Make room for this trip',
+  };
   // The sheet's name outlives its closing, so its words stay while it fades. `turn` starts a form afresh.
-  const [sheet, setSheet] = React.useState<{ name: SheetName; open: boolean; turn: number } | null>(null);
-  const openSheet = (name: SheetName) => setSheet((was) => ({ name, open: true, turn: (was?.turn ?? 0) + 1 }));
+  const [sheet, setSheet] = React.useState<{ name: SheetName; title: string; open: boolean; turn: number } | null>(null);
+  const openSheet = (name: SheetName) => setSheet((was) => ({ name, title: titles[name], open: true, turn: (was?.turn ?? 0) + 1 }));
   const closeSheet = () => {
     if (!sheet?.open) return;
     setSheet({ ...sheet, open: false });
@@ -88,8 +95,8 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
   React.useEffect(() => {
     if (!empty || asked.current) return;
     asked.current = true;
-    setSheet({ name: 'search', open: true, turn: 0 });
-  }, [empty]);
+    setSheet({ name: 'search', title: firstQuestion, open: true, turn: 0 });
+  }, [empty, firstQuestion]);
 
   const running = comparison?.status === 'running';
   const days = React.useMemo(() => (comparison ? dayViews(comparison, nearby) : []), [comparison, nearby]);
@@ -271,12 +278,6 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
       </Hint>
     );
 
-  const sheetTitle: Record<SheetName, string> = {
-    search: tripId ? 'Compare nearby dates' : comparison ? 'Edit search' : 'Find your best week',
-    details: 'Price details',
-    limits: 'Comparisons',
-    full: 'Make room for this trip',
-  };
   const full = track.error ? problemText(track.error) : '';
 
   return (
@@ -294,7 +295,7 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
         <View style={[styles.title, { marginBottom: phone ? 18 : 26 }]}>
           <View style={styles.titleRow}>
             <T
-              size={by(34.4, 46.4, 46.4, 50)}
+              size={by(Math.min(34.4, width * 0.085), 46.4, 46.4, 50)}
               weight={900}
               line={1.17}
               tracking={-0.043}
@@ -339,7 +340,7 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
       </KeyboardScrollView>
       <BoardTabs onTrips={toTrips} onChat={toChat} />
 
-      <Sheet title={sheet ? sheetTitle[sheet.name] : ''} open={sheet?.open === true} onClose={closeSheet}>
+      <Sheet title={sheet?.title ?? ''} open={sheet?.open === true} onClose={closeSheet}>
         {sheet?.name === 'search' && !tripId ? (
           <SearchForm key={sheet.turn} before={comparison?.search ?? null} onStarted={started} />
         ) : null}

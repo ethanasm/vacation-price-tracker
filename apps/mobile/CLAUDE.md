@@ -233,6 +233,10 @@ the web's: change both. Its three gradients are in `gradients.tsx`, the one file
 style audit lets draw any. iOS drops a modal shown while another fades out, so wait
 `MODAL_CLOSE_MS` between two.
 
+**Best Week Finder and Nearby Dates** (`trip/compare.tsx`, `trip/[id]/nearby.tsx`) are one screen,
+`components/compare/compare-screen.tsx`, behind `compare_weeks` (off). Columns are
+`lib/layout/compare-layout.ts`; words, dates and sums are `lib/compare.ts`, a copy of the web's: change both.
+
 ## Maestro E2E flows
 
 E2E flows live under `e2e/flows/` (added by P4). Maestro selects elements by

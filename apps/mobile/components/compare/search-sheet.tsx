@@ -146,7 +146,7 @@ const DATES = [
 
 /** The Best Week Finder's search. It says what starting would use before anything is spent. */
 export function SearchForm({
-  before,
+  before: shown,
   onStarted,
 }: {
   /** The search on the page, to start from. */
@@ -155,6 +155,8 @@ export function SearchForm({
 }): React.JSX.Element {
   const c = useTheme().tokens.color;
   const today = todayIso();
+  // The page moves on to the new search while this form fades away.
+  const [before] = React.useState(shown);
   const [draft, setDraft] = React.useState<SearchDraft>(() => (before ? draftOf(before, today) : emptyDraft(today)));
   const [more, setMore] = React.useState(false);
   const set = (change: Partial<SearchDraft>) => setDraft((now) => ({ ...now, ...change }));
@@ -383,7 +385,7 @@ const styles = StyleSheet.create({
   to: { zIndex: 1 },
   switch: { marginBottom: 14 },
   pair: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 9 },
-  field: { flexGrow: 1, flexShrink: 1 },
+  field: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   more: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, marginBottom: 8 },
   prefs: { marginBottom: 12 },
   fare: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48 },

@@ -62,6 +62,10 @@ export default function PrivacyPage() {
           for your trips.
         </li>
         <li>
+          <strong>Date comparisons.</strong> If you compare travel dates: the airports, dates,
+          travelers and preferences you searched with, and the prices we found.
+        </li>
+        <li>
           <strong>Chat.</strong> Your conversations with the assistant: your messages, its
           replies, and the actions it took for you. We keep up to 20 conversations of up to 100
           messages each; older ones are removed as new ones arrive.
@@ -293,6 +297,12 @@ export default function PrivacyPage() {
         <li>
           <strong>Account, trips, price history and chat.</strong> Until you delete the trip or
           your account. Chat is also trimmed as described above.
+        </li>
+        <li>
+          <strong>Date comparisons.</strong> You can open one for a day. What you searched for and
+          the prices found are then deleted at the next daily cleanup, so within about two days.
+          For up to 70 days more we keep only that a comparison was made and when, to count what
+          your plan includes.
         </li>
         <li>
           <strong>Days you used the app, and your subscription record.</strong> Until you delete

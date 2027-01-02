@@ -625,3 +625,34 @@ export function keepsText(search: ComparisonSearch): string {
       : "hotel settings";
   return `Keep your ${search.nights}-night trip, travelers and ${kept}. Compare tracked prices without extras. Your original trip stays unchanged.`;
 }
+
+/**
+ * Whether a trip page offers its nearby dates: an active round trip with flights
+ * tracked, nothing bought and days still to come. The server has the last word.
+ */
+export function offersNearby(
+  trip: {
+    status: string;
+    track_flights?: boolean | null;
+    depart_date?: string | null;
+    return_date?: string | null;
+    legs?: { origin: string; destination: string }[];
+    purchases?: unknown[];
+  },
+  today: string,
+): boolean {
+  const { depart_date: depart, return_date: back, legs = [] } = trip;
+  if (trip.status !== "active" || !trip.track_flights || !depart || !back)
+    return false;
+  if ((trip.purchases ?? []).length > 0 || legs.length !== 2) return false;
+  const [out, home] = legs;
+  if (out.origin !== home.destination || out.destination !== home.origin)
+    return false;
+  const nights = daysBetween(depart, back);
+  return (
+    nights >= MIN_NIGHTS &&
+    nights <= MAX_NIGHTS &&
+    depart >= today &&
+    daysBetween(today, back) <= HORIZON_DAYS
+  );
+}

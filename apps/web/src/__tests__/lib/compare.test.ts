@@ -16,6 +16,7 @@ import {
   firstChoice,
   keepsText,
   type NearbyStart,
+  offersNearby,
   outcomeText,
   readDraft,
   savingText,
@@ -488,4 +489,38 @@ it("recognises a trip's own comparison whatever its days, and no other", () => {
   expect(comparesTrip({ search: { ...SEARCH, hotel: null } }, START)).toBe(
     false,
   );
+});
+
+describe("the trip page's link", () => {
+  const trip = {
+    status: "active",
+    track_flights: true,
+    depart_date: "2027-09-18",
+    return_date: "2027-09-26",
+    legs: [
+      { origin: "SFO", destination: "MUC" },
+      { origin: "MUC", destination: "SFO" },
+    ],
+    purchases: [],
+  };
+  it("is offered for a round trip with flights still to buy", () => {
+    expect(offersNearby(trip, TODAY)).toBe(true);
+  });
+  const without: [string, object][] = [
+    ["a paused trip", { status: "paused" }],
+    ["a hotel-only trip", { track_flights: false }],
+    ["a one-way trip", { return_date: null, legs: trip.legs.slice(0, 1) }],
+    [
+      "an open jaw",
+      { legs: [trip.legs[0], { origin: "VIE", destination: "SFO" }] },
+    ],
+    ["something bought", { purchases: [{}] }],
+    ["a weekend", { return_date: "2027-09-20" }],
+    ["a day gone by", { depart_date: "2027-02-20", return_date: "2027-02-27" }],
+    ["a day too far off", { depart_date: "2028-02-01", return_date: "2028-02-08" }],
+  ];
+  for (const [what, over] of without)
+    it(`is left out for ${what}`, () => {
+      expect(offersNearby({ ...trip, ...over }, TODAY)).toBe(false);
+    });
 });

@@ -559,6 +559,8 @@ async def compared(web: Traveler, phone: Traveler, temporal: Client, old_trip: s
         "origin": "SFO", "destination": "MUC", "first_day": "2027-09-14", "last_day": "2027-09-27", "nights": 8,
         "adults": 2, "hotel": {"city": "Munich", "rooms": 1},
     }  # fmt: skip
+    cost = await web.call("POST", "/comparisons/cost", **wanted)
+    expect("asking what it costs", [cost["days"], cost["repeat"], cost["blocked"], len(sent) - first], [14, None, None, 0])
     started, again = await asyncio.gather(
         *(client.call("POST", "/comparisons", **wanted) for client in (web, phone)), return_exceptions=True
     )
@@ -600,6 +602,13 @@ async def compared(web: Traveler, phone: Traveler, temporal: Client, old_trip: s
     picks = next(item["picks"] for item in result["weeks"] if item["depart"] == "2027-09-20")
     expect("the trip has the compared flights", [leg["picked_key"] for leg in trip["legs"]] == picks, True)
     expect("the trip's first price is the compared one", prices(trip)["total"], 3550)
+    near = await phone.call("GET", f"/comparisons/nearby/{trip_id}")
+    search = near["search"]
+    expect("nearby dates keep the trip", [search["nights"], search["adults"], search["hotel"]["name"] is not None], [8, 2, True])
+    expect("nearby dates look a week either side", [search["first_day"], search["last_day"]], ["2027-09-13", "2027-09-27"])
+    expect("nearby dates start from the tracked price", [dollars(near["tracked"]["total"]), near["tracked"]["nights"]], [3550, 7])
+    repeat = await web.call("POST", "/comparisons/cost", **wanted)
+    expect("the same request again is called free", repeat["repeat"], comparison_id)
     expect("the same request again costs nothing", (await web.call("POST", "/comparisons", **wanted))["id"] == comparison_id, True)
 
 
