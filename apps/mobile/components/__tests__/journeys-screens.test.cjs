@@ -299,6 +299,9 @@ it('pauses nothing when the review ended while deciding, and starts again with t
   await page.tap('check-again');
   assert.deepEqual(router.pushed, ['replace /trip/new?continue=1']);
   assert.equal((await formStore.savedForm('u1', TODAY)).form.destination, 'MUC');
+  draft = null;
+  await (await form('continue')).tap('see-prices');
+  assert.equal(named('create')[0][1].continues, 'd1');
 });
 
 for (const outcome of [true, false])

@@ -179,7 +179,7 @@ describe("New trip", () => {
       source: "vpt", name: "Munich", adults: 3,
       flight_prefs: { airlines: ["UA"], stops_mode: "nonstop", cabin: "business", include_basic_fares: true, include_agency_fares: true },
       hotel_prefs: expect.objectContaining({ check_in: LANDS, min_star_rating: 4, rooms: 2 }),
-    }));
+    }), expect.any(String));
     expect(mockRouter.push).toHaveBeenCalledWith("/trips/review");
     expect(savedForm("u1", TODAY)).toBeNull();
   });
@@ -273,8 +273,16 @@ describe("New trip", () => {
     expect(sheet()).toHaveTextContent("Your trip is saved as a draft.");
     drafts.update.mockRejectedValueOnce(problem(410));
     drafts.create.mockResolvedValue(draft({ trip_id: "d2" }));
-    await press("Try again", sheet());
-    expect(drafts.create).toHaveBeenCalled();
+    drafts.create.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(problem(409, "Used")).mockResolvedValueOnce(draft({ trip_id: "d2" }));
+    drafts.update.mockRejectedValue(problem(410));
+    for (const again of [1, 2, 3]) {
+      await press("Try again", sheet());
+      expect(drafts.create).toHaveBeenCalledTimes(again);
+    }
+    // The ended review goes on with its picks. Without an answer the same confirmation is sent again; after a no, a new one.
+    expect(drafts.create).toHaveBeenLastCalledWith(expect.objectContaining({ continues: "d1" }), expect.any(String));
+    const keys = drafts.create.mock.calls.map(([, key]) => key);
+    expect([keys[0] === keys[1], keys[1] === keys[2]]).toEqual([true, false]);
     expect(mockRouter.push).toHaveBeenCalledWith("/trips/review");
   });
 
@@ -410,8 +418,15 @@ describe("Review prices", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Nothing was saved or paused.");
     expect(toast.info).toHaveBeenCalledWith("Lisbon is still tracked.");
     await press("Check prices again");
-    expect(savedForm("u1", TODAY)?.form.destination).toBe("MUC");
+    expect(savedForm("u1", TODAY)).toMatchObject({ form: { destination: "MUC" }, draftId: "d1" });
     expect(mockRouter.push).toHaveBeenCalledWith("/trips/new?continue=1");
+    cleanup();
+    mockQuery = "continue=1";
+    drafts.current.mockResolvedValue(null);
+    drafts.create.mockResolvedValue(draft());
+    await show(<NewTripRoute />);
+    await press("See prices");
+    expect(drafts.create).toHaveBeenCalledWith(expect.objectContaining({ continues: "d1" }), expect.any(String));
   });
 
   it("offers another try after a save that failed, and after trips that didn't load", async () => {
@@ -471,6 +486,7 @@ describe("Review prices", () => {
     // Choosing a flight answers for that flight only.
     await press(/Compare 2 ?, MUC|Compare 2 ?, SFO/);
     trips.pickFlight.mockResolvedValue(detail());
+    drafts.current.mockResolvedValue(draft({ dropped_picks: lost.slice(1) }));
     await act(async () => {
       fireEvent.click(within(screen.getByTestId("compare-picker")).getAllByRole("button", { name: /LH 459/ })[0]);
     });
@@ -483,6 +499,20 @@ describe("Review prices", () => {
     await press("Use the cheapest");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Track Munich" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("asks about a flight that came with another one, and takes choosing it as the answer", async () => {
+    const picked = { ...saved().legs[0], picked_key: "LH459", picked_label: "LH459" };
+    await review({ dropped_picks: [{ leg_id: "l1", label: "UA194", filled_with: "LH459" }] }, { legs: [picked, saved().legs[1]] });
+    expect(screen.getByRole("alert")).toHaveTextContent("LH459 came with the other flight you chose.");
+    expect(screen.getByRole("button", { name: "Keep it" })).toBeInTheDocument();
+    await press(/Compare 2 ?, MUC|Compare 2 ?, SFO/);
+    trips.pickFlight.mockResolvedValue(detail({ legs: [picked, saved().legs[1]] }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("compare-picker")).getAllByRole("button", { name: /LH 459/ })[0]);
+    });
+    expect(trips.pickFlight).toHaveBeenCalledWith("d1", "l1", "LH459");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("offers to check in on the day the flight lands", async () => {

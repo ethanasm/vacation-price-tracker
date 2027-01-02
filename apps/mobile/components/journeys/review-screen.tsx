@@ -83,6 +83,8 @@ export function ReviewScreen(): React.JSX.Element {
   const ended = ready && !failed && !draft && act.expired && detail !== null;
   const gone = ready && !failed && !draft && !ended;
   const dropped = draft?.dropped_picks ?? [];
+  /** Choosing what is there already is an answer too. */
+  const isAsked = (legId: string | null) => dropped.some(({ leg_id }) => leg_id === legId);
 
   /** Makes a change, and says what went wrong with it on the page. */
   const run = async (what: string, save: () => Promise<string | null>): Promise<boolean> => {
@@ -178,7 +180,7 @@ export function ReviewScreen(): React.JSX.Element {
   };
   const again = async () => {
     if (!trip || !userId) return;
-    await formStore.saveForm(userId, { form: formNow(trip), draftId: null });
+    await formStore.saveForm(userId, { form: formNow(trip), draftId: trip.id });
     router.replace('/trip/new?continue=1');
   };
 
@@ -330,9 +332,9 @@ export function ReviewScreen(): React.JSX.Element {
         ) : null}
         {dropped.length > 0 ? (
           <Notice
-            action={{ label: 'Use the cheapest', testID: 'accept-dropped', disabled: busy !== null, onPress: useCheapest }}
+            action={{ label: droppedText(dropped).action, testID: 'accept-dropped', disabled: busy !== null, onPress: useCheapest }}
           >
-            {droppedText(dropped.map(({ label }) => label))}
+            {droppedText(dropped).text}
           </Notice>
         ) : null}
         {running
@@ -425,7 +427,7 @@ export function ReviewScreen(): React.JSX.Element {
           outboundLabel={firstLeg && firstLeg.id !== leg.id ? (firstLeg.picked_label ?? null) : null}
           busy={busy !== null}
           onPick={(key) => {
-            if (key !== (leg.picked_key ?? null)) void pickFlight(leg.id, key);
+            if (key !== (leg.picked_key ?? null) || isAsked(leg.id)) void pickFlight(leg.id, key);
             closePicker();
           }}
           onClose={closePicker}
@@ -441,7 +443,7 @@ export function ReviewScreen(): React.JSX.Element {
           pickedName={trip.picked_hotel?.name ?? null}
           busy={busy !== null}
           onPick={(hotel) => {
-            if ((hotel?.stable_key ?? null) !== (trip.picked_hotel?.key ?? null)) void pickHotel(hotel);
+            if ((hotel?.stable_key ?? null) !== (trip.picked_hotel?.key ?? null) || isAsked(null)) void pickHotel(hotel);
             closePicker();
           }}
           onClose={closePicker}

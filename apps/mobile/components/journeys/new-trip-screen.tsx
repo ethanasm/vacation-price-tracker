@@ -21,6 +21,7 @@ import { withTypedAirline } from '@/lib/airlines';
 import type { TripDraft } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
+import { makeIdempotencyKey } from '@/lib/aurora';
 import { useAuth } from '@/lib/auth';
 import { addDays, HORIZON_DAYS, MAX_NIGHTS, MIN_NIGHTS, readDraft } from '@/lib/compare';
 import { FARE_SETTINGS } from '@/lib/fare-settings';
@@ -79,6 +80,8 @@ export type FormMode = 'new' | 'continue' | 'draft';
 interface Opened {
   form: NewTrip;
   draft: TripDraft | null;
+  /** The review this form was for, when that has ended: checked again, it keeps its picks. */
+  ended?: string | null;
 }
 
 type Start =
@@ -117,7 +120,7 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
         }
         const edits = kept !== null && kept.draftId === (draft?.trip_id ?? null);
         if (!draft || (kept && !edits && mode === 'continue')) {
-          settle({ kind: 'open', form: kept?.form ?? emptyTrip(today), draft: null });
+          settle({ kind: 'open', form: kept?.form ?? emptyTrip(today), draft: null, ended: kept?.draftId });
           return;
         }
         const { trip } = await api.getTrip(draft.trip_id);
@@ -240,7 +243,9 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const today = todayIso();
   const latest = addDays(today, HORIZON_DAYS);
   const [form, setForm] = React.useState(opened.form);
-  const { draft } = opened;
+  const { draft, ended = null } = opened;
+  /** One press of See prices, its retries included. Another form is another one. */
+  const confirmation = React.useRef<string | null>(null);
   const [airline, setAirline] = React.useState('');
   const [more, setMore] = React.useState(false);
   const [shown, setShown] = React.useState<string | null>(null);
@@ -252,7 +257,8 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const keep = (next: NewTrip) => {
     setForm(next);
     setShown(null);
-    void formStore.saveForm(userId, isStarted(next) ? { form: next, draftId: draft?.trip_id ?? null } : null);
+    confirmation.current = null;
+    void formStore.saveForm(userId, isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended } : null);
   };
   const set = (change: Partial<NewTrip>) => keep(editTrip(form, change, placeFor));
   const window = form.kind === 'round_trip' && form.flexible && compareWeeks;
@@ -295,11 +301,18 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
           if (!over(error)) throw error;
         }
       }
-      if (!saved) await api.drafts.create({ ...payload, source: 'vpt' });
+      if (!saved) {
+        confirmation.current ??= makeIdempotencyKey();
+        await api.drafts.create(
+          { ...payload, source: 'vpt', continues: draft?.trip_id ?? ended },
+          confirmation.current,
+        );
+      }
       await formStore.saveForm(userId, null);
       router.dismissTo('/trip/review');
     } catch (error) {
       setSending(false);
+      if (error instanceof ApiError && error.status < 500) confirmation.current = null;
       setSheet({ asked: { name: 'failed', why: problemText(error) }, open: true });
       logClientEvent('draft.save.failed', {
         message: why(error),

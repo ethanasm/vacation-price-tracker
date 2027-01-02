@@ -309,10 +309,10 @@ async function compare<T>(path: string, fallbackTitle: string, body?: unknown): 
 }
 
 /** One call to `/v1/trip-drafts`, unwrapped. */
-async function draftCall<T>(method: string, path: string, fallbackTitle: string, body?: unknown): Promise<T> {
+async function draftCall<T>(method: string, path: string, fallbackTitle: string, body?: unknown, headers = {}): Promise<T> {
   const response = await fetchWithAuth(`/v1/trip-drafts${path}`, {
     method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: body === undefined ? undefined : { "Content-Type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
@@ -700,7 +700,9 @@ export const api = {
   /** A trip being reviewed before it is tracked (`journeys_v2`). Its prices and picks are read and saved as a trip's. */
   drafts: {
     current: () => draftCall<DraftOut | null>("GET", "", "Couldn't load your draft"),
-    create: (trip: DraftCreate) => draftCall<DraftOut>("POST", "", "Couldn't check prices", trip),
+    /** The same `confirmation` again gives back the draft it made, so a lost answer costs no second check. */
+    create: (trip: DraftCreate, confirmation: string) =>
+      draftCall<DraftOut>("POST", "", "Couldn't check prices", trip, { "X-Idempotency-Key": confirmation }),
     update: (tripId: string, trip: TripCreate) =>
       draftCall<DraftOut>("PUT", `/${tripId}`, "Couldn't check prices", trip),
     check: (tripId: string) => draftCall<DraftOut>("POST", `/${tripId}/check`, "Couldn't check prices"),

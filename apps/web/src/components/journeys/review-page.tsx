@@ -61,6 +61,9 @@ export function ReviewPage() {
   const ended = ready && !failed && !draft && act.expired && detail !== null;
   const gone = ready && !failed && !draft && !ended;
   const dropped = draft?.dropped_picks ?? [];
+  /** Choosing what is there already is an answer too. */
+  const isAsked = (legId: string | null) =>
+    dropped.some(({ leg_id }) => leg_id === legId);
 
   const pickFlight = async (legId: string, key: string | null) => {
     if (!tripId) return;
@@ -179,7 +182,7 @@ export function ReviewPage() {
   );
   const again = () => {
     if (!trip || !userId) return;
-    saveForm(userId, { form: form0(), draftId: null });
+    saveForm(userId, { form: form0(), draftId: trip.id });
     router.push("/trips/new?continue=1");
   };
 
@@ -271,14 +274,14 @@ export function ReviewPage() {
         )}
         {dropped.length > 0 && (
           <div className={shared.notice} role="alert">
-            <span>{droppedText(dropped.map(({ label }) => label))}</span>
+            <span>{droppedText(dropped).text}</span>
             <button
               type="button"
               className={shared.noticeButton}
               disabled={busy !== null}
               onClick={() => void useCheapest()}
             >
-              Use the cheapest
+              {droppedText(dropped).action}
             </button>
           </div>
         )}
@@ -470,7 +473,7 @@ export function ReviewPage() {
           opener={open.opener}
           onPick={(key) => {
             setOpen(null);
-            if (key !== (leg.picked_key ?? null)) void pickFlight(leg.id, key);
+            if (key !== (leg.picked_key ?? null) || isAsked(leg.id)) void pickFlight(leg.id, key);
           }}
           onClose={() => setOpen(null)}
         />
@@ -487,7 +490,10 @@ export function ReviewPage() {
           opener={open.opener}
           onPick={(hotel) => {
             setOpen(null);
-            if ((hotel?.stable_key ?? null) !== (trip.picked_hotel?.key ?? null))
+            if (
+              (hotel?.stable_key ?? null) !== (trip.picked_hotel?.key ?? null) ||
+              isAsked(null)
+            )
               void pickHotel(hotel);
           }}
           onClose={() => setOpen(null)}

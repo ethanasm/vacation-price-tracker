@@ -134,7 +134,8 @@ export interface ApiClient {
   /** Pricing a trip before tracking it (`journeys_v2`). One draft at a time. */
   drafts: {
     current(): Promise<TripDraft | null>;
-    create(body: DraftCreate): Promise<TripDraft>;
+    /** The same `confirmation` again gives back the draft it made, so a lost answer costs no second check. */
+    create(body: DraftCreate, confirmation: string): Promise<TripDraft>;
     update(id: string, body: TripCreate): Promise<TripDraft>;
     /** In place of every pick an edit let go. */
     useCheapest(id: string): Promise<TripDraft>;
@@ -319,10 +320,10 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     return env.data;
   }
 
-  async function draftCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function draftCall<T>(method: string, path: string, body?: unknown, headers = {}): Promise<T> {
     const env = await requestJson<Envelope<T>>(`/v1/trip-drafts${path}`, {
       method,
-      headers: buildHeaders(body === undefined ? undefined : { 'content-type': 'application/json' }),
+      headers: buildHeaders(body === undefined ? undefined : { 'content-type': 'application/json', ...headers }),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return env.data;
@@ -364,7 +365,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
 
     drafts: {
       current: () => draftCall('GET', ''),
-      create: (body) => draftCall('POST', '', body),
+      create: (body, confirmation) => draftCall('POST', '', body, { 'x-idempotency-key': confirmation }),
       update: (id, body) => draftCall('PUT', `/${encodeURIComponent(id)}`, body),
       check: (id) => draftCall('POST', `/${encodeURIComponent(id)}/check`),
       useCheapest: (id) => draftCall('POST', `/${encodeURIComponent(id)}/use-cheapest`),

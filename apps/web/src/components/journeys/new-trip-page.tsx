@@ -79,6 +79,8 @@ const STOPS = [
 interface Opened {
   form: NewTrip;
   draft: TripDraft | null;
+  /** The review this form was for, when that has ended: checked again, it keeps its picks. */
+  ended?: string | null;
 }
 
 type Start =
@@ -122,6 +124,7 @@ export function NewTripPage({
             kind: "open",
             form: kept?.form ?? emptyTrip(today),
             draft: null,
+            ended: kept?.draftId,
           });
           return;
         }
@@ -323,7 +326,9 @@ function Builder({
   const today = localToday();
   const latest = addDays(today, HORIZON_DAYS);
   const [form, setForm] = useState(opened.form);
-  const { draft } = opened;
+  const { draft, ended = null } = opened;
+  /** One press of See prices, its retries included. Another form is another one. */
+  const confirmation = useRef<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sheet, setSheet] = useState<"leave" | { failed: string } | null>(null);
@@ -332,9 +337,10 @@ function Builder({
   const keep = (next: NewTrip) => {
     setForm(next);
     setShown(null);
+    confirmation.current = null;
     saveForm(
       userId,
-      isStarted(next) ? { form: next, draftId: draft?.trip_id ?? null } : null,
+      isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended } : null,
     );
   };
   const set = (change: Partial<NewTrip>) =>
@@ -375,11 +381,19 @@ function Builder({
           if (!over) throw error;
         }
       }
-      if (!saved) await api.drafts.create({ ...payload, source: "vpt" });
+      if (!saved) {
+        confirmation.current ??= crypto.randomUUID();
+        await api.drafts.create(
+          { ...payload, source: "vpt", continues: draft?.trip_id ?? ended },
+          confirmation.current,
+        );
+      }
       saveForm(userId, null);
       router.push("/trips/review");
     } catch (error) {
       setSending(false);
+      if (error instanceof ApiError && error.status < 500)
+        confirmation.current = null;
       setSheet({ failed: problemText(error) });
       logClientEvent("draft.save.failed", {
         message: errorMessage(error),

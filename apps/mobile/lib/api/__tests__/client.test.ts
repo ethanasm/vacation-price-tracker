@@ -1130,11 +1130,13 @@ test('comparisons read with GET, ask with POST, and say when pausing a trip woul
 
 test('drafts are read, checked, tracked and dropped, and a pause travels in the same save', async () => {
   const seen: string[] = [];
+  let key: string | null = null;
   const client = createApiClient({
     baseUrl: 'https://api.test',
     getToken: () => 'jwt',
     refresh: async () => true,
     fetchImpl: async (url, init) => {
+      key = new Headers(init?.headers).get('x-idempotency-key') ?? key;
       const path = String(url).replace('https://api.test/v1', '');
       const body = typeof init?.body === 'string' ? ` ${init.body}` : '';
       seen.push(`${init?.method} ${path}${body}`);
@@ -1145,7 +1147,8 @@ test('drafts are read, checked, tracked and dropped, and a pause travels in the 
   });
   const trip = { name: 'Munich' } as Parameters<typeof client.drafts.create>[0];
   assert.deepEqual(await client.drafts.current(), { trip_id: 'd1' });
-  await client.drafts.create(trip);
+  await client.drafts.create(trip, 'once-only');
+  assert.equal(key, 'once-only');
   await client.drafts.update('d1', trip);
   await client.drafts.check('d1');
   await client.drafts.track('d1');

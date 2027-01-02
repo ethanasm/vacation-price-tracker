@@ -691,13 +691,31 @@ export interface LostPick {
   text: string;
 }
 
-/** "LH 459 and Platzl Hotel don't fit your changes. …": named, so the cheapest never takes a pick's place unseen. */
-export function droppedText(names: readonly string[]): string {
-  const list =
-    names.length > 1
-      ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
-      : names[0];
-  return `${list} ${names.length > 1 ? "don't" : "doesn't"} fit your changes. Choose again below, or use the cheapest we found.`;
+const listed = (names: readonly string[]) =>
+  names.length > 1
+    ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+    : names[0];
+
+/**
+ * "LH 459 and Platzl Hotel don't fit your changes. …": named, so nothing takes a pick's place unseen.
+ * A flight that came along with another one's pick is named too: nobody chose it yet.
+ */
+export function droppedText(
+  lost: readonly { label: string; filled_with?: string | null }[],
+): { text: string; action: string } {
+  const filled = lost.flatMap(({ filled_with }) => filled_with ?? []);
+  const text = [
+    `${listed(lost.map(({ label }) => label))} ${lost.length > 1 ? "don't" : "doesn't"} fit your changes.`,
+  ];
+  if (filled.length > 0)
+    text.push(`${listed(filled)} came with the other flight you chose.`);
+  const open = filled.length < lost.length;
+  text.push(
+    open
+      ? "Choose again below, or use the cheapest we found."
+      : "Keep it, or choose again below.",
+  );
+  return { text: text.join(" "), action: open ? "Use the cheapest" : "Keep it" };
 }
 
 /** The saved choices that the last check didn't find, from each flight's row and the hotel's. */

@@ -125,7 +125,7 @@ async def pick_flight(
     if leg is None:
         raise TripNotFound()
     now = datetime.now(UTC)
-    await trip_drafts.answer(db, trip.id, leg.position)
+    await trip_drafts.answer(db, trip.id, leg.id)
     if payload.key is None:
         leg.picked_key = None
         leg.picked_label = None

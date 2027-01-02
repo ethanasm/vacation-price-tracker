@@ -30,8 +30,20 @@ class TripDraft(SQLModel, table=True):
     searched_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     #: The check asked for then never started.
     start_failed: bool = Field(default=False, nullable=False)
-    #: Picks an edit let go: ``{"position": 0, "label": "Lufthansa 459"}``, or position None for the hotel.
+    #: Picks an edit let go: ``{"leg": "<leg id>", "label": "Lufthansa 459", …}``, or leg None for the hotel.
     #: The trip can't be tracked until each is answered for (``services.trip_drafts.undecided``).
     dropped_picks: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, index=True))
+
+
+class TripDraftConfirmation(SQLModel, table=True):
+    """A confirmed "See prices" that made a draft. Sent again, it may not make another."""
+
+    __tablename__ = "trip_draft_confirmations"
+
+    user_id: uuid.UUID = Field(sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True))
+    key: str = Field(sa_column=Column(String(128), primary_key=True))
+    #: Not a foreign key: the draft may have been replaced since.
+    trip_id: uuid.UUID = Field(nullable=False)
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, index=True))

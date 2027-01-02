@@ -742,7 +742,8 @@ export interface paths {
          * Create Draft
          * @description Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.
          *
-         *     One that ended and went to the same places is opened again instead, with its picks.
+         *     With ``continues``, one that ended is opened again instead, with its picks. ``X-Idempotency-Key`` names one
+         *     confirmation: sent again, it gives back the draft it made, and never replaces a newer one or starts a check.
          */
         post: operations["create_draft_v1_trip_drafts_post"];
         delete?: never;
@@ -1929,6 +1930,11 @@ export interface components {
              * @description When a draft from Pinpoints ends, counted from its arrival. Never later than the server's own limit.
              */
             expires_at?: string | null;
+            /**
+             * Continues
+             * @description A draft of VPT's own that ended. It is opened again with this form, and its picks are kept or named.
+             */
+            continues?: string | null;
         };
         /**
          * DraftOut
@@ -2017,6 +2023,11 @@ export interface components {
             leg_id: string | null;
             /** Label */
             label: string;
+            /**
+             * Filled With
+             * @description What came in its place with a flight picked since. Still to be agreed to.
+             */
+            filled_with?: string | null;
         };
         /**
          * ElicitationSubmissionRequest
@@ -4953,7 +4964,9 @@ export interface operations {
     create_draft_v1_trip_drafts_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };

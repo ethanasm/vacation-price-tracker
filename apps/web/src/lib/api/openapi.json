@@ -1535,17 +1535,37 @@
           "trips"
         ],
         "summary": "Create Draft",
-        "description": "Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.\n\nOne that ended and went to the same places is opened again instead, with its picks.",
+        "description": "Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.\n\nWith ``continues``, one that ended is opened again instead, with its picks. ``X-Idempotency-Key`` names one\nconfirmation: sent again, it gives back the draft it made, and never replaces a newer one or starts a check.",
         "operationId": "create_draft_v1_trip_drafts_post",
+        "parameters": [
+          {
+            "name": "X-Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 8,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/DraftCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -4059,6 +4079,19 @@
             ],
             "title": "Expires At",
             "description": "When a draft from Pinpoints ends, counted from its arrival. Never later than the server's own limit."
+          },
+          "continues": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continues",
+            "description": "A draft of VPT's own that ended. It is opened again with this form, and its picks are kept or named."
           }
         },
         "type": "object",
@@ -4244,6 +4277,18 @@
           "label": {
             "type": "string",
             "title": "Label"
+          },
+          "filled_with": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filled With",
+            "description": "What came in its place with a flight picked since. Still to be agreed to."
           }
         },
         "type": "object",

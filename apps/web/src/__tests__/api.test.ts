@@ -2508,7 +2508,8 @@ describe("API Client", () => {
         init.method === "DELETE" ? { ok: true, status: 204 } : { ok: true, status: 200, json: async () => ({ data: { trip_id: "d1" }, meta: { paused_trip_id: "t1" } }) },
       );
       expect(await api.drafts.current()).toEqual({ trip_id: "d1" });
-      await api.drafts.create(trip);
+      await api.drafts.create(trip, "once-only");
+      expect(mockFetch.mock.lastCall[1].headers["X-Idempotency-Key"]).toBe("once-only");
       await api.drafts.update("d1", trip);
       await api.drafts.check("d1");
       await api.drafts.track("d1");

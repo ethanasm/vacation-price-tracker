@@ -206,6 +206,11 @@ class DraftExpired(AppError):
     detail = "This draft has expired. Your saved trips haven't changed."
 
 
+class DraftConfirmationUsed(ConflictError):
+    type = problem_type("draft-confirmation-used")
+    detail = "This trip was already confirmed. Open your trips to see it, or confirm it again to start over."
+
+
 class DuplicateTripName(ConflictError):
     type = problem_type("duplicate-trip-name")
     detail = "Trip name already exists."

@@ -122,6 +122,7 @@ export function useDraft(): DraftState {
     return () => clearTimeout(timer);
   }, [running, draft, detail, misses, read]);
 
+  const asked = draft?.dropped_picks?.length ?? 0;
   const change = useCallback(
     async (
       save: () => Promise<Detail>,
@@ -144,8 +145,9 @@ export function useDraft(): DraftState {
                 ),
               },
           );
-        // The reload it overtook knew more than this answer does.
-        if (loads.current > 0)
+        // The reload it overtook knew more than this answer does. So does the draft, when the
+        // flight came with another one that still needs an answer.
+        if (loads.current > 0 || asked > 1)
           await read().catch(() => setMisses((count) => count + 1));
         return null;
       } catch (error) {
@@ -155,7 +157,7 @@ export function useDraft(): DraftState {
         return problemText(error);
       }
     },
-    [read],
+    [read, asked],
   );
 
   const id = draft?.trip_id;
@@ -170,7 +172,7 @@ export function useDraft(): DraftState {
           await read().catch(() => setMisses((count) => count + 1));
         return null;
       } catch (error) {
-        await read().catch(() => {});
+        await read().catch(() => setMisses((count) => count + 1));
         return problemText(error);
       }
     },

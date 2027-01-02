@@ -365,8 +365,15 @@ describe("the itinerary card", () => {
 
 describe("what an edit or a check let go", () => {
   it("names it", () => {
-    assert.equal(droppedText(["LH459", "LH458", "Platzl Hotel"]), "LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.");
-    assert.ok(droppedText(["Platzl Hotel"])?.includes("Platzl Hotel doesn't fit"));
+    const lost = (label: string, filled_with: string | null = null) => ({ label, filled_with });
+    assert.deepEqual(droppedText([lost("LH459"), lost("LH458"), lost("Platzl Hotel")]), {
+      text: "LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.",
+      action: "Use the cheapest",
+    });
+    assert.deepEqual(droppedText([lost("LH459", "UA194")]), {
+      text: "LH459 doesn't fit your changes. UA194 came with the other flight you chose. Keep it, or choose again below.",
+      action: "Keep it",
+    });
   });
 
   it("finds the picks the last check no longer has", () => {

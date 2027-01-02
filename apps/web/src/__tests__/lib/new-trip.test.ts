@@ -377,8 +377,15 @@ describe("the itinerary card", () => {
 
 describe("what an edit or a check let go", () => {
   it("names it", () => {
-    expect(droppedText(["LH459", "LH458", "Platzl Hotel"])).toBe("LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.");
-    expect(droppedText(["Platzl Hotel"])).toContain("Platzl Hotel doesn't fit");
+    const lost = (label: string, filled_with: string | null = null) => ({ label, filled_with });
+    expect(droppedText([lost("LH459"), lost("LH458"), lost("Platzl Hotel")])).toEqual({
+      text: "LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.",
+      action: "Use the cheapest",
+    });
+    expect(droppedText([lost("LH459", "UA194")])).toEqual({
+      text: "LH459 doesn't fit your changes. UA194 came with the other flight you chose. Keep it, or choose again below.",
+      action: "Keep it",
+    });
   });
 
   it("finds the picks the last check no longer has", () => {
