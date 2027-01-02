@@ -29,6 +29,7 @@ from app.core.errors import AccessDenied, BadRequestError, ConflictError, NotFou
 from app.db.deps import get_db
 from app.models.user import User
 from app.routers.auth import UserResponse, get_current_user
+from app.services import bundle
 
 logger = logging.getLogger(__name__)
 
@@ -152,9 +153,11 @@ async def update_user_access(
         raise ConflictError("All seats are taken. Raise MAX_USERS or turn off another account first.")
 
     if user.approved != payload.approved:
+        included = await bundle.including(db, user.google_email, user.apple_email)
         user.approved = payload.approved
         db.add(user)
         await db.commit()
+        await bundle.tell_ended(db, included)
         await db.refresh(user)
         logger.info(
             "Account %s by an admin",

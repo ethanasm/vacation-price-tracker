@@ -2,22 +2,30 @@
 
 Off until ``PINPOINTS_TOKEN`` and ``PINPOINTS_EMAIL_SECRET`` are set. Pinpoints never sends an
 address: it sends a keyed hash of the one its own user proved, made with the same secret.
+
+Pinpoints keeps an answer until ``access_until``, so it has to hear of a plan that ends before that.
+Whatever can end one asks :func:`including` before its commit and calls :func:`tell_ended` after it.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clients import pinpoints
 from app.core.admission import may_use_app
 from app.core.config import settings
+from app.core.pinpoints import link_on
 from app.models.user import User
 from app.services.accounts import as_utc, load_account
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -59,3 +67,34 @@ async def entitlement(session: AsyncSession, wanted: str) -> Entitlement:
     if bought.sandbox and settings.is_production:
         return nothing
     return Entitlement(True, int(account.until.timestamp()), account.until > as_utc(bought.expires_at), checked_at)
+
+
+async def including(session: AsyncSession, *emails: str | None) -> list[str]:
+    """The hashes of those proven addresses that include Pinpoints Pro now. None while the link is off."""
+    if not link_on():
+        return []
+    wanted = sorted({email_hash(email) for email in emails if email})
+    return [one for one in wanted if (await entitlement(session, one)).active]
+
+
+async def tell_ended(session: AsyncSession, before: list[str]) -> None:
+    """Tell Pinpoints which of ``before`` include nothing any more. Call it after the commit that changed them.
+
+    Asked by address and not by account: a second subscription, or another account that proved the
+    address since, still includes it. A plan that only got shorter is left to Pinpoints' daily question.
+    Never raises: the change is saved, and what the caller does next (an email, revoking tokens) has to happen.
+    """
+    if not before:
+        return
+    try:
+        ended = [one for one in before if not (await entitlement(session, one)).active]
+        # Lets go of the connection: what follows may wait for a store.
+        await session.commit()
+    except Exception as exc:
+        await session.rollback()
+        logger.warning("Could not see which plans ended early", exc_info=exc, extra={"event": "bundle.revoked.failed"})
+        return
+    # Read after the change was saved, so that no answer from before it is newer.
+    now = int(datetime.now(UTC).timestamp())
+    for one in ended:
+        pinpoints.tell_ended(one, now)
