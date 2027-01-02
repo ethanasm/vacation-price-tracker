@@ -133,6 +133,7 @@ async function show(screen) {
       await pause(10);
       quiet = client.isFetching() + client.isMutating() === 0 ? quiet + 1 : 0;
     }
+    assert.equal(client.isFetching() + client.isMutating(), 0, 'still loading after three seconds');
   };
   await settle();
   const words = (node) => (typeof node === 'string' ? node : (node.children ?? []).map(words).join(' '));
@@ -202,6 +203,34 @@ describe('the plan page', () => {
     me = ME;
     await screen.tap('purchase-status');
     assert.ok(!screen.sheet());
+  });
+
+  it('lets a purchase that was turned down be made again, once a check found nothing', async () => {
+    item.buy = note('buy', () => 'pending');
+    const screen = await page();
+    // A check from before the purchase says nothing about it.
+    await screen.tap('subscribe-restore');
+    await screen.tap('subscribe-buy');
+    assert.doesNotMatch(screen.all(), /We checked/);
+    assert.ok(!screen.host('purchase-turned-down'));
+    await screen.tap('purchase-status');
+    assert.match(screen.all(), /We checked/);
+    await screen.tap('purchase-turned-down');
+    await screen.tap('subscribe-buy');
+    assert.equal(named('buy').length, 2);
+  });
+
+  it('never says there is no purchase while it waits to hear of one', async () => {
+    UNLOCK_WAITS[UNLOCK_WAITS.length - 1] = 400;
+    const screen = await page();
+    await TestRenderer.act(async () => void screen.host('subscribe-buy').props.onPress());
+    await pause(60);
+    await TestRenderer.act(async () => void screen.host('subscribe-restore').props.onPress());
+    await pause(60);
+    assert.doesNotMatch(screen.all(), /No purchases found/);
+    assert.match(screen.all(), /Your purchase went through/);
+    await pause(500);
+    assert.ok(!screen.host('purchase-turned-down'));
   });
 
   it('says a purchase went through before the server has heard of it', async () => {

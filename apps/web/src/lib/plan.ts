@@ -309,7 +309,7 @@ export function planOffer(plan: Plan, now: number, opts: OfferOptions = {}): Pla
       : "Get price alerts for your flights and hotels.",
     price,
     about: trial
-      ? `${trialDays} days free with one active trip. Then ${price} per month for up to ${trips(plan.subscriber_trips)}, ${cancelBy(opts.apple === true)}.`
+      ? `${trialDays} days free with one active trip. Then ${price} per month for up to ${trips(plan.subscriber_trips)}, unless you ${opts.apple ? "cancel at least 24 hours before the trial ends" : "cancel before then"}.`
       : `Up to ${trips(plan.subscriber_trips)}. Your saved trips and history stay here.`,
     due: [
       ...(trial

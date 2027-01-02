@@ -64,11 +64,6 @@ export function PlanScreen(): React.JSX.Element {
   };
   // Until this screen goes, a purchase Apple may have taken can't be made twice.
   const [waiting, setWaiting] = React.useState<Waiting | null>(null);
-  const wait = (kind: Waiting) => {
-    setWaiting(kind);
-    show(kind);
-  };
-
   const restore = useMutation({
     mutationFn: unlocking.restore,
     onSuccess: (found) => {
@@ -78,6 +73,11 @@ export function PlanScreen(): React.JSX.Element {
     },
     onError: () => show('failed'),
   });
+  /** What was checked before this purchase says nothing about it. */
+  const wait = (kind: Waiting) => {
+    restore.reset();
+    setWaiting(kind);
+  };
   const userId = user?.id;
   const failedAt = plan.data?.payment_failed ? plan.data.store : null;
   const closed = plan.data ? closedText(plan.data) : null;
@@ -95,6 +95,7 @@ export function PlanScreen(): React.JSX.Element {
     />
   ) : null;
 
+  const nothingYet = restore.isSuccess && !restore.data && !restore.isPending;
   let words = { title: 'Your plan', lead: '' };
   let box: React.ReactNode;
   if (!plan.data) {
@@ -141,9 +142,14 @@ export function PlanScreen(): React.JSX.Element {
           item={item.data}
           restoring={restoring}
           onBought={async () => {
-            if (!(await unlocking.afterBuying())) wait('bought');
+            // Restoring meanwhile must not say that nothing was bought.
+            wait('bought');
+            if (!(await unlocking.afterBuying())) show('bought');
           }}
-          onPending={() => wait('pending')}
+          onPending={() => {
+            wait('pending');
+            show('pending');
+          }}
           waiting={waiting !== null}
           onCheck={() => waiting && show(waiting)}
           focus={focus}
@@ -193,16 +199,29 @@ export function PlanScreen(): React.JSX.Element {
         {sheet.kind === 'switch' ? <Leave locked onClose={close} /> : null}
         {sheet.kind === 'pending' || sheet.kind === 'bought' ? (
           <View style={styles.choices}>
-            <Note>{WAITING[sheet.kind]}</Note>
-            {restore.isSuccess && !restore.data && !restore.isPending ? (
-              <Note>We checked, and there is still nothing from Apple. Don’t buy it again. Look again later.</Note>
-            ) : null}
+            <Note>
+              {nothingYet
+                ? 'We checked, and there is still nothing from Apple. Don’t buy it again. Look again later.'
+                : WAITING[sheet.kind]}
+            </Note>
             <Save
               label={restore.isPending ? 'Checking…' : 'Check status'}
               testID="purchase-status"
               disabled={restore.isPending}
               onPress={() => restore.mutate()}
             />
+            {/* Apple never says that a purchase someone had to approve was turned down. */}
+            {sheet.kind === 'pending' && nothingYet ? (
+              <TextLink
+                label="It was declined. Let me buy again"
+                testID="purchase-turned-down"
+                size={16}
+                onPress={() => {
+                  setWaiting(null);
+                  close();
+                }}
+              />
+            ) : null}
           </View>
         ) : null}
         {sheet.kind === 'declined' ? (
