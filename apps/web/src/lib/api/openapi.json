@@ -1509,6 +1509,255 @@
         }
       }
     },
+    "/v1/trip-drafts": {
+      "get": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Get Draft",
+        "description": "The trip being reviewed, for a page opened again or on another device.",
+        "operationId": "get_draft_v1_trip_drafts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_Union_DraftOut__NoneType__"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Create Draft",
+        "description": "Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.",
+        "operationId": "create_draft_v1_trip_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_DraftOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trip-drafts/{trip_id}": {
+      "put": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Edit Draft",
+        "description": "Save the form again. What it leaves as it was keeps its picks, and an unchanged form asks for no prices.",
+        "operationId": "edit_draft_v1_trip_drafts__trip_id__put",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_DraftOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Discard Draft",
+        "description": "Forget the draft. Saved trips stay as they are.",
+        "operationId": "discard_draft_v1_trip_drafts__trip_id__delete",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trip-drafts/{trip_id}/check": {
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Check Again",
+        "description": "Ask for the draft's prices again after a check that failed or found none.",
+        "operationId": "check_again_v1_trip_drafts__trip_id__check_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_DraftOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trip-drafts/{trip_id}/track": {
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Track Draft",
+        "description": "Track the draft as a trip, pausing another one in the same step when asked. Asking twice makes one trip.\n\nThe draft is checked first and everything is saved at once, so a refusal (it expired, or there is still no\nroom) leaves the other trip tracked.",
+        "operationId": "track_draft_v1_trip_drafts__trip_id__track_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftTrack"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_DraftTracked_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/insights": {
       "get": {
         "tags": [
@@ -2219,6 +2468,54 @@
         ],
         "title": "APIResponse[ComparisonOut]"
       },
+      "APIResponse_DraftOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftOut"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[DraftOut]"
+      },
+      "APIResponse_DraftTracked_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftTracked"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[DraftTracked]"
+      },
       "APIResponse_ExcludedOffer_": {
         "properties": {
           "data": {
@@ -2537,6 +2834,37 @@
           "data"
         ],
         "title": "APIResponse[Union[ComparisonOut, NoneType]]"
+      },
+      "APIResponse_Union_DraftOut__NoneType__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[Union[DraftOut, NoneType]]"
       },
       "APIResponse_list_ConversationResponse__": {
         "properties": {
@@ -3546,6 +3874,294 @@
         ],
         "title": "DeviceTokenResponse",
         "description": "The registered token (echoed back to confirm the upsert)."
+      },
+      "DraftCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Trip name (must be unique per user)"
+          },
+          "origin_airport": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Origin Airport",
+            "description": "Origin airport IATA code (e.g., 'SFO')"
+          },
+          "destination_code": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Destination Code",
+            "description": "Destination airport IATA code (e.g., 'MCO')"
+          },
+          "is_round_trip": {
+            "type": "boolean",
+            "title": "Is Round Trip",
+            "description": "Whether this is a round trip",
+            "default": true
+          },
+          "depart_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart Date",
+            "description": "Departure date"
+          },
+          "return_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Date",
+            "description": "Return date (omit or null for one-way trips)"
+          },
+          "adults": {
+            "type": "integer",
+            "maximum": 9.0,
+            "minimum": 1.0,
+            "title": "Adults",
+            "description": "Number of adult travelers",
+            "default": 1
+          },
+          "track_flights": {
+            "type": "boolean",
+            "title": "Track Flights",
+            "description": "Track flight prices for this trip",
+            "default": true
+          },
+          "track_hotels": {
+            "type": "boolean",
+            "title": "Track Hotels",
+            "description": "Track hotel prices for this trip",
+            "default": true
+          },
+          "flight_prefs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlightPrefs"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Flight preferences (optional)"
+          },
+          "hotel_prefs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HotelPrefs"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hotel preferences (required when track_hotels is True)"
+          },
+          "notification_prefs": {
+            "$ref": "#/components/schemas/NotificationPrefs-Input",
+            "description": "Notification settings (required)"
+          },
+          "legs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LegIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legs",
+            "description": "The trip's flights in order, 1 to 6. Omit for a round trip or one-way given by the fields above."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vpt",
+              "pinpoints",
+              "pinpoints_ios"
+            ],
+            "title": "Source",
+            "default": "vpt"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At",
+            "description": "When a draft from Pinpoints ends, counted from its arrival. Never later than the server's own limit."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "origin_airport",
+          "destination_code",
+          "depart_date",
+          "notification_prefs"
+        ],
+        "title": "DraftCreate",
+        "description": "A trip to price before tracking it."
+      },
+      "DraftOut": {
+        "properties": {
+          "trip_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Trip Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vpt",
+              "pinpoints",
+              "pinpoints_ios"
+            ],
+            "title": "Source"
+          },
+          "origin_airport": {
+            "type": "string",
+            "title": "Origin Airport"
+          },
+          "destination_code": {
+            "type": "string",
+            "title": "Destination Code"
+          },
+          "depart_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Depart Date"
+          },
+          "return_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Date"
+          },
+          "track_flights": {
+            "type": "boolean",
+            "title": "Track Flights"
+          },
+          "track_hotels": {
+            "type": "boolean",
+            "title": "Track Hotels"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "check": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "not_started"
+            ],
+            "title": "Check",
+            "description": "Where the price check for the trip as it is now stands. ``not_started``: today's searches are used up, so its first prices come with the daily check once it is tracked."
+          }
+        },
+        "type": "object",
+        "required": [
+          "trip_id",
+          "name",
+          "source",
+          "origin_airport",
+          "destination_code",
+          "depart_date",
+          "return_date",
+          "track_flights",
+          "track_hotels",
+          "created_at",
+          "expires_at",
+          "check"
+        ],
+        "title": "DraftOut",
+        "description": "The trip being reviewed. Its flights, hotels and prices are at ``/v1/trips/{trip_id}``."
+      },
+      "DraftTrack": {
+        "properties": {
+          "pause_trip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Trip Id",
+            "description": "A trip to pause in the same step, to make room. Nothing changes unless both work."
+          }
+        },
+        "type": "object",
+        "title": "DraftTrack"
+      },
+      "DraftTracked": {
+        "properties": {
+          "trip_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Trip Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PausedTrip"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "trip_id",
+          "name",
+          "created"
+        ],
+        "title": "DraftTracked"
       },
       "ElicitationSubmissionRequest": {
         "properties": {
@@ -5050,6 +5666,25 @@
         ],
         "title": "NotificationPrefs",
         "description": "Notification preferences for a trip."
+      },
+      "PausedTrip": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PausedTrip"
       },
       "PickedHotel": {
         "properties": {

@@ -18,8 +18,8 @@ from app.models.trip_leg import TripTicket
 logger = logging.getLogger(__name__)
 
 
-async def trigger_price_check_workflow(trip_id: uuid.UUID) -> None:
-    """Start the PriceCheckWorkflow for a newly created trip."""
+async def trigger_price_check_workflow(trip_id: uuid.UUID, *, replace: bool = False) -> None:
+    """Start the PriceCheckWorkflow for a trip. ``replace`` ends one that is running, which asks an older question."""
     try:
         client = get_temporal_client()
         await client.start_workflow(
@@ -27,6 +27,7 @@ async def trigger_price_check_workflow(trip_id: uuid.UUID) -> None:
             str(trip_id),
             id=f"price-check-{trip_id}",
             task_queue=settings.temporal_task_queue,
+            **({"id_conflict_policy": temporal_common.WorkflowIDConflictPolicy.TERMINATE_EXISTING} if replace else {}),
         )
     except temporal_exceptions.WorkflowAlreadyStartedError:
         logger.info(

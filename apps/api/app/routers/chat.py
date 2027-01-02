@@ -41,6 +41,7 @@ from app.services.chat import ChatService, chat_service
 from app.services.conversation import ConversationService, conversation_service
 from app.services.guards import require_ai_permission, require_chat
 from app.services.trip_chat import trip_focus
+from app.services.trip_drafts import NOT_A_DRAFT
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -72,7 +73,7 @@ async def _get_user_trips_for_context(
     from app.services.trip_legs import load_live, route_text
 
     # Get all user trips
-    result = await db.execute(select(Trip).where(Trip.user_id == user_id))
+    result = await db.execute(select(Trip).where(Trip.user_id == user_id, NOT_A_DRAFT))
     trips = list(result.scalars().all())
 
     if not trips:

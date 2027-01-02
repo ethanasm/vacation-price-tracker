@@ -608,6 +608,22 @@ The env knobs are all in `.env.example`.
 `MOCK_PRICES=true` answers from `clients/price_mock.py` instead, with the provider
 stamp `mock`. It charges nothing and needs no key.
 
+## Trip drafts (review prices, then track)
+
+`/v1/trip-drafts` (`routers/trip_drafts.py`, `services/trip_drafts.py`) prices a trip before it is tracked, behind the
+`journeys_v2` flag, **off**. A draft is an ordinary trip, `paused`, with a `trip_drafts` row beside it, so the detail,
+pick and hotel-pick routes work on it and its picks are on the server for every device.
+
+- **Everything that lists or counts trips adds `NOT_A_DRAFT`.** A new such query must too. Edits, status changes and
+  purchases of a draft are refused outside its own routes.
+- **An edit that changes nothing keeps the picks and sends no search** (`PUT`). Picks go only when what they were
+  picked from changes: a flight's route or day, or the hotel's city. Other travelers, cabins or airlines drop the
+  old prices and keep the picks; one that is not sold any more reads `pick_not_found`, and the app asks.
+- **`POST /{id}/track` checks the draft first and saves everything at once.** With `pause_trip_id` it pauses that trip
+  in the same commit, so an expired draft or a refusal leaves it tracked. Asking twice makes one trip.
+- **A draft sends no alert**: its alert settings wait in the draft row, because a trip with a rule sends it.
+- One draft per user. It lasts a day, or 30 minutes from arrival when it came from Pinpoints. The daily run deletes old ones.
+
 ## Comparing dates for a round trip
 
 `services/compare_weeks.py` finds the cheapest dates in a window of up to 60 days

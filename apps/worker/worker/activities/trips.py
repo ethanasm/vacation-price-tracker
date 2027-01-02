@@ -15,6 +15,7 @@ from app.services.check_plan import HAS_SIDE_TO_TRACK
 from app.services.checks_due import INACTIVE_STATUSES, failed_checks, resting_trips
 from app.services.comparisons import forget_old
 from app.services.guards import release_refresh_lock_if_owner
+from app.services.trip_drafts import purge_expired
 from sqlalchemy import func, update
 from sqlmodel import select
 from temporalio import activity
@@ -60,7 +61,17 @@ async def expire_past_trips() -> int:
             extra={"event": "trip.expire.ok", "count": count},
         )
     await _forget_old_comparisons()
+    await _delete_expired_drafts()
     return count
+
+
+async def _delete_expired_drafts() -> None:
+    """Once a day, and never in the way of the day's checks. The API already treats them as gone."""
+    try:
+        async with AsyncSessionLocal() as session:
+            await purge_expired(session)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not delete expired drafts", exc_info=exc, extra={"event": "trip_draft.purge_failed"})
 
 
 async def _forget_old_comparisons() -> None:
