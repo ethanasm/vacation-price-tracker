@@ -3,10 +3,12 @@
 import { useCallback, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
+import { useFeatures } from "../../context/FeaturesContext";
 import { usePageRestored } from "../../hooks/use-page-restored";
 import { noteArrival } from "../../lib/arrival";
 import { leaveApp } from "../../lib/navigation";
 import { SubscribeScreen } from "../../components/billing/subscribe-screen";
+import { PlanPage } from "../../components/journeys/plan-page";
 import { ThankYou } from "../../components/billing/thank-you";
 import styles from "./page.module.css";
 
@@ -19,6 +21,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }>) {
   const { user, signedOut, logout, lockedEarly } = useAuth();
+  const { journeysV2, ready } = useFeatures();
   const pathname = usePathname();
   // Before the plan is read, so no offer shows first.
   useEffect(noteArrival, []);
@@ -52,7 +55,9 @@ export default function DashboardLayout({
   let content = children;
   if (signedOut) content = null;
   else if (!NEVER_LOCKED.has(pathname)) {
-    if (user?.locked) content = <SubscribeScreen />;
+    // Which design shows is known a moment after the account is.
+    const offer = journeysV2 ? <PlanPage /> : <SubscribeScreen />;
+    if (user?.locked) content = ready ? offer : null;
     // The page's own request can hear about the lock first. Its error would only flash by.
     else if (!user && lockedEarly) content = null;
   }

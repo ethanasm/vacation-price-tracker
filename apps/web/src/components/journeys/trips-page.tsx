@@ -37,6 +37,7 @@ import { paymentsNote, remainingAlert } from "@/lib/bought";
 import { type Comparison, offersNearby } from "@/lib/compare";
 import { refreshErrorCopy } from "@/lib/limits";
 import { isStarted, pauseProblem, type TripDraft } from "@/lib/new-trip";
+import { PINPOINTS_URL } from "@/lib/pinpoints";
 import type { Plan } from "@/lib/plan";
 import { formatMoney, nothingLeftToTrack } from "@/lib/purchases";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
@@ -57,7 +58,6 @@ import { CapacitySheet } from "./capacity-sheet";
 import styles from "./journeys.module.css";
 import { watchRefresh } from "./watch-refresh";
 
-const PINPOINTS_URL = "https://pinpoints.ethanasm.me";
 const RELOAD_MS = 1_500;
 const menuId = (tripId: string) => `trip-menu-${tripId}`;
 

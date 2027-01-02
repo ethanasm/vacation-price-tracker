@@ -11,11 +11,16 @@ import { ToggleRow } from './aurora/toggle-row';
 const PUSH_PERMISSION_KEY = ['push-permission'] as const;
 
 /**
- * The push toggle. It reads on only when a push would show: the account setting
+ * Push, as a toggle sees it. It reads on only when a push would show: the account setting
  * is on *and* this phone allows notifications. Turning it on is the one place
  * the app asks for that permission. Turning it off is account-wide, like email.
  */
-export function PushToggleRow({ enabled }: { enabled: boolean }): React.JSX.Element {
+export function usePush(enabled: boolean): {
+  on: boolean;
+  busy: boolean;
+  /** False when this phone doesn't allow notifications. Rejects when it wasn't saved. */
+  change: (next: boolean) => Promise<boolean>;
+} {
   const api = useApiClient();
   const queryClient = useQueryClient();
   const { registerDevice } = usePushRegistration();
@@ -65,18 +70,25 @@ export function PushToggleRow({ enabled }: { enabled: boolean }): React.JSX.Elem
         current ? { ...current, push_notifications_enabled: updated.push_notifications_enabled } : current,
       );
     },
-    onError: () => {
-      Alert.alert('Failed to update settings', 'Please try again.');
-    },
   });
+  return {
+    on: enabled && permission.data === true,
+    busy: mutation.isPending || permission.isLoading,
+    change: async (next) => (await mutation.mutateAsync(next)) !== null,
+  };
+}
 
+export function PushToggleRow({ enabled }: { enabled: boolean }): React.JSX.Element {
+  const { on, busy, change } = usePush(enabled);
   return (
     <ToggleRow
       title="Push notifications"
       subtitle="Get an alert on this device as soon as a tracked trip drops below your price target."
-      value={enabled && permission.data === true}
-      disabled={mutation.isPending || permission.isLoading}
-      onValueChange={(next) => mutation.mutate(next)}
+      value={on}
+      disabled={busy}
+      onValueChange={(next) => {
+        change(next).catch(() => Alert.alert('Failed to update settings', 'Please try again.'));
+      }}
       testID="settings-push-toggle"
     />
   );

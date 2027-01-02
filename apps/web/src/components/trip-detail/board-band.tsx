@@ -15,7 +15,13 @@ type Chat = { open: boolean; toggle: (open: boolean) => void } | null;
 export function BoardBand({
   chat,
   home = false,
-}: Readonly<{ chat: Chat; home?: boolean }>) {
+  locked = false,
+}: Readonly<{
+  chat: Chat;
+  home?: boolean;
+  /** No plan, so there are no trips to go to. */
+  locked?: boolean;
+}>) {
   return (
     <header className={styles.band}>
       <div className={styles.bandInner}>
@@ -26,14 +32,16 @@ export function BoardBand({
           Vacation Price Tracker
         </Link>
         <nav className={styles.nav} aria-label="Main">
-          <Link
-            href="/trips"
-            className={styles.navLink}
-            aria-current={home ? "page" : undefined}
-          >
-            {!home && <ArrowLeft size={18} aria-hidden="true" />}
-            Trips
-          </Link>
+          {!locked && (
+            <Link
+              href="/trips"
+              className={styles.navLink}
+              aria-current={home ? "page" : undefined}
+            >
+              {!home && <ArrowLeft size={18} aria-hidden="true" />}
+              Trips
+            </Link>
+          )}
           {chat && (
             <button
               type="button"

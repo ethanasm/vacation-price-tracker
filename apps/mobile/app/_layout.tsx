@@ -21,6 +21,7 @@ import { lockRoute } from '@/lib/lock-route';
 import { store } from '@/lib/store';
 import { configureNotificationHandler } from '@/lib/notifications';
 import { ThankYou } from '@/components/thank-you';
+import { restoreLook } from '@/components/journeys/appearance';
 import { formStore } from '@/components/journeys/form-store';
 import { Toasts } from '@/components/journeys/toast';
 import { useFeatures } from '@/components/use-features';
@@ -30,17 +31,22 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function RootLayout(): React.JSX.Element | null {
   const fontsLoaded = useAppFonts();
+  // Behind the splash screen, so a chosen look doesn't show as a change.
+  const [dressed, setDressed] = React.useState(false);
+  React.useEffect(() => {
+    void restoreLook().finally(() => setDressed(true));
+  }, []);
 
   React.useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync().catch(() => undefined);
-  }, [fontsLoaded]);
+    if (fontsLoaded && dressed) SplashScreen.hideAsync().catch(() => undefined);
+  }, [fontsLoaded, dressed]);
 
   // Configure the foreground banner / Android heads-up channel once at start.
   React.useEffect(() => {
     configureNotificationHandler();
   }, []);
 
-  if (!fontsLoaded) return null;
+  if (!fontsLoaded || !dressed) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

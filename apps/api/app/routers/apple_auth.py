@@ -23,6 +23,7 @@ from app.core import apple_auth
 from app.core.apple_auth import AppleCodeRejected, AppleIdentity, AppleSignInError
 from app.core.config import settings
 from app.core.errors import AppError, AuthenticationRequired, NotFoundError
+from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.review_access import review_sign_in_on
 from app.db.deps import get_db
 from app.routers.auth import (
@@ -51,6 +52,8 @@ class SignInOptions(BaseModel):
     apple: bool
     #: App Review's username and password. Only the iPhone app shows them.
     review: bool = False
+    #: The redesigned screens are on, the one before signing in included.
+    journeys_v2: bool = False
 
 
 class AppleCodeRequest(BaseModel):
@@ -60,9 +63,13 @@ class AppleCodeRequest(BaseModel):
 
 
 @router.get("/options", response_model=SignInOptions)
-async def sign_in_options() -> SignInOptions:
+async def sign_in_options(db: AsyncSession = Depends(get_db)) -> SignInOptions:
     """What the sign-in screens may show. Needs no sign-in."""
-    return SignInOptions(apple=apple_auth.apple_enabled(), review=review_sign_in_on())
+    return SignInOptions(
+        apple=apple_auth.apple_enabled(),
+        review=review_sign_in_on(),
+        journeys_v2=await is_feature_enabled(db, FeatureFlags.JOURNEYS_V2),
+    )
 
 
 def _require_enabled() -> None:

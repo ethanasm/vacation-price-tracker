@@ -72,7 +72,10 @@ function toneOf(label: string, frame: number): Tone {
  * the verdict turns to "Buy now". It opens on that last day, plays the days once and
  * stops there again. That day is also what shows without scripts or with reduced motion.
  */
-export function DeparturesBoard() {
+export function DeparturesBoard({
+  dates = "May 26 to Jun 5, 2 adults",
+  spoken = "Example trip on a departures board, San Francisco to Lisbon: over three weeks the total falls from $3,696 to $3,166 and the verdict changes from wait to buy now.",
+}: Readonly<{ dates?: string; spoken?: string }>) {
   const still = useReducedMotion();
   const [{ frame, started }, setPlay] = useState({ frame: LAST_FRAME, started: false });
 
@@ -92,13 +95,13 @@ export function DeparturesBoard() {
     <div className={styles.board}>
       <div
         role="img"
-        aria-label="Example trip on a departures board, San Francisco to Lisbon: over three weeks the total falls from $3,696 to $3,166 and the verdict changes from wait to buy now."
+        aria-label={spoken}
       >
         <div className={styles.head}>
           <span className={styles.route}>
             SFO <ArrowRight size={24} strokeWidth={3} /> LIS
           </span>
-          <span className={styles.dates}>May 26 to Jun 5, 2 adults</span>
+          <span className={styles.dates}>{dates}</span>
         </div>
         <div className={styles.rows} key={still ? "still" : "moving"}>
           {BOARD_LABELS.map((label, row) => (

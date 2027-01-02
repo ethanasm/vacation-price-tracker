@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deletionNote, offer, paysTwice, planDate, showsPlan, subscriptionText, unpaidStore, money, type Plan, type RunningSubscription } from '../plan';
+import { deletionNote, offer, paysTwice, planDate, planOffer, planStatus, showsPlan, subscriptionText, unpaidStore, money, type Plan, type RunningSubscription } from '../plan';
 
 const NOW = Date.parse('2026-12-30T18:00:00Z');
 const DATES = { locale: 'en-US', timeZone: 'UTC' };
@@ -126,4 +126,31 @@ test('in the EU and the UK Apple handles a withdrawal, and the website its own',
   assert.match(last(0, false), /about every 6 months/);
   const paid: RunningSubscription = { ...RUNNING, withdraw_until: '2027-01-10T18:00:00Z' };
   assert.match(deletionNote({ ...uk, subscriptions: [paid] }) ?? '', /withdraw from the subscription first/);
+});
+
+test('one line says where the plan stands', () => {
+  const on = { ...PLAN, until: '2027-03-15T18:00:00Z', will_renew: true };
+  const say = (over: Partial<Plan>) => planStatus({ ...on, ...over }, Date.parse('2027-01-02T18:00:00Z'), DATES);
+  assert.equal(say({}), 'No active plan');
+  assert.equal(say({ state: 'trial' }), 'Trial · Renews Mar 15');
+  assert.equal(say({ state: 'subscribed', will_renew: false, until: '2028-03-15T18:00:00Z' }), 'Monthly · Ends Mar 15, 2028');
+  assert.equal(say({ state: 'ended' }), 'Expired · Checks stopped');
+  assert.equal(say({ state: 'ended', payment_failed: true, store: 'app_store' }), 'Payment problem · Checks stopped');
+  assert.equal(say({ state: 'subscribed', payment_failed: true, subscriptions: [RUNNING] }), 'Payment problem');
+  assert.equal(say({ state: 'trial', until: null }), 'Trial');
+});
+
+test('the new plan page says what is due, by store and by what was used', () => {
+  const trial = planOffer(PLAN, NOW, { ...DATES, price: '$4.99', trialDays: 14, apple: true });
+  assert.equal(trial.title, 'Start tracking');
+  assert.deepEqual(trial.due, [
+    { when: 'Due today', what: 'Nothing' },
+    { when: 'Starting January 13, 2027', what: '$4.99 per month' },
+  ]);
+  assert.match(trial.hint, /Apple Account/);
+  const ended = planOffer({ ...PLAN, state: 'ended', trial_available: false, currency: 'gbp' }, NOW, DATES);
+  assert.equal(ended.title, 'Resume tracking');
+  assert.equal(ended.button, 'Subscribe for £4.99/month');
+  assert.match(ended.hint, /Stripe Link, VAT included/);
+  assert.equal(planOffer({ ...PLAN, trial_available: false, subscriber_trips: 1 }, NOW, DATES).about.startsWith('Up to one active trip.'), true);
 });

@@ -105,3 +105,28 @@ it('links the terms and privacy policy before anything is stored', async () => {
   }
   assert.deepEqual(opened.map((url) => url.replace(/^.*\//, '')), ['privacy', 'terms']);
 });
+
+it('shows the new design once the server has it on, and confirms a deleted account there', async () => {
+  const { noteDeleted } = require('../../lib/auth/deleted-note.ts');
+  const again = async () => {
+    TestRenderer.act(() => screen.unmount());
+    await settle(() => {
+      screen = TestRenderer.create(h(ThemeProvider, null, h(AuthProvider, null, h(SignInScreen))));
+    });
+  };
+  const has = (id) => screen.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id).length > 0;
+  assert.ok(!has('welcome'));
+  answers['/v1/auth/options'] = [200, { apple: true, journeys_v2: true }];
+  await again();
+  assert.ok(has('welcome'));
+  assert.ok(button('sign-in-google-button'));
+  await press('sign-in-apple-button');
+  assert.deepEqual(sent, [['/v1/auth/apple/mobile-token', { code: 'code' }]]);
+
+  noteDeleted(true);
+  storage.clear();
+  await again();
+  assert.ok(!has('sign-in-google-button'));
+  await press('sign-in-return');
+  assert.ok(button('sign-in-google-button'));
+});

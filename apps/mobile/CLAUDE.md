@@ -249,6 +249,13 @@ pick quietly. Words and sums are `lib/{new-trip,review,trips-list}.ts`, copies o
 kept in the phone's secure storage (`form-store.ts`) until its draft is saved, and dropped on sign-out. `say()` shows
 a short message over whichever screen is open.
 
+**Sign-in, plan, settings and AI consent** are behind the same switch: `components/journeys/{welcome,plan-screen,
+settings-screen,account-sheets}.tsx` and `components/chat/ai-consent.tsx`. The sign-in screen reads it from `GET
+/v1/auth/options` (`useAuth().journeysV2`), the rest from `useFeatures()`. Buying, restoring, unlocking and deleting are
+`components/use-purchase.ts` and `use-delete-account.ts`, shared with the old screens. The plan screen never links to the
+website's checkout. A chosen light or dark look (`appearance.ts`) is kept on the phone and put back before the splash
+screen leaves. One sheet at a time: wait `MODAL_CLOSE_MS` before opening another.
+
 ## Maestro E2E flows
 
 E2E flows live under `e2e/flows/` (added by P4). Maestro selects elements by

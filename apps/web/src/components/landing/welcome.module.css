@@ -1,0 +1,190 @@
+/* The page before signing in. The sign's own colours in both themes. */
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 0 16px;
+  background: var(--wf-sign);
+  color: var(--wf-sign-ink);
+}
+
+.page > * {
+  width: 100%;
+  max-width: 1112px;
+  margin-inline: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  font-size: 1.01rem;
+  font-weight: 800;
+}
+
+.brand > span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--wf-sign-ink);
+  color: var(--wf-sign);
+}
+
+.welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  gap: 24px;
+  align-content: center;
+  align-items: center;
+  max-width: 510px;
+  padding-block: 20px 34px;
+}
+
+.page h1 {
+  margin: 0;
+  /* A phone at 200% zoom is about 195px wide, so the heading shrinks there. */
+  font-size: clamp(1.75rem, 11.3vw, 3.45rem);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  overflow-wrap: break-word;
+  outline: 0;
+}
+
+.lede {
+  max-width: 32em;
+  margin: 12px 0 16px;
+  font-size: 1.04rem;
+  font-weight: 560;
+  line-height: 1.45;
+}
+
+.failed {
+  margin: 0 0 12px;
+  font-weight: 800;
+}
+
+.providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.2rem), 1fr));
+  gap: 8px;
+}
+
+/* White in both themes, so the buttons read the sign's ink, not the page's. */
+.page .provider {
+  --wf-ink: var(--wf-sign-ink);
+  min-width: 0;
+  min-height: 52px;
+  padding-inline: 6px;
+  border-radius: 9px;
+  background: var(--wf-paper);
+  gap: 7px;
+  font-size: clamp(0.78rem, 3.5vw, 0.92rem);
+  font-weight: 750;
+  white-space: normal;
+}
+
+.terms {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  font-weight: 560;
+}
+
+.terms a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 740;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.page :focus-visible {
+  outline-color: var(--wf-sign-ink);
+}
+
+.foot {
+  padding-block: 18px 28px;
+  border-top: 1px solid var(--wf-sign-ink);
+  color: var(--wf-sign-muted);
+}
+
+.foot p {
+  max-width: 76ch;
+  margin: 0 0 12px;
+  font-size: 0.86rem;
+  font-weight: 560;
+  line-height: 1.5;
+}
+
+.foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.deleted {
+  max-width: 530px;
+  padding-block: 9vh;
+}
+
+.deleted button {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--wf-sign-ink);
+  color: var(--wf-paper);
+  font: inherit;
+  font-weight: 740;
+  cursor: pointer;
+}
+
+@media (min-width: 700px) {
+  .page {
+    padding-inline: 32px;
+  }
+
+  .brand {
+    min-height: 68px;
+    font-size: 1.15rem;
+  }
+
+  .brand > span {
+    width: 37px;
+    height: 37px;
+  }
+
+  .page h1 {
+    font-size: 3.9rem;
+  }
+
+  .lede {
+    margin-block: 22px 26px;
+    font-size: 1.2rem;
+  }
+
+  .page .provider {
+    font-size: 1rem;
+  }
+}
+
+@media (min-width: 1100px) {
+  .welcome {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr);
+    gap: 6%;
+    max-width: 1112px;
+  }
+
+  .welcome h1 {
+    font-size: clamp(3.2rem, 5.75vw, 5.3rem);
+  }
+}
+
+/* One long page, so it lets the window scroll (see app/page.module.css). */

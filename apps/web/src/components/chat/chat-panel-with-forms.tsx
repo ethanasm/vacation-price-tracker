@@ -9,6 +9,8 @@ import { AI_PERMISSION_EVENT, api, ApiError } from "@/lib/api";
 import { useChatContext } from "@/lib/chat-provider";
 import { formatDailyLimit, limitTitle, problemSlug } from "@/lib/limits";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
+import { useFeatures } from "@/context/FeaturesContext";
+import { AiOptional } from "./ai-consent";
 import { AiPermission } from "./ai-permission";
 import { ChatPanel } from "./chat-panel";
 import { ElicitationDrawer } from "./elicitation-drawer";
@@ -27,6 +29,8 @@ interface ChatPanelWithFormsProps {
   onBusyChange?: (busy: boolean) => void;
   /** The user allowed or refused the AI companies their data. */
   onAiAnswer?: () => void;
+  /** Whether the chat is open, where a closed one stays on the page. */
+  shown?: boolean;
 }
 
 /** The chat panel and the forms the assistant opens in it. Needs a ChatProvider above it. */
@@ -38,6 +42,7 @@ export function ChatPanelWithForms({
   onAsked,
   onBusyChange,
   onAiAnswer,
+  shown,
 }: Readonly<ChatPanelWithFormsProps>) {
   const {
     threadId,
@@ -50,6 +55,7 @@ export function ChatPanelWithForms({
   } = useChatContext();
 
   const { user, setAiSharing } = useAuth();
+  const { journeysV2 } = useFeatures();
   const allowed = user?.ai_sharing_allowed === true;
   const handleAiAnswer = useCallback(
     async (answer: boolean) => {
@@ -170,6 +176,12 @@ export function ChatPanelWithForms({
     setPendingElicitation(null);
   }, [setPendingElicitation]);
 
+  const refused = user?.ai_sharing_allowed === false;
+  const ask = journeysV2 ? (
+    <AiOptional asked={refused} shown={shown} onAnswer={handleAiAnswer} />
+  ) : (
+    <AiPermission refused={refused} onAnswer={handleAiAnswer} />
+  );
   return (
     <>
       <ChatPanel
@@ -178,7 +190,7 @@ export function ChatPanelWithForms({
         prompts={prompts}
         gate={
           allowed ? null : user ? (
-            <AiPermission refused={user.ai_sharing_allowed === false} onAnswer={handleAiAnswer} />
+            ask
           ) : (
             <p className="py-3 text-[var(--wf-muted)]">Loading…</p>
           )

@@ -254,3 +254,71 @@ export function deletionNote(plan: Plan | null | undefined, failed = false): str
   }
   return null;
 }
+
+/** "Mar 15", with the year once it isn't this one. */
+const shortDate = (at: string, now: number, opts: DateOptions): string =>
+  new Date(at).toLocaleDateString(opts.locale, {
+    month: 'short',
+    day: 'numeric',
+    year: new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric',
+    timeZone: opts.timeZone,
+  });
+
+/** Settings' one line about the plan: "Trial · Renews Mar 15". */
+export function planStatus(plan: Plan, now: number, opts: DateOptions = {}): string {
+  if (plan.payment_failed) return unpaidStore(plan) ? 'Payment problem · Checks stopped' : 'Payment problem';
+  if (plan.state === 'ended') return 'Expired · Checks stopped';
+  if (plan.state !== 'trial' && plan.state !== 'subscribed') return 'No active plan';
+  const kind = plan.state === 'trial' ? 'Trial' : 'Monthly';
+  return plan.until ? `${kind} · ${plan.will_renew ? 'Renews' : 'Ends'} ${shortDate(plan.until, now, opts)}` : kind;
+}
+
+export interface PlanOffer {
+  title: string;
+  lead: string;
+  price: string;
+  about: string;
+  /** What is charged and when, in order. */
+  due: { when: string; what: string }[];
+  /** Who takes the payment, and how it renews. */
+  hint: string;
+  button: string;
+}
+
+const COUNTS = ['no', 'one', 'two', 'three', 'four', 'five'];
+const trips = (count: number) => `${COUNTS[count] ?? count} active ${count === 1 ? 'trip' : 'trips'}`;
+
+/** The redesigned plan page, for someone with no plan yet or whose time has ended. */
+export function planOffer(plan: Plan, now: number, opts: OfferOptions = {}): PlanOffer {
+  const price = opts.price ?? money(plan.price, plan.currency);
+  const trialDays = opts.trialDays ?? (plan.trial_available ? plan.trial_days : 0);
+  const trial = trialDays > 0;
+  const ended = plan.state === 'ended';
+  const tax = plan.currency === 'usd' ? 'plus tax where it applies' : 'VAT included';
+  return {
+    title: ended ? 'Resume tracking' : trial ? 'Start tracking' : 'Track your trips',
+    lead: ended
+      ? 'Price checks have stopped. Your history is saved.'
+      : 'Get price alerts for your flights and hotels.',
+    price,
+    about: trial
+      ? `${trialDays} days free with one active trip. Then ${price} per month for up to ${trips(plan.subscriber_trips)}.`
+      : `Up to ${trips(plan.subscriber_trips)}. Your saved trips and history stay here.`,
+    due: [
+      ...(trial
+        ? [
+            { when: 'Due today', what: 'Nothing' },
+            { when: `Starting ${planDate(now + trialDays * DAY_MS, now, opts)}`, what: `${price} per month` },
+          ]
+        : [
+            { when: 'Due today', what: price },
+            { when: 'Every month after', what: price },
+          ]),
+      ...europeanTerms(plan, trial, opts.apple === true),
+    ],
+    hint: opts.apple
+      ? 'Payment through your Apple Account. Renews monthly unless canceled in Apple Account Settings at least 24 hours before renewal.'
+      : `Payment through Stripe Link, ${tax}. Your statement may show LINK.COM*. Renews monthly until canceled in Settings. Access ends at the end of the paid period without a grace period.`,
+    button: trial ? `Start ${trialDays}-day free trial` : `Subscribe for ${price}/month`,
+  };
+}

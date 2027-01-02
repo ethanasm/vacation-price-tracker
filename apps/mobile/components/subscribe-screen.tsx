@@ -1,10 +1,9 @@
 import React from 'react';
-import { AccessibilityInfo, ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useApiClient } from '@/lib/api/provider';
-import type { CurrentUser } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth';
 import { WEB_URL } from '@/lib/env';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
@@ -12,13 +11,12 @@ import { legalUrl } from '@/lib/legal';
 import { APPLE_SUBSCRIPTIONS_URL, offer, type Plan } from '@/lib/plan';
 import { store } from '@/lib/store';
 import type { StoreOffer } from '@/lib/store-client';
-import { unlock, UNLOCK_WAITS } from '@/lib/subscribe';
-import { errorMessage, logClientEvent } from '@/lib/telemetry';
 import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { useFreshPlanOnReturn } from '@/lib/use-app-return';
 import { AuroraCard, Button, SignBand } from './aurora';
 import { usePushRegistration } from './push-registration';
+import { closedText, ENDED, useBuy, useStoreOffer, useUnlock } from './use-purchase';
 
 function openUrl(url: string): void {
   Linking.openURL(url).catch(() => Alert.alert('Could not open the page', url));
@@ -53,47 +51,21 @@ function Heading({ children, size }: { children: string; size: number }) {
   );
 }
 
-/** Why nothing can be bought here, or null when it can. */
-function closedText(plan: Plan): string | null {
-  if (!plan.checkout_open) return "Subscriptions aren't open yet. Please come back soon.";
-  if (Platform.OS !== 'ios') return "You can't subscribe in this version of the app yet.";
-  return store ? null : 'Update the app in the App Store to subscribe.';
-}
-
-/** For someone who closed Apple's sheet, and for someone whose purchase Apple stopped. We can't tell which. */
-const ENDED =
-  'Apple ended the purchase before it finished. If you didn’t cancel it, tap Restore purchase in a minute. If that ' +
-  'finds nothing, try again.';
-
 /** The price, when it is charged, and Apple's button. */
 function Buy({ plan, now, item, onBought }: { plan: Plan; now: number; item: StoreOffer; onBought: () => Promise<void> }) {
   const text = offer(plan, now, { price: item.price, trialDays: item.trialDays, apple: true });
-  const buy = useMutation({
-    mutationFn: async () => {
-      const outcome = await item.buy();
-      if (outcome === 'bought') await onBought();
-      return outcome;
-    },
-    onSuccess: (outcome) => {
-      // Apple can report its own failed sign-in as a cancelled purchase too, so this may be news to the person.
-      if (outcome === 'cancelled') {
-        logClientEvent('store.purchase.cancelled', { message: 'Apple ended a purchase as cancelled', level: 'warn' });
-        AccessibilityInfo.announceForAccessibility(ENDED);
-      }
-      if (outcome === 'pending') {
+  const buy = useBuy(item, {
+    onBought,
+    onEnded: (outcome) => {
+      if (outcome === 'cancelled') AccessibilityInfo.announceForAccessibility(ENDED);
+      else {
         Alert.alert(
           'Waiting for approval',
           'Apple still needs an approval for this purchase. Once it has it, come back here and tap Restore purchase.',
         );
       }
     },
-    onError: (err) => {
-      logClientEvent('store.purchase.failed', {
-        message: errorMessage(err),
-        context: { code: (err as { code?: string } | null)?.code },
-      });
-      Alert.alert("The purchase didn't go through", 'You can try again in a minute.');
-    },
+    onFailed: () => Alert.alert("The purchase didn't go through", 'You can try again in a minute.'),
   });
   return (
     <>
@@ -132,14 +104,7 @@ function OfferCard({
   const closed = closedText(plan);
   const failedAt = plan.payment_failed ? plan.store : null;
   const sells = closed === null && failedAt === null;
-  const item = useQuery({
-    queryKey: ['store-offer', userId],
-    queryFn: async () => {
-      await store?.setUser(userId);
-      return (await store?.monthly()) ?? null;
-    },
-    enabled: sells,
-  });
+  const item = useStoreOffer(userId, sells);
   if (sells && item.data) return <Buy plan={plan} now={now} item={item.data} onBought={onBought} />;
 
   if (sells) {
@@ -187,7 +152,6 @@ export function SubscribeScreen(): React.JSX.Element {
   const c = tokens.color;
   const api = useApiClient();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const { user } = useAuth();
   const { signOut } = usePushRegistration();
   const plan = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
@@ -195,34 +159,20 @@ export function SubscribeScreen(): React.JSX.Element {
 
   const now = useFreshPlanOnReturn();
 
-  /** Follow the account into the app once it is open. The gate in app/_layout.tsx does the rest. */
-  const open = (me: CurrentUser): void => {
-    queryClient.setQueryData<CurrentUser>(['me'], me);
-    void queryClient.invalidateQueries({ queryKey: ['plan'] });
-  };
-
-  const afterBuying = async (): Promise<void> => {
-    const me = await unlock(api, UNLOCK_WAITS).catch(() => null);
-    if (me) open(me);
-    else {
-      Alert.alert(
-        'Your purchase went through',
-        "We haven't heard about it from Apple yet. Don't buy it again. Tap Restore purchase in a minute.",
-      );
-    }
+  const { afterBuying, restore: restoring } = useUnlock();
+  const bought = async (): Promise<void> => {
+    if (await afterBuying()) return;
+    Alert.alert(
+      'Your purchase went through',
+      "We haven't heard about it from Apple yet. Don't buy it again. Tap Restore purchase in a minute.",
+    );
   };
 
   const restore = useMutation({
-    mutationFn: async () => {
-      if (store && userId) {
-        await store.setUser(userId);
-        await store.restore();
-      }
-      return unlock(api);
-    },
-    onSuccess: (me) => {
-      if (me) open(me);
-      else if (plan.data?.payment_failed) Alert.alert("The payment hasn't gone through yet");
+    mutationFn: restoring,
+    onSuccess: (found) => {
+      if (found) return;
+      if (plan.data?.payment_failed) Alert.alert("The payment hasn't gone through yet");
       else {
         Alert.alert(
           'No subscription found',
@@ -242,7 +192,7 @@ export function SubscribeScreen(): React.JSX.Element {
           <AuroraCard>
             <View style={styles.stack}>
               {plan.data && userId ? (
-                <OfferCard plan={plan.data} now={now} userId={userId} onBought={afterBuying} />
+                <OfferCard plan={plan.data} now={now} userId={userId} onBought={bought} />
               ) : plan.isError ? (
                 <>
                   <Body>Your plan didn’t load.</Body>

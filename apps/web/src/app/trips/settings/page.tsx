@@ -1,159 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Mail, MessageSquare, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Mail, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "../../../components/ui/panel";
-import { Pictogram } from "../../../components/ui/pictogram";
-import { Switch } from "../../../components/ui/switch";
-import { Label } from "../../../components/ui/label";
 import { Button } from "../../../components/ui/button";
 import { useAuth } from "../../../context/AuthContext";
 import { useFeatures } from "../../../context/FeaturesContext";
 import { SignBand } from "../../../components/shell/sign-band";
+import { AdminFlagsCard } from "../../../components/settings/admin-flags-card";
+import { PanelHeading, ToggleRow } from "../../../components/settings/panel-parts";
+import { SettingsPage as NewSettingsPage, type SettingsProps } from "../../../components/journeys/settings-page";
 import { DeleteAccountPanel } from "../../../components/settings/delete-account-panel";
 import { SubscriptionPanel } from "../../../components/billing/subscription-panel";
 import { usePlan } from "../../../hooks/use-plan";
 import { LegalLinks } from "../../../components/legal-links";
 import { AI_SHARING } from "../../../lib/ai-sharing";
-import { api, type FeatureFlagItem } from "../../../lib/api";
+import { api } from "../../../lib/api";
 import { AdminUsersCard } from "../../../components/admin-users-card";
 
-// Names whose plain humanized form reads wrong.
-const FLAG_LABELS: Record<string, string> = { multi_city_trips: "Multi-city trips" };
-
-/** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
-function flagLabel(name: string): string {
-  if (FLAG_LABELS[name]) return FLAG_LABELS[name];
-  const spaced = name.replace(/_/g, " ");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
-function AdminFlagsCard() {
-  const [flags, setFlags] = useState<FeatureFlagItem[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [savingFlag, setSavingFlag] = useState<string | null>(null);
-  const { refresh: refreshFeatures } = useFeatures();
-
-  useEffect(() => {
-    let cancelled = false;
-    api.featureFlags
-      .list()
-      .then((response) => {
-        if (cancelled) return;
-        setFlags(response.flags);
-      })
-      .catch(() => {
-        if (!cancelled) setLoadFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const handleToggle = async (name: string, next: boolean) => {
-    setSavingFlag(name);
-    try {
-      const updated = await api.featureFlags.set(name, next);
-      setFlags((current) =>
-        (current ?? []).map((flag) => (flag.name === name ? updated : flag)),
-      );
-      toast.success(`${flagLabel(name)} ${next ? "enabled" : "disabled"}`);
-      // Screens gated by a flag follow it without a reload.
-      await refreshFeatures();
-    } catch {
-      toast.error("Failed to update flag", {
-        description: "Please try again.",
-      });
-    } finally {
-      setSavingFlag(null);
-    }
-  };
-
-  return (
-    <Panel className="mt-3">
-      <PanelHeading icon={ShieldCheck}>Admin</PanelHeading>
-      <p className="mb-4 text-[var(--wf-muted)]">
-        Operator feature flags — these change behavior for every user,
-        instantly.
-      </p>
-      {loadFailed ? (
-        <p className="text-[var(--wf-muted)]">Failed to load feature flags.</p>
-      ) : flags === null ? (
-        <p className="text-[var(--wf-muted)]">Loading flags…</p>
-      ) : (
-        <div className="grid gap-4">
-          {flags.map((flag) => (
-            <ToggleRow
-              key={flag.name}
-              id={`flag-${flag.name}`}
-              label={flagLabel(flag.name)}
-              description={flag.description}
-              checked={flag.enabled}
-              disabled={savingFlag !== null}
-              onCheckedChange={(next) => handleToggle(flag.name, next)}
-              ariaLabel={`${flagLabel(flag.name)} flag`}
-            />
-          ))}
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-function PanelHeading({
-  icon,
-  children,
-}: Readonly<{ icon: LucideIcon; children: ReactNode }>) {
-  return (
-    <h2 className="mb-3 flex items-center gap-2.5 text-lg font-extrabold">
-      <Pictogram icon={icon} size="sm" tone="mute" />
-      {children}
-    </h2>
-  );
-}
-
-function ToggleRow({
-  id,
-  label,
-  description,
-  checked,
-  disabled,
-  onCheckedChange,
-  ariaLabel,
-}: Readonly<{
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled: boolean;
-  onCheckedChange: (next: boolean) => void;
-  ariaLabel: string;
-}>) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="min-w-0 space-y-0.5">
-        <Label htmlFor={id}>{label}</Label>
-        <p className="text-[13px] text-[var(--wf-muted)]">{description}</p>
-      </div>
-      <Switch
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onCheckedChange}
-        aria-label={ariaLabel}
-      />
-    </div>
-  );
-}
-
 export default function SettingsPage() {
-  const { user, isLoading, refreshUser, setAiSharing } = useAuth();
-  const router = useRouter();
-  const [saving, setSaving] = useState(false);
-  const { plan, failed: planFailed, reload: reloadPlan } = usePlan();
+  const { journeysV2, ready } = useFeatures();
+  const { plan, failed, reload } = usePlan();
+  const { refreshUser } = useAuth();
 
   // Back from Stripe's billing page: what changed there shows at once, instead of up to two hours later.
   useEffect(() => {
@@ -165,10 +36,25 @@ export default function SettingsPage() {
         // One of the stores didn't answer. What the other one said is saved, so load it all the same.
       })
       .then(() => {
-        reloadPlan();
+        reload();
         void refreshUser();
       });
-  }, [reloadPlan, refreshUser]);
+  }, [reload, refreshUser]);
+
+  // The account is locked now, and this page is one that stays open.
+  const onWithdrawn = () => {
+    reload();
+    void refreshUser();
+  };
+  const shared = { plan, planFailed: failed, reloadPlan: reload, onWithdrawn };
+  if (!ready) return null;
+  return journeysV2 ? <NewSettingsPage {...shared} /> : <OldSettingsPage {...shared} />;
+}
+
+function OldSettingsPage({ plan, planFailed, reloadPlan, onWithdrawn }: Readonly<SettingsProps>) {
+  const { user, isLoading, refreshUser, setAiSharing } = useAuth();
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
 
   // Middleware redirects unauthenticated users; show a shell while auth loads.
   if (isLoading || !user) {
@@ -217,12 +103,6 @@ export default function SettingsPage() {
     }
   };
 
-  // The account is locked now, and this page is one that stays open.
-  const handleWithdrawn = () => {
-    reloadPlan();
-    void refreshUser();
-  };
-
   return (
     // The app body is height:100vh + overflow:hidden (Aurora canvas), so every
     // route must scroll internally — without this wrapper the page clips at
@@ -245,7 +125,7 @@ export default function SettingsPage() {
             Back
           </Button>
 
-          <SubscriptionPanel plan={plan} failed={planFailed} onRetry={reloadPlan} onWithdrawn={handleWithdrawn} />
+          <SubscriptionPanel plan={plan} failed={planFailed} onRetry={reloadPlan} onWithdrawn={onWithdrawn} />
 
           <Panel>
             <PanelHeading icon={Mail}>Notifications</PanelHeading>

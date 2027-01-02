@@ -15,7 +15,16 @@ interface Places {
 }
 
 /** The yellow band over a page in the trip page's design. On a phone its links are in `BoardTabs`. `home`: the trips list itself, which has nothing to go back to. */
-export function BoardBand({ onTrips, onChat, home = false }: Places & { home?: boolean }): React.JSX.Element {
+export function BoardBand({
+  onTrips,
+  onChat,
+  home = false,
+  locked = false,
+}: Places & {
+  home?: boolean;
+  /** Without a plan nothing else is open, so there is nowhere to go. */
+  locked?: boolean;
+}): React.JSX.Element {
   const { tokens, scheme } = useTheme();
   const c = tokens.color;
   const insets = useSafeAreaInsets();
@@ -47,43 +56,41 @@ export function BoardBand({ onTrips, onChat, home = false }: Places & { home?: b
               Vacation Price Tracker
             </T>
           </View>
-          <View style={styles.inline}>
-            {shape === 'phone' ? null : (
-              <>
-                <BandLink icon={home ? Plane : ArrowLeft} label="Trips" testID="board-trips" onPress={onTrips} />
-                <BandLink icon={MessageSquare} label="Chat" testID="board-chat" onPress={onChat} />
-              </>
-            )}
-            <Pressable
-              testID="settings-cog"
-              accessibilityRole="button"
-              accessibilityLabel="Settings"
-              onPress={() => router.push('/settings')}
-              style={styles.iconButton}
-            >
-              <Settings size={20} color={c.bandInk} />
-            </Pressable>
-          </View>
+          {locked ? null : (
+            <View style={styles.inline}>
+              {shape === 'phone' ? null : (
+                <>
+                  <BandLink icon={home ? Plane : ArrowLeft} label="Trips" testID="board-trips" onPress={onTrips} />
+                  <BandLink icon={MessageSquare} label="Chat" testID="board-chat" onPress={onChat} />
+                </>
+              )}
+              <Pressable
+                testID="settings-cog"
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                onPress={() => router.push('/settings')}
+                style={styles.iconButton}
+              >
+                <Settings size={20} color={c.bandInk} />
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
     </>
   );
 }
 
-/**
- * The phone's Trips and Chat bar. Nothing on a wider screen, where the band has both,
- * unless it is `always` wanted.
- */
+/** The phone's Trips and Chat bar. Nothing on a wider screen, where the band has both. */
 export function BoardTabs({
   onTrips,
   onChat,
   on = 'trips',
-  always = false,
-}: Places & { on?: 'trips' | 'chat'; always?: boolean }): React.JSX.Element | null {
+}: Places & { on?: 'trips' | 'chat' }): React.JSX.Element | null {
   const c = useTheme().tokens.color;
   const insets = useSafeAreaInsets();
   const { shape } = useBoardLayout();
-  if (shape !== 'phone' && !always) return null;
+  if (shape !== 'phone') return null;
   return (
     <View
       style={[

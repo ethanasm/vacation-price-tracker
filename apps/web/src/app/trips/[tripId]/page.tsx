@@ -2072,6 +2072,7 @@ export default function TripDetailPage({
     <TripChat
       tripId={tripId}
       question={question}
+      shown={isChatOpen}
       onAsked={clearQuestion}
       onBusyChange={setChatBusy}
       onClose={() => setChatOpen(false)}
