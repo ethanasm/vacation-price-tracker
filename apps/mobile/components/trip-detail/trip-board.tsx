@@ -33,7 +33,7 @@ import {
   alertStatus,
   cabinName,
   dailyPrices,
-  centsSide,
+  centsShown,
   dateSpan,
   dayBefore,
   type DayPrices,
@@ -276,7 +276,8 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
 
   const held = old ? { total: null, flight: null, hotel: prices.hotel } : alertPrices(prices, sides);
   const watched = held[watchedSide(trip.alert)];
-  const exact = centsSide(trip.alert, held, tracking);
+  // The last pick's price keeps its cents while the new one is checked.
+  const cents = centsShown(trip.alert, alertPrices(prices, sides), tracking, sides);
   const fareFailed = tickets.some((ticket) => ticket.status === 'failed');
   let message: string | null = null;
   if (old || props.checking) message = 'Checking the ticket price…';
@@ -290,13 +291,15 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   else if (points.length < 2) message = 'History starts with this selection.';
 
   // Android reads the message through its live region; iOS has to be told, and told the new total.
-  const news = instead || props.allBought ? null : (message ?? `Trip price ${quote(prices.total, exact === 'total')}`);
-  const told = React.useRef(news);
+  const news = instead || props.allBought ? null : (message ?? `Trip price ${quote(prices.total, cents.total)}`);
+  // A new alert can only change how the same total is written: that is no news.
+  const newsOf = news === null ? null : (message ?? prices.total);
+  const told = React.useRef(newsOf);
   React.useEffect(() => {
-    if (news === told.current) return;
-    told.current = news;
+    if (newsOf === told.current) return;
+    told.current = newsOf;
     if (news && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(news);
-  }, [news]);
+  }, [news, newsOf]);
 
   const scroll = React.useRef<React.ComponentRef<typeof KeyboardScrollView>>(null);
   const scrolled = React.useRef(0);
@@ -463,7 +466,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         <FlightGroups
           legs={legs}
           tickets={tickets}
-          cents={exact === 'flight'}
+          cents={cents.flight}
           move={old ? null : priceMove(prices.flight, beforeRow?.minFlight)}
           since={since}
           busyLegId={busyLegId}
@@ -483,7 +486,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           picked={pickedHotel !== null}
           count={hotels.length}
           price={prices.hotel}
-          cents={exact === 'hotel'}
+          cents={cents.hotel}
           nights={nights}
           stay={stay}
           move={priceMove(prices.hotel, hotelBefore?.value)}
@@ -513,7 +516,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       covers={covers}
       tracking={tracking}
       total={prices.total}
-      cents={exact === 'total'}
+      cents={cents.total}
       old={old}
       message={message}
       move={old ? null : priceMove(prices.total, before?.value)}
@@ -660,7 +663,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         {sheet?.name === 'alert' ? (
           <AlertSheet
             trip={trip}
-            now={watched === null ? noPriceNote(tracking) : `Currently ${quote(watched, exact !== null)}`}
+            now={watched === null ? noPriceNote(tracking) : `Currently ${quote(watched, cents[watchedSide(trip.alert)])}`}
             covers={
               ALERT_COVERS[alertDraft(trip).type]
             }
@@ -677,7 +680,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             paid={paid}
             paidNote={paymentsNote(trip, props.allBought)}
             total={old ? null : prices.total}
-            cents={exact !== null}
+            cents={cents.total || cents.flight || cents.hotel}
             follows={alertFollows(trip.alert, held, tracking)}
             extras={extras}
             estimate={estimate}

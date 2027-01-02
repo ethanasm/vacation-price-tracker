@@ -215,19 +215,25 @@ export function watchedSide(alert: PriceAlert | null | undefined): keyof AlertPr
 }
 
 /**
- * The price to show to the cent: one less than a dollar from its alert, which whole dollars could
- * put on the wrong side of it. Null when whole dollars say enough.
+ * The prices to show to the cent: one less than a dollar from its alert, which whole dollars could
+ * put on the wrong side of it. With one side left to track, its price is the total too.
  */
-export function centsSide(
+export function centsShown(
   alert: PriceAlert | null | undefined,
   prices: AlertPrices,
   tracking: Tracking,
-): keyof AlertPrices | null {
+  sides: { trackFlights: boolean; trackHotels: boolean },
+): { total: boolean; flight: boolean; hotel: boolean } {
   const target = alert ? targetOf(alert) : null;
-  if (target === null || tracking !== "on") return null;
-  const side = watchedSide(alert);
-  const price = prices[side];
-  return price !== null && Math.abs(price - target) < 1 ? side : null;
+  const watched = watchedSide(alert);
+  const price = prices[watched];
+  const near = target !== null && tracking === "on" && price !== null && Math.abs(price - target) < 1;
+  const one = sides.trackFlights !== sides.trackHotels;
+  return {
+    total: near && (watched === "total" || one),
+    flight: near && (watched === "flight" || (one && sides.trackFlights)),
+    hotel: near && (watched === "hotel" || (one && sides.trackHotels)),
+  };
 }
 
 /** A tracked price: whole dollars, or to the cent beside an alert it nearly equals. */
@@ -261,8 +267,8 @@ export function alertStatus(
         ? "Hotel "
         : "";
   const price = prices[watchedSide(alert)];
-  const off = Math.round(Math.abs((price ?? 0) - target));
-  if (off === 0)
+  const off = Math.abs((price ?? 0) - target);
+  if (off < 1)
     return startUpper(`${lead}${price === target ? "at" : `just ${gap.reached ? "below" : "above"} ${formatMoney(target)}`} target`);
   return `${lead}${formatPrice(off)} ${gap.reached ? "below" : "above"} ${formatMoney(target)} target`;
 }

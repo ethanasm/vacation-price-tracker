@@ -246,6 +246,28 @@ for (const [type, value, status, side] of [
   });
 }
 
+it('shows one tracked side to the cent on the board and its row', async () => {
+  const page = await show({
+    trip: trip({ track_hotels: false, alert: { threshold_type: 'flight_total', threshold_value: '1820.75' } }, { price: '1820.74' }),
+    sides: { trackFlights: true, trackHotels: false },
+    prices: { total: 1820.74, flight: 1820.74, hotel: null },
+  });
+  assert.equal(page.text('trip-total').replace(/ /g, ''), '$1,820.74');
+  assert.ok(page.text('itinerary').includes('$1,820.74'));
+});
+
+it('keeps the cents of the last price while a new pick is checked, and announces no price for a new alert', async () => {
+  const prices = { total: 3670.74, flight: 1820.74, hotel: 1850 };
+  const near = trip({ alert: { threshold_type: 'trip_total', threshold_value: '3670.75' } }, { price: '1820.74' });
+  const page = await show({ prices });
+  RN.AccessibilityInfo.announcements.length = 0;
+  await page.update({ prices, trip: near });
+  assert.equal(page.text('trip-total').replace(/ /g, ''), '$3,670.74');
+  assert.deepEqual(RN.AccessibilityInfo.announcements, []);
+  await page.update({ prices, trip: near, old: true });
+  assert.equal(page.text('trip-total').replace(/ /g, ''), '$3,670.74');
+});
+
 it('says why there is no total, and that a last price is being checked', async () => {
   const gone = await show({ trip: trip({}, { status: 'pick_not_found', price: null }), prices: { total: null, flight: null, hotel: 1850 } });
   assert.match(gone.text('price-board'), /No total Choose an available option for a total\./);

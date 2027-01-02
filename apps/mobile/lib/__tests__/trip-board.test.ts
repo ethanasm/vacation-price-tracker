@@ -24,7 +24,7 @@ import {
   NO_NARROWING,
   narrowFlights,
   narrowHotels,
-  centsSide,
+  centsShown,
   flapEms,
   quote,
   nearestDot,
@@ -186,6 +186,8 @@ describe('alert', () => {
     [at('trip_total', '185.25'), prices, 'on', '$3,485 above $185.25 target'],
     [at('trip_total', '3669.75'), prices, 'on', 'Just above $3,669.75 target'],
     [at('trip_total', '3670.25'), prices, 'on', 'Just below $3,670.25 target'],
+    [at('trip_total', '3670.75'), prices, 'on', 'Just below $3,670.75 target'],
+    [at('trip_total', '3671'), prices, 'on', '$1 below $3,671 target'],
     [at('flight_total', '1820'), prices, 'on', 'Flights at target'],
     [at('hotel_total', '1800'), prices, 'on', 'Hotel $50 above $1,800 target'],
   ] as const) {
@@ -195,13 +197,20 @@ describe('alert', () => {
   }
 
   it('asks for cents only within a dollar of a live alert', () => {
-    assert.equal(centsSide(at('trip_total', '3670.01'), prices, 'on'), 'total');
-    assert.equal(centsSide(at('flight_total', '1820.99'), prices, 'on'), 'flight');
-    assert.equal(centsSide(at('hotel_total', '1849.5'), prices, 'on'), 'hotel');
-    assert.equal(centsSide(at('trip_total', '3671'), prices, 'on'), null);
-    assert.equal(centsSide(at('trip_total', '3670.01'), prices, 'paused'), null);
-    assert.equal(centsSide(at('trip_total', '3670.01'), { ...prices, total: null }, 'on'), null);
-    assert.equal(centsSide(null, prices, 'on'), null);
+    const both = { trackFlights: true, trackHotels: true };
+    const flightsOnly = { trackFlights: true, trackHotels: false };
+    const shown = (...[alert, now, tracking, sides = both]: [Parameters<typeof centsShown>[0], typeof prices | { total: null; flight: number; hotel: number }, 'on' | 'paused', typeof both?]) =>
+      Object.entries(centsShown(alert, now, tracking, sides)).flatMap(([side, cents]) => (cents ? [side] : [])).join();
+    assert.equal(shown(at('trip_total', '3670.01'), prices, 'on'), 'total');
+    assert.equal(shown(at('flight_total', '1820.99'), prices, 'on'), 'flight');
+    assert.equal(shown(at('hotel_total', '1849.5'), prices, 'on'), 'hotel');
+    assert.equal(shown(at('trip_total', '3671'), prices, 'on'), '');
+    assert.equal(shown(at('trip_total', '3670.01'), prices, 'paused'), '');
+    assert.equal(shown(at('trip_total', '3670.01'), { ...prices, total: null }, 'on'), '');
+    assert.equal(shown(null, prices, 'on'), '');
+    // One side left: its price and the total are the same number.
+    assert.equal(shown(at('flight_total', '1820.5'), prices, 'on', flightsOnly), 'total,flight');
+    assert.equal(shown(at('trip_total', '3670.5'), prices, 'on', flightsOnly), 'total,flight');
     assert.deepEqual([quote('3670.74', true), quote('3670.74', false), quote(3670, true), quote(null, true)], ['$3,670.74', '$3,671', '$3,670', '—']);
     assert.ok(flapEms('$3,670.74') > flapEms('$3,670'));
   });

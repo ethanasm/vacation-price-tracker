@@ -47,7 +47,7 @@ import {
   alertFollows,
   alertStatus,
   cabinName,
-  centsSide,
+  centsShown,
   dateSpan,
   dayBefore,
   noPriceNote,
@@ -258,7 +258,8 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
     ? { total: null, flight: null, hotel: prices.hotel }
     : alertPrices(prices, sides);
   const watched = held[watchedSide(trip.alert)];
-  const exact = centsSide(trip.alert, held, tracking);
+  // The last pick's price keeps its cents while the new one is checked.
+  const cents = centsShown(trip.alert, alertPrices(prices, sides), tracking, sides);
   let message: string | null = null;
   if (old || props.checking) message = "Checking the ticket price…";
   else if (props.hotelNote) message = props.hotelNote;
@@ -518,7 +519,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                 covers={covers}
                 tracking={tracking}
                 total={prices.total}
-                cents={exact === "total"}
+                cents={cents.total}
                 old={old}
                 message={message}
                 move={old ? null : priceMove(prices.total, before?.value)}
@@ -540,7 +541,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                 <FlightGroups
                   legs={legs}
                   tickets={tickets}
-                  cents={exact === "flight"}
+                  cents={cents.flight}
                   move={
                     old ? null : priceMove(prices.flight, beforeRow?.minFlight)
                   }
@@ -560,7 +561,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                   picked={pickedHotel !== null}
                   count={hotels.length}
                   price={prices.hotel}
-                  cents={exact === "hotel"}
+                  cents={cents.hotel}
                   nights={nights}
                   stay={stay}
                   move={priceMove(prices.hotel, hotelBefore?.value)}
@@ -647,7 +648,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               now={
                 watched === null
                   ? noPriceNote(tracking)
-                  : `Currently ${quote(watched, exact !== null)}`
+                  : `Currently ${quote(watched, cents[watchedSide(trip.alert)])}`
               }
               covers={
                 ALERT_COVERS[alertDraft(trip).type]
@@ -669,7 +670,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               paid={paid}
               paidNote={paymentsNote(trip, props.allBought)}
               total={old ? null : prices.total}
-              cents={exact !== null}
+              cents={cents.total || cents.flight || cents.hotel}
               follows={alertFollows(trip.alert, held, tracking)}
               extras={extras}
               estimate={estimate}
