@@ -139,28 +139,29 @@ describe("alert", () => {
   });
 
   it.each([
-    [null, prices, false, "Set a price alert"],
-    [at("trip_total", "3600"), prices, false, "$70 above $3,600 target"],
-    [at("trip_total", "3700"), prices, false, "$30 below $3,700 target"],
-    [at("trip_total", "3670"), prices, false, "At target"],
-    [at("trip_total", "3670"), prices, true, "Alert paused"],
-    [at("trip_total", null), prices, false, "Alert on any drop"],
-    [at("trip_total", "3600"), { ...prices, total: null }, false, "Edit alert"],
-    [at("flight_total", "1820"), prices, false, "Flights at target"],
-    [at("hotel_total", "1800"), prices, false, "Hotel $50 above $1,800 target"],
-  ])("reads %j as its line", (alert, now, paused, line) => {
-    expect(alertStatus(alert, now, paused)).toBe(line);
+    [null, prices, "on", "Set a price alert"],
+    [at("trip_total", "3600"), prices, "on", "$70 above $3,600 target"],
+    [at("trip_total", "3700"), prices, "on", "$30 below $3,700 target"],
+    [at("trip_total", "3670"), prices, "on", "At target"],
+    [at("trip_total", "3670"), prices, "paused", "Alert paused"],
+    [at("trip_total", "3670"), prices, "over", "Alert ended"],
+    [at("trip_total", null), prices, "on", "Alert on any drop"],
+    [at("trip_total", "3600"), { ...prices, total: null }, "on", "Edit alert"],
+    [at("flight_total", "1820"), prices, "on", "Flights at target"],
+    [at("hotel_total", "1800"), prices, "on", "Hotel $50 above $1,800 target"],
+  ] as const)("reads %j as its line", (alert, now, tracking, line) => {
+    expect(alertStatus(alert, now, tracking)).toBe(line);
   });
 
   it("says what the alert follows, and waits rather than naming a missing price", () => {
-    expect(alertFollows(at("trip_total", "3600"), prices, false)).toBe("Your alert follows this price.");
-    expect(alertFollows(at("trip_total", "3600"), { ...prices, total: null }, false)).toBe(
+    expect(alertFollows(at("trip_total", "3600"), prices, "on")).toBe("Your alert follows this price.");
+    expect(alertFollows(at("trip_total", "3600"), { ...prices, total: null }, "on")).toBe(
       "Your alert is waiting for a complete price.",
     );
-    expect(alertFollows(at("flight_total", "1"), prices, false)).toContain("flights'");
-    expect(alertFollows(at("hotel_total", "1"), prices, false)).toContain("hotel's");
-    expect(alertFollows(at("hotel_total", "1"), prices, true)).toBe("Your alert is paused.");
-    expect(alertFollows(null, prices, false)).toBe("No alert is set.");
+    expect(alertFollows(at("flight_total", "1"), prices, "on")).toContain("flights'");
+    expect(alertFollows(at("hotel_total", "1"), prices, "on")).toContain("hotel's");
+    expect(alertFollows(at("hotel_total", "1"), prices, "paused")).toBe("Your alert is paused.");
+    expect(alertFollows(null, prices, "on")).toBe("No alert is set.");
   });
 });
 
@@ -210,6 +211,11 @@ describe("words", () => {
 });
 
 describe("legView", () => {
+  it("says when nothing on sale fits the fare settings", () => {
+    const view = legView({ ...leg(), picked_key: null, picked_label: null }, ticket({ status: "no_fare", price: null }), nameOf);
+    expect(view).toMatchObject({ option: null, problem: "No price for your fare settings today" });
+  });
+
   it("describes the saved flight and offers to compare", () => {
     const view = legView(leg(), ticket(), nameOf);
     expect(view.facts).toBe("United UA 194 · Nonstop · 10h 55m");
@@ -230,7 +236,7 @@ describe("legView", () => {
     expect(legView(leg({ picked_key: null }, []), undefined, nameOf).waiting).toBe("Not priced yet");
     const pricing = legView(leg({}, []), ticket({ status: "pricing" }), nameOf);
     expect(pricing).toMatchObject({ waiting: "Checking this flight's price…", action: null });
-    const none = legView(leg({ picked_key: null, picked_label: null }, []), ticket({ status: "no_fare", price: null }), nameOf);
+    const none = legView(leg({ picked_key: null, picked_label: null }, []), ticket({ status: "ok", price: null }), nameOf);
     expect(none.problem).toBe("No price today");
   });
 

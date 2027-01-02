@@ -3,7 +3,15 @@ import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View } from
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import { Bell, ChevronRight, Pencil } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
-import { chartShape, formatPrice, lowestOf, type PriceMove, type PricePoint } from '@/lib/trip-board';
+import {
+  chartShape,
+  formatPrice,
+  lowestOf,
+  type PriceMove,
+  type PricePoint,
+  type Tracking,
+  TRACKING_WORD,
+} from '@/lib/trip-board';
 import { BoardFill, FlapFill, Wash } from './gradients';
 import { T } from './text';
 import { useBoardLayout } from './use-board-layout';
@@ -172,7 +180,7 @@ function Spark({
 export interface PriceBoardProps {
   /** "Flights + hotel". */
   covers: string;
-  paused: boolean;
+  tracking: Tracking;
   total: number | null;
   /** The price shown is the last pick's: the new one is being checked. */
   old: boolean;
@@ -192,7 +200,7 @@ export interface PriceBoardProps {
 /** The trip's one tracked price, how it moved, and where it sits. */
 export function PriceBoard({
   covers,
-  paused,
+  tracking,
   total,
   old,
   message,
@@ -241,7 +249,7 @@ export function PriceBoard({
           <View
             accessible
             accessibilityLabel={[
-              `${paused ? 'Paused' : 'Tracked'} price, ${covers}`,
+              `${TRACKING_WORD[tracking]} price, ${covers}`,
               old ? 'Checking' : (text ?? 'No total'),
               move && showsHistory ? `${move.spoken} since ${since}` : null,
             ]
@@ -255,7 +263,7 @@ export function PriceBoard({
               tracking={by(0.06, 0.095, 0.095, 0.095)}
               style={{ marginBottom: by(7, 12, 12, 12) }}
             >
-              {`${paused ? 'Paused' : 'Tracked'} · ${covers}`.toUpperCase()}
+              {`${TRACKING_WORD[tracking]} · ${covers}`.toUpperCase()}
             </T>
             {text === null ? (
               <T size={layout.pending} weight={800} c="boardInk" allowFontScaling={false} testID="trip-total">

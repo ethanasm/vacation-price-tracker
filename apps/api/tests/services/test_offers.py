@@ -375,6 +375,7 @@ def test_unnamed_hotel_has_no_key():
     [
         ({"review_rating": 4.7258, "amenities": ["Pool", "Free breakfast"]}, 4.7, "included"),
         ({"review_rating": 4, "amenities": ["Breakfast ($)"]}, 4.0, "extra"),
+        ({"review_rating": 4, "amenities": ["Breakfast"]}, 4.0, None),
         ({"review_rating": True, "amenities": ["Pool"]}, None, None),
         ({"review_rating": 9.1, "amenities": None}, None, None),
     ],

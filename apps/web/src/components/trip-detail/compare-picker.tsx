@@ -24,28 +24,31 @@ import {
   optionCarriers,
   optionPrice,
   pricingListText,
+  shownOption,
   type TripLegDetail,
   type TripTicketOut,
 } from "@/lib/leg-board";
 import {
   airportChange,
   breakfastLine,
-  type ChipChoice,
   cheapestWaits,
+  type ChipChoice,
+  columnLabel,
   daySpan,
-  type FlightSort,
   flightChips,
   flightName,
+  type FlightSort,
   forTravelers,
-  type HotelSort,
   hotelChips,
   hotelFacts,
+  type HotelSort,
   isNarrowed,
   landsLater,
-  type Narrowing,
-  NO_NARROWING,
+  legDay,
   narrowFlights,
   narrowHotels,
+  type Narrowing,
+  NO_NARROWING,
   stopsLine,
   toggleChip,
 } from "@/lib/trip-board";
@@ -402,23 +405,6 @@ const FLIGHT_SORTS: { id: FlightSort; label: string }[] = [
   { id: "duration", label: "Shortest" },
 ];
 
-const DAY = new Intl.DateTimeFormat("en-US", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
-
-/** What a listed price is for: the round trip, the ticket, or this flight alone. */
-function columnLabel(leg: TripLegDetail, ticket: TripTicketOut): string {
-  if (ticket.kind === "one_way") return "One way";
-  if (ticket.kind !== "round_trip") return "Shared ticket";
-  if ((ticket.leg_ids ?? [])[0] === leg.id) return "Round trip";
-  return leg.board?.assumes_label
-    ? `With ${flightName(leg.board.assumes_label)}`
-    : "Round trip";
-}
-
 /** Every flight the last check listed for one leg. */
 export function FlightPicker({
   leg,
@@ -466,13 +452,7 @@ export function FlightPicker({
       .filter(Boolean)
       .join(" ");
   const pick = all.find((option) => option.key === leg.picked_key);
-  const cheapest = narrowFlights(
-    all,
-    NO_NARROWING,
-    "price",
-    (option) => Number(priced(option).price),
-    getAirlineName,
-  )[0];
+  const cheapest = shownOption(leg);
   const role =
     ticket.kind === "round_trip"
       ? (ticket.leg_ids ?? [])[1] === leg.id
@@ -502,7 +482,7 @@ export function FlightPicker({
 
   return (
     <Frame<FlightSort>
-      title={`${leg.origin} → ${leg.destination} · ${DAY.format(new Date(`${leg.depart_date}T00:00:00Z`)).replace(",", "")}`}
+      title={`${leg.origin} → ${leg.destination} · ${legDay(leg.depart_date)}`}
       subtitle={[
         `${all.length} ${all.length === 1 ? "flight" : "flights"}`,
         role,

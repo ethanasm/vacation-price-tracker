@@ -2124,6 +2124,7 @@ export default function TripDetailPage({
         onTracking={(on) => void handleStatusToggle(on)}
         onRename={handleRename}
         onDelete={() => void handleDelete()}
+        dialogOpen={bookKind !== null || markRequest !== null}
         onBook={setBookKind}
         onMarkBought={openMarkBought}
       >

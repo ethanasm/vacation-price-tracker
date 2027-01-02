@@ -1139,6 +1139,7 @@ function TripDetailBody({
             <>
               {records}
               {purchaseNoticeLine}
+              {removedNotice ? removedNoticeLine : null}
             </>
           }
           instead={
@@ -1159,6 +1160,7 @@ function TripDetailBody({
           onRemoveHotel={(offerKey) => removeOffer.mutate({ kind: 'hotel', offerKey })}
           onSaveAlert={saveAlert}
           onRefresh={onRefresh}
+          dialogOpen={bookKind !== null || markRequest !== null}
           onBook={setBookKind}
           onMarkBought={(kind) => openMark(kind)}
         />

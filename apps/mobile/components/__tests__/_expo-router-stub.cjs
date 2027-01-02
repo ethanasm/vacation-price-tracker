@@ -11,10 +11,19 @@ const router = {
   back() {},
   canGoBack: () => false,
   dismissAll() {},
+  dismissTo(href) {
+    pushed.push(`dismissTo ${href}`);
+  },
 };
+
+/** The screen's options as last set, merged. */
+const options = {};
+const navigation = { setOptions: (next) => Object.assign(options, next) };
 
 module.exports = {
   pushed,
+  options,
+  useNavigation: () => navigation,
   useIsFocused: () => true,
   useLocalSearchParams: () => module.exports.params,
   params: {},

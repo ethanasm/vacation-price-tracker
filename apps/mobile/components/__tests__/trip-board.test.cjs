@@ -126,6 +126,7 @@ const props = (over = {}) => ({
   records: null,
   instead: null,
   canBook: () => true,
+  dialogOpen: false,
   onPick: note('pick'),
   onGrouping: note('grouping'),
   onPickHotel: note('pickHotel'),
@@ -334,4 +335,56 @@ it('shows a side that is not tracked nowhere', async () => {
   const page = await show({ sides: { trackFlights: true, trackHotels: false }, prices: { total: 1820, flight: 1820, hotel: null }, hotel: null, hotels: [], pickedHotel: null });
   assert.match(page.text('price-board'), /TRACKED · FLIGHTS \$/);
   assert.doesNotMatch(page.text('itinerary'), /Hotel/);
+});
+
+it('names the flight the price is for, not one listed from less', async () => {
+  const free = trip();
+  free.legs[0] = leg('l1', 0, 'SFO', 'MUC', '2027-09-18', null, null, [
+    option('LH459', 1700, '2027-09-18T15:10:00', '2027-09-19T11:15:00', 'SFO', 'MUC'),
+    option('UA194', 1820, '2027-09-18T16:35:00', '2027-09-19T12:30:00', 'SFO', 'MUC', { priced: true }),
+  ]);
+  const page = await show({ trip: free });
+  await page.press(page.label(/^Compare 2/)[0]);
+  assert.match(page.text('picker-saved'), /Tracking the cheapest: .*UA 194/);
+});
+
+it('says nothing is watched once the trip is over', async () => {
+  const page = await show({ trip: trip({ status: 'expired' }) });
+  assert.match(page.text('price-board'), /ENDED · FLIGHTS \+ HOTEL/);
+  assert.match(page.text('price-board'), /Alert ended/);
+  await page.tap('open-schedule-foot');
+  assert.match(page.text('trip-sheet'), /dates have passed/);
+  assert.equal(page.host('refresh-prices').length, 0);
+});
+
+it('keeps a row open when the iPad turns', async () => {
+  const page = await show({}, [834, 1194]);
+  await page.press(page.host('row-l1')[0]);
+  assert.equal(page.host('details-l1').length, 1);
+  RN.useWindowDimensions = () => ({ width: 1194, height: 834, scale: 2, fontScale: 1 });
+  await page.update({});
+  assert.equal(page.host('details-l1').length, 1);
+});
+
+it('sends a VoiceOver reader back to the menu button after booking', async () => {
+  const sent = [];
+  const { sendAccessibilityEvent } = RN.AccessibilityInfo;
+  RN.AccessibilityInfo.sendAccessibilityEvent = (_node, event) => sent.push(event);
+  const page = await show({ dialogOpen: true });
+  await page.update({ dialogOpen: false });
+  await wait(520);
+  assert.deepEqual(sent, ['focus']);
+  RN.AccessibilityInfo.sendAccessibilityEvent = sendAccessibilityEvent;
+});
+
+it('turns the iPhone clock light over the dark band, and back when the page goes', async () => {
+  const scheme = RN.useColorScheme;
+  RN.useColorScheme = () => 'dark';
+  await show();
+  assert.equal(router.options.statusBarStyle, 'light');
+  RN.useColorScheme = scheme;
+  const [{ tree }] = shown;
+  TestRenderer.act(() => tree.unmount());
+  assert.equal(router.options.statusBarStyle, 'dark');
+  shown.length = 0;
 });

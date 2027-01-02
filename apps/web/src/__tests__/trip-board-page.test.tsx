@@ -463,14 +463,14 @@ describe("the redesigned trip page", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Mark flights as bought");
   });
 
-  it("tracks the cheapest of each until something is picked, and tells when a trip has stopped", async () => {
+  it("tracks the cheapest of each until something is picked, and tells when the last check didn't start", async () => {
     const free = detail({ picked_hotel: null, status: "error", adults: 1, return_date: null });
     free.trip.legs = free.trip.legs.map((one) => ({ ...one, picked_key: null, picked_label: null }));
     await open(free);
-    expect(screen.getByTestId("trip-board")).toHaveTextContent("Tracking stopped after an error.");
+    expect(screen.getByTestId("trip-board")).toHaveTextContent("The last check didn't start. We'll check again in the morning.");
     expect(screen.getByTestId("trip-board")).toHaveTextContent("1 adult");
     press(/Compare 2 ?, SFO/);
-    expect(screen.getByTestId("compare-picker")).toHaveTextContent("Tracking the cheapest: KL KL 606".replace("KL KL", "KLM KL"));
+    expect(screen.getByTestId("compare-picker")).toHaveTextContent("Tracking the cheapest: United UA 194");
     expect(within(screen.getByTestId("compare-picker")).queryByRole("button", { name: "Track cheapest" })).not.toBeInTheDocument();
     press("Back");
     press(/Compare 2 ?, hotels/);
@@ -556,5 +556,45 @@ describe("the redesigned trip page", () => {
     await open(detail({ total_price: null, current_flight_price: null }, { status: "pricing", price: null }));
     expect(await screen.findByText(new RegExp(SLOW_PRICING_TEXT))).toBeInTheDocument();
     timer.mockRestore();
+  });
+
+  it("names the flight the price is for, not one listed from less", async () => {
+    const data = detail();
+    data.trip.legs[0] = leg("l1", 0, "SFO", "MUC", "2027-09-18", null, [
+      flight("KL606", "2027-09-18", "1700"),
+      flight("UA194", "2027-09-18", "1820", { priced: true }),
+    ]);
+    await open(data);
+    press(/Compare 2 ?, SFO/);
+    expect(screen.getByTestId("compare-picker")).toHaveTextContent("Tracking the cheapest: United UA 194");
+  });
+
+  it("keeps a price in the breakdown while it is checked again", async () => {
+    await open(detail({}, { status: "pricing" }));
+    press(/Breakdown/);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Round-trip flights$1,820");
+  });
+
+  it("says nothing is watched once the trip's dates have passed", async () => {
+    await open(detail({ status: "expired" }));
+    expect(screen.getByTestId("price-board")).toHaveTextContent(/^Ended/);
+    expect(screen.getByTestId("price-board")).toHaveTextContent("Alert ended");
+    fireEvent.click(screen.getAllByRole("button", { name: /^Checked/ })[0]);
+    expect(screen.getByRole("dialog")).toHaveTextContent("dates have passed");
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Refresh prices" })).not.toBeInTheDocument();
+  });
+
+  it("says what an alert on one side is for", async () => {
+    await open(detail({ alert: { threshold_type: "flight_total", threshold_value: "1700" } }));
+    press(/target/);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Flights for your group.");
+  });
+
+  it("gives focus back to the menu button when the bought record is closed", async () => {
+    await open();
+    press("Trip actions");
+    press(/bought/i, screen.getByRole("dialog"));
+    press("Cancel", screen.getByRole("alertdialog"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Trip actions" })).toHaveFocus());
   });
 });

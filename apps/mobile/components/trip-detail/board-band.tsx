@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MessageSquare, Plane, Settings, type LucideIcon } from '@/lib/icons';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
@@ -21,13 +21,21 @@ export function BoardBand({ onTrips, onChat }: Places): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const onScreen = useIsFocused();
+  const navigation = useNavigation();
+  const dark = scheme === 'dark';
+  // The band goes dark with the scheme here, so the clock on it turns light. iOS takes
+  // that from the screen's own option, Android from <StatusBar>.
+  React.useEffect(() => {
+    if (!dark) return;
+    navigation.setOptions({ statusBarStyle: 'light' });
+    return () => navigation.setOptions({ statusBarStyle: 'dark' });
+  }, [dark, navigation]);
   const { shape, pad, by } = useBoardLayout();
   const edge = { paddingLeft: pad + insets.left, paddingRight: pad + insets.right };
   const tile = by(30, 37, 37, 37);
   return (
     <>
-      {/* The band goes dark with the scheme here, so the clock on it turns light. */}
-      {onScreen && scheme === 'dark' ? <StatusBar style="light" /> : null}
+      {onScreen && dark ? <StatusBar style="light" /> : null}
       <View style={{ paddingTop: insets.top, backgroundColor: c.band }}>
         <View style={[styles.stripe, { backgroundColor: c.sign }]} />
         <View style={[styles.band, edge, { minHeight: by(52, 56, 56, 68) }]}>

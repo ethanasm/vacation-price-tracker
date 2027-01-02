@@ -494,11 +494,11 @@ def _build_skiplagged_itinerary(
 
 
 _BREAKFAST_INCLUDED = frozenset({"free breakfast", "breakfast included"})
-_BREAKFAST_EXTRA = frozenset({"breakfast", "breakfast ($)"})
+_BREAKFAST_EXTRA = frozenset({"breakfast ($)"})
 
 
 def _breakfast(amenities: object) -> Literal["included", "extra"] | None:
-    """Whether the hotel lists breakfast as free, or as something it only sells."""
+    """Whether breakfast is free or costs extra. Plain "Breakfast" doesn't say, so it is unknown."""
     if not isinstance(amenities, list):
         return None
     names = {a.strip().lower() for a in amenities if isinstance(a, str)}

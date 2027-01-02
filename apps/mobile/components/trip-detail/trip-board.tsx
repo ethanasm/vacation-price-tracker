@@ -12,7 +12,11 @@ import {
   type LucideIcon,
 } from '@/lib/icons';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
-import { type AlertPrefs, alertPrices } from '@/lib/alert-line';
+import {
+  alertDraft,
+  type AlertPrefs,
+  alertPrices,
+} from '@/lib/alert-line';
 import type { PurchaseKind, TripDetail } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
@@ -36,6 +40,8 @@ import {
   priceMove,
   recentPoints,
   ticketTitle,
+  TRACKING_STOPPED,
+  trackingOf,
   typicalOf,
 } from '@/lib/trip-board';
 import { invalidateTrip, invalidateTripLists } from '@/lib/trip-queries';
@@ -59,6 +65,13 @@ import {
 } from './sheets';
 import { T } from './text';
 import { useBoardLayout } from './use-board-layout';
+
+/** What the alert's price is for. */
+const ALERT_COVERS = {
+  trip_total: 'Flights and hotel for your group. Extras are excluded.',
+  flight_total: 'Flights for your group.',
+  hotel_total: 'Hotel for your group.',
+} as const;
 
 const SHEET_TITLES: Record<SheetName, string> = {
   more: 'Trip actions',
@@ -105,6 +118,8 @@ export interface TripBoardProps {
   onRemoveHotel: (offerKey: string) => void;
   onSaveAlert: (prefs: AlertPrefs) => Promise<boolean>;
   onRefresh: () => void;
+  /** Booking or the bought record is open over the page. */
+  dialogOpen: boolean;
   onBook: (kind: PurchaseKind) => void;
   onMarkBought: (kind: PurchaseKind) => void;
 }
@@ -167,15 +182,23 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     if (comparing) returnTo(comparing.opener);
     setComparing(null);
   };
-  const actions = useTripActions(trip.id, () =>
-    setSheet((current) => (current?.name === 'rename' ? { ...current, open: false } : current)),
-  );
+  const actions = useTripActions(trip.id, () => {
+    if (sheet?.name === 'rename') closeSheet();
+  });
+  // Booking and the bought record open from the menu, over the page.
+  const { dialogOpen } = props;
+  const wasOpen = React.useRef(dialogOpen);
+  React.useEffect(() => {
+    if (wasOpen.current && !dialogOpen) returnTo('open-more');
+    wasOpen.current = dialogOpen;
+  }, [dialogOpen, returnTo]);
 
   const legs = trip.legs ?? [];
   const tickets = sides.trackFlights ? (trip.tickets ?? []) : [];
   const both = sides.trackFlights && sides.trackHotels;
   const covers = both ? 'Flights + hotel' : sides.trackFlights ? 'Flights' : 'Hotel';
-  const paused = trip.status === 'paused';
+  const tracking = trackingOf(trip.status);
+  const paused = tracking === 'paused';
   const adults = trip.adults ?? 1;
   const people = `${adults} ${adults === 1 ? 'adult' : 'adults'}`;
   const dates = dateSpan(trip.depart_date, trip.return_date);
@@ -226,7 +249,9 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   else if (prices.total === null)
     message = fareFailed
       ? 'The total returns when this fare can be checked.'
-      : 'Choose an available option for a total.';
+      : tickets.some((ticket) => ticket.status === 'no_fare')
+        ? 'No fare fits your settings today.'
+        : 'Choose an available option for a total.';
   else if (points.length < 2) message = 'History starts with this selection.';
 
   // Android reads the message through its live region; iOS has to be told, and told the new total.
@@ -300,7 +325,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       ]
         .filter(Boolean)
         .join(' · '),
-      amount: !old && ticket.status === 'ok' && ticket.price != null ? Number(ticket.price) : null,
+      amount: !old && (ticket.status === 'ok' || ticket.status === 'pricing') && ticket.price != null ? Number(ticket.price) : null,
     })),
     ...(sides.trackHotels
       ? [
@@ -326,7 +351,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   const openTicket = tickets.find((ticket) => ticket.id === openLeg?.ticket_id);
   const firstLeg = legs.find((leg) => leg.id === (openTicket?.leg_ids ?? [])[0]);
 
-  const toTrips = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const toTrips = () => router.dismissTo('/');
   const toChat = () => router.push(`/trip/${trip.id}/chat`);
   const checked = trip.last_refreshed
     ? `Checked ${formatDateTime(trip.last_refreshed).replace(', ', ' at ')}`
@@ -351,9 +376,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   const notices = [
     trip.status === 'error' || trip.status === 'expired' ? (
       <Notice key="stopped">
-        {trip.status === 'expired'
-          ? 'This trip’s dates have passed, so it isn’t checked any more.'
-          : 'Tracking stopped after an error.'}
+        {TRACKING_STOPPED[tracking] ?? 'The last check didn’t start. We’ll check again in the morning.'}
       </Notice>
     ) : null,
     fareFailed ? (
@@ -411,7 +434,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   const board = (
     <PriceBoard
       covers={covers}
-      paused={paused}
+      tracking={tracking}
       total={prices.total}
       old={old}
       message={message}
@@ -420,7 +443,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       points={points}
       typical={typical}
       target={props.target}
-      alertText={alertStatus(trip.alert, held, paused)}
+      alertText={alertStatus(trip.alert, held, tracking)}
       focus={focus}
       onOpen={openSheet}
     />
@@ -481,17 +504,13 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         {instead ?? (
           <>
             {notices.length > 0 ? <View style={styles.notices}>{notices}</View> : null}
-            {shape === 'beside' ? (
-              <View style={styles.columns}>
-                <View style={{ width: layout.board }}>{board}</View>
-                <View style={[styles.flex, { marginLeft: layout.gap }]}>{list}</View>
+            {/* The same views in both shapes, so a row opened in one stays open in the other. */}
+            <View style={shape === 'beside' ? styles.columns : null}>
+              <View style={shape === 'beside' ? { width: layout.board } : null}>{board}</View>
+              <View style={shape === 'beside' ? [styles.flex, { marginLeft: layout.gap }] : { marginTop: by(21, 0, 36, 0) }}>
+                {list}
               </View>
-            ) : (
-              <>
-                {board}
-                <View style={{ marginTop: by(21, 0, 36, 0) }}>{list}</View>
-              </>
-            )}
+            </View>
             {phone && tracked ? (
               <View style={[styles.foot, { borderTopColor: c.soft }]}>{schedule('open-schedule-foot')}</View>
             ) : null}
@@ -542,11 +561,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             trip={trip}
             now={watched === null ? 'Waiting for a price' : `Currently ${formatPrice(watched)}`}
             covers={
-              both
-                ? 'Flights and hotel for your group. Extras are excluded.'
-                : sides.trackFlights
-                  ? 'Flights for your group.'
-                  : 'Hotel for your group.'
+              ALERT_COVERS[alertDraft(trip).type]
             }
             onSave={props.onSaveAlert}
             onClose={closeSheet}
@@ -560,7 +575,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             lines={billLines}
             paid={paid}
             total={old ? null : prices.total}
-            follows={alertFollows(trip.alert, held, paused)}
+            follows={alertFollows(trip.alert, held, tracking)}
             extras={extras}
             estimate={estimate}
           />
@@ -569,7 +584,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           <HistorySheet
             covers={covers}
             points={points}
-            now={old ? null : prices.total}
+            now={old || tracking !== 'on' ? null : prices.total}
             typical={typical}
             target={props.target}
           />
@@ -584,14 +599,16 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             />
             <Rule />
             <Note>
-              {paused ? 'Tracking is paused. Resume it for a check every morning.' : 'We check every morning.'}
+              {TRACKING_STOPPED[tracking] ?? 'We check every morning.'}
             </Note>
-            <Save
-              testID="refresh-prices"
-              label={busy.refresh ? 'Checking…' : 'Refresh prices'}
-              disabled={busy.refresh}
-              onPress={props.onRefresh}
-            />
+            {tracking === 'over' ? null : (
+              <Save
+                testID="refresh-prices"
+                label={busy.refresh ? 'Checking…' : 'Refresh prices'}
+                disabled={busy.refresh}
+                onPress={props.onRefresh}
+              />
+            )}
           </>
         ) : null}
         {sheet?.name === 'rename' ? (

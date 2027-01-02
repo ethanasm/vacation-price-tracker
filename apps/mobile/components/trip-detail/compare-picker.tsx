@@ -11,6 +11,7 @@ import {
   optionCarriers,
   optionPrice,
   pricingListText,
+  shownOption,
   type TripLegDetail,
   type TripTicketOut,
 } from '@/lib/leg-board';
@@ -623,7 +624,7 @@ export function FlightPicker({
   const named = (option: LegOption) =>
     [carrierNames(optionCarriers(option), airlineName), flightName(option.label)].filter(Boolean).join(' ');
   const pick = all.find((option) => option.key === leg.picked_key);
-  const cheapest = narrowFlights(all, NO_NARROWING, 'price', priceOf, airlineName)[0];
+  const cheapest = shownOption(leg);
   const role =
     ticket.kind === 'round_trip' ? ((ticket.leg_ids ?? [])[1] === leg.id ? 'Return' : 'Outbound') : null;
   let saved: { lead: string; rest?: string } = { lead: 'No flights listed today' };

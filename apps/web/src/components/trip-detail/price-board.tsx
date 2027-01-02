@@ -8,6 +8,8 @@ import {
   lowestOf,
   type PriceMove,
   type PricePoint,
+  type Tracking,
+  TRACKING_WORD,
 } from "@/lib/trip-board";
 import styles from "./trip-detail.module.css";
 
@@ -110,7 +112,7 @@ function Spark({
 export interface PriceBoardProps {
   /** "Flights + hotel". */
   covers: string;
-  paused: boolean;
+  tracking: Tracking;
   total: number | null;
   /** The price shown is the last pick's: the new one is being checked. */
   old: boolean;
@@ -130,7 +132,7 @@ export interface PriceBoardProps {
 export function PriceBoard(props: Readonly<PriceBoardProps>) {
   const {
     covers,
-    paused,
+    tracking,
     total,
     old,
     message,
@@ -154,7 +156,7 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
       <div className={styles.face}>
         <div>
           <span className={styles.kicker}>
-            {paused ? "Paused" : "Tracked"} · {covers}
+            {TRACKING_WORD[tracking]} · {covers}
           </span>
           {text === null ? (
             <span

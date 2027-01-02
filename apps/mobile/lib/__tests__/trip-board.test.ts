@@ -170,29 +170,30 @@ describe('alert', () => {
     threshold_value: value,
   });
 
-  for (const [alert, now, paused, line] of [
-    [null, prices, false, 'Set a price alert'],
-    [at('trip_total', '3600'), prices, false, '$70 above $3,600 target'],
-    [at('trip_total', '3700'), prices, false, '$30 below $3,700 target'],
-    [at('trip_total', '3670'), prices, false, 'At target'],
-    [at('trip_total', '3670'), prices, true, 'Alert paused'],
-    [at('trip_total', null), prices, false, 'Alert on any drop'],
-    [at('trip_total', '3600'), { ...prices, total: null }, false, 'Edit alert'],
-    [at('flight_total', '1820'), prices, false, 'Flights at target'],
-    [at('hotel_total', '1800'), prices, false, 'Hotel $50 above $1,800 target'],
+  for (const [alert, now, tracking, line] of [
+    [null, prices, 'on', 'Set a price alert'],
+    [at('trip_total', '3600'), prices, 'on', '$70 above $3,600 target'],
+    [at('trip_total', '3700'), prices, 'on', '$30 below $3,700 target'],
+    [at('trip_total', '3670'), prices, 'on', 'At target'],
+    [at('trip_total', '3670'), prices, 'paused', 'Alert paused'],
+    [at('trip_total', '3670'), prices, 'over', 'Alert ended'],
+    [at('trip_total', null), prices, 'on', 'Alert on any drop'],
+    [at('trip_total', '3600'), { ...prices, total: null }, 'on', 'Edit alert'],
+    [at('flight_total', '1820'), prices, 'on', 'Flights at target'],
+    [at('hotel_total', '1800'), prices, 'on', 'Hotel $50 above $1,800 target'],
   ] as const) {
     it(`reads ${JSON.stringify(alert)} as '${line}'`, () => {
-    assert.equal(alertStatus(alert, now, paused), line);
+      assert.equal(alertStatus(alert, now, tracking), line);
     });
   }
 
   it('says what the alert follows, and waits rather than naming a missing price', () => {
-    assert.equal(alertFollows(at('trip_total', '3600'), prices, false), 'Your alert follows this price.');
-    assert.equal(alertFollows(at('trip_total', '3600'), { ...prices, total: null }, false), 'Your alert is waiting for a complete price.');
-    assert.ok(alertFollows(at('flight_total', '1'), prices, false)?.includes("flights'"));
-    assert.ok(alertFollows(at('hotel_total', '1'), prices, false)?.includes("hotel's"));
-    assert.equal(alertFollows(at('hotel_total', '1'), prices, true), 'Your alert is paused.');
-    assert.equal(alertFollows(null, prices, false), 'No alert is set.');
+    assert.equal(alertFollows(at('trip_total', '3600'), prices, 'on'), 'Your alert follows this price.');
+    assert.equal(alertFollows(at('trip_total', '3600'), { ...prices, total: null }, 'on'), 'Your alert is waiting for a complete price.');
+    assert.ok(alertFollows(at('flight_total', '1'), prices, 'on')?.includes("flights'"));
+    assert.ok(alertFollows(at('hotel_total', '1'), prices, 'on')?.includes("hotel's"));
+    assert.equal(alertFollows(at('hotel_total', '1'), prices, 'paused'), 'Your alert is paused.');
+    assert.equal(alertFollows(null, prices, 'on'), 'No alert is set.');
   });
 });
 
@@ -242,6 +243,11 @@ describe('words', () => {
 });
 
 describe('legView', () => {
+  it('says when nothing on sale fits the fare settings', () => {
+    const view = legView({ ...leg(), picked_key: null, picked_label: null }, ticket({ status: 'no_fare', price: null }), nameOf);
+    assert.partialDeepStrictEqual(view, { option: null, problem: 'No price for your fare settings today' });
+  });
+
   it('describes the saved flight and offers to compare', () => {
     const view = legView(leg(), ticket(), nameOf);
     assert.equal(view.facts, 'United UA 194 · Nonstop · 10h 55m');
@@ -262,7 +268,7 @@ describe('legView', () => {
     assert.equal(legView(leg({ picked_key: null }, []), undefined, nameOf).waiting, 'Not priced yet');
     const pricing = legView(leg({}, []), ticket({ status: 'pricing' }), nameOf);
     assert.partialDeepStrictEqual(pricing, { waiting: "Checking this flight's price…", action: null });
-    const none = legView(leg({ picked_key: null, picked_label: null }, []), ticket({ status: 'no_fare', price: null }), nameOf);
+    const none = legView(leg({ picked_key: null, picked_label: null }, []), ticket({ status: 'ok', price: null }), nameOf);
     assert.equal(none.problem, 'No price today');
   });
 

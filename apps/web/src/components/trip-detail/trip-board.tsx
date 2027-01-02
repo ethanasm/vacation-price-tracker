@@ -15,7 +15,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { type AlertPrefs, alertPrices } from "@/lib/alert-line";
+import {
+  alertDraft,
+  type AlertPrefs,
+  alertPrices,
+} from "@/lib/alert-line";
 import type {
   ApiHotelOffer,
   PickedHotel,
@@ -30,11 +34,14 @@ import { PURCHASE_COPY, PURCHASE_KINDS, purchaseOf } from "@/lib/purchases";
 import {
   alertFollows,
   alertStatus,
+  cabinName,
   dateSpan,
   dayBefore,
   priceMove,
   recentPoints,
   ticketTitle,
+  TRACKING_STOPPED,
+  trackingOf,
   typicalOf,
 } from "@/lib/trip-board";
 import { BoardBand, BoardTabs } from "./board-band";
@@ -53,6 +60,13 @@ import {
   type SheetName,
 } from "./sheets";
 import styles from "./trip-detail.module.css";
+
+/** What the alert"s price is for. */
+const ALERT_COVERS = {
+  trip_total: "Flights and hotel for your group. Extras are excluded.",
+  flight_total: "Flights for your group.",
+  hotel_total: "Hotel for your group.",
+} as const;
 
 const SHEET_TITLES: Record<SheetName, string> = {
   more: "Trip actions",
@@ -142,6 +156,8 @@ export interface TripBoardProps {
   onTracking: (on: boolean) => void;
   onRename: (name: string) => Promise<boolean>;
   onDelete: () => void;
+  /** Booking or the bought record is open over the page. */
+  dialogOpen: boolean;
   onBook: (kind: PurchaseKind) => void;
   onMarkBought: (kind: PurchaseKind) => void;
   /** The dialogs the old page shares. */
@@ -182,7 +198,8 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
     : sides.trackFlights
       ? "Flights"
       : "Hotel";
-  const paused = trip.status === "paused";
+  const tracking = trackingOf(trip.status);
+  const paused = tracking === "paused";
   const adults = trip.adults ?? 1;
   const people = `${adults} ${adults === 1 ? "adult" : "adults"}`;
   const stayFrom = trip.hotel_prefs?.check_in ?? trip.depart_date;
@@ -228,8 +245,18 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
   else if (prices.total === null)
     message = tickets.some((ticket) => ticket.status === "failed")
       ? "The total returns when this fare can be checked."
-      : "Choose an available option for a total.";
+      : tickets.some((ticket) => ticket.status === "no_fare")
+        ? "No fare fits your settings today."
+        : "Choose an available option for a total.";
   else if (points.length < 2) message = "History starts with this selection.";
+
+  // Booking and the bought record open from the menu, which is gone when they close.
+  const { dialogOpen } = props;
+  const wasOpen = useRef(dialogOpen);
+  useEffect(() => {
+    if (wasOpen.current && !dialogOpen) document.getElementById("open-more")?.focus();
+    wasOpen.current = dialogOpen;
+  }, [dialogOpen]);
 
   const openSheet = (name: SheetName, from: string) =>
     setSheet({ name, opener: from });
@@ -317,7 +344,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
         .filter(Boolean)
         .join(" · "),
       amount:
-        !old && ticket.status === "ok" && ticket.price != null
+        !old && (ticket.status === "ok" || ticket.status === "pricing") && ticket.price != null
           ? Number(ticket.price)
           : null,
     })),
@@ -403,9 +430,8 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
             <div className={styles.notices}>
               {(trip.status === "error" || trip.status === "expired") && (
                 <p className={styles.notice}>
-                  {trip.status === "expired"
-                    ? "This trip's dates have passed, so it isn't checked any more."
-                    : "Tracking stopped after an error."}
+                  {TRACKING_STOPPED[tracking] ??
+                    "The last check didn't start. We'll check again in the morning."}
                 </p>
               )}
               {failed && (
@@ -432,7 +458,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
             </div>
             <PriceBoard
               covers={covers}
-              paused={paused}
+              tracking={tracking}
               total={prices.total}
               old={old}
               message={message}
@@ -441,7 +467,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               points={points}
               typical={typical}
               target={props.target}
-              alertText={alertStatus(trip.alert, held, paused)}
+              alertText={alertStatus(trip.alert, held, tracking)}
               onOpen={openSheet}
             />
             <div className={styles.list} data-testid="itinerary">
@@ -553,11 +579,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                   : `Currently ${formatPrice(watched)}`
               }
               covers={
-                both
-                  ? "Flights and hotel for your group. Extras are excluded."
-                  : sides.trackFlights
-                    ? "Flights for your group."
-                    : "Hotel for your group."
+                ALERT_COVERS[alertDraft(trip).type]
               }
               onSave={props.onSaveAlert}
               onClose={closeSheet}
@@ -568,14 +590,14 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               about={[
                 trip.name,
                 people,
-                sides.trackFlights && cabin(trip.flight_prefs?.cabin),
+                sides.trackFlights && cabinName(trip.flight_prefs?.cabin),
               ]
                 .filter(Boolean)
                 .join(" · ")}
               lines={billLines}
               paid={paid}
               total={old ? null : prices.total}
-              follows={alertFollows(trip.alert, held, paused)}
+              follows={alertFollows(trip.alert, held, tracking)}
               extras={extras}
               estimate={estimate}
             />
@@ -584,7 +606,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
             <HistorySheet
               covers={covers}
               points={points}
-              now={old ? null : prices.total}
+              now={old || tracking !== "on" ? null : prices.total}
               typical={typical}
               target={props.target}
             />
@@ -604,18 +626,18 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               </div>
               <hr />
               <p>
-                {paused
-                  ? "Tracking is paused. Resume it for a check every morning."
-                  : "We check every morning."}
+                {TRACKING_STOPPED[tracking] ?? "We check every morning."}
               </p>
-              <button
-                type="button"
-                className={styles.save}
-                disabled={busy.refresh}
-                onClick={props.onRefresh}
-              >
-                {busy.refresh ? "Checking…" : "Refresh prices"}
-              </button>
+              {tracking !== "over" && (
+                <button
+                  type="button"
+                  className={styles.save}
+                  disabled={busy.refresh}
+                  onClick={props.onRefresh}
+                >
+                  {busy.refresh ? "Checking…" : "Refresh prices"}
+                </button>
+              )}
             </>
           )}
           {sheet.name === "rename" && (
@@ -655,15 +677,4 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
       )}
     </div>
   );
-}
-
-const CABINS: Record<string, string> = {
-  economy: "Economy",
-  premium_economy: "Premium economy",
-  business: "Business",
-  first: "First class",
-};
-
-function cabin(code: string | null | undefined): string {
-  return CABINS[code ?? "economy"] ?? "";
 }

@@ -14,6 +14,7 @@ import {
   type LegRowState,
   legRowState,
   optionCarriers,
+  rowSummary,
   shownOption,
   type TripLegDetail,
   type TripTicketOut,
@@ -211,14 +212,32 @@ function targetOf(alert: PriceAlert | null | undefined): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** The board's alert line. Paused comes first: nothing is being watched then. */
+/** Whether the trip is being checked: on, paused by the traveler, or over with its dates. */
+export type Tracking = 'on' | 'paused' | 'over';
+
+export function trackingOf(status: string): Tracking {
+  if (status === 'paused') return 'paused';
+  return status === 'expired' ? 'over' : 'on';
+}
+
+/** The heading over the tracked price. */
+export const TRACKING_WORD: Record<Tracking, string> = { on: 'Tracked', paused: 'Paused', over: 'Ended' };
+
+/** Why the next check won't come, or null when it will. */
+export const TRACKING_STOPPED: Record<Tracking, string | null> = {
+  on: null,
+  paused: 'Tracking is paused. Resume it for a check every morning.',
+  over: 'This trip’s dates have passed, so it isn’t checked any more.',
+};
+
+/** The board's alert line. A trip that isn't checked comes first: nothing is being watched then. */
 export function alertStatus(
   alert: PriceAlert | null | undefined,
   prices: AlertPrices,
-  paused: boolean,
+  tracking: Tracking,
 ): string {
   if (!alert) return 'Set a price alert';
-  if (paused) return 'Alert paused';
+  if (tracking !== 'on') return tracking === 'paused' ? 'Alert paused' : 'Alert ended';
   const target = targetOf(alert);
   if (target === null) return 'Alert on any drop';
   const gap = alertGap(alert, prices);
@@ -245,10 +264,10 @@ export function alertStatus(
 export function alertFollows(
   alert: PriceAlert | null | undefined,
   prices: AlertPrices,
-  paused: boolean,
+  tracking: Tracking,
 ): string {
   if (!alert) return 'No alert is set.';
-  if (paused) return 'Your alert is paused.';
+  if (tracking !== 'on') return tracking === 'paused' ? 'Your alert is paused.' : 'Your alert has ended.';
   const side = {
     trip_total: 'total',
     flight_total: 'flight',
@@ -395,12 +414,13 @@ export function legView(
         : state === 'pricing' && options.length === 0
           ? "Checking this flight's price…"
           : null;
-  const option = gone || waiting ? null : (shownOption(leg) ?? null);
+  const option = gone || waiting || state === 'no_fare' ? null : (shownOption(leg) ?? null);
   const saved = flightName(leg.picked_label ?? leg.picked_key ?? '');
   let problem: string | null = null;
   if (state === 'pick_not_listed') problem = `${saved} unavailable`;
   else if (state === 'not_on_one_ticket')
     problem = `${saved} isn't sold on one ticket with your other flights`;
+  else if (state === 'no_fare') problem = rowSummary(leg, state);
   else if (!option && !waiting)
     problem = saved ? `${saved} has no price today` : 'No price today';
   const airline = option ? carrierNames(optionCarriers(option), nameOf) : null;
