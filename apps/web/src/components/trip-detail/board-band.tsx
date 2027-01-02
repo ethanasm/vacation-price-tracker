@@ -26,9 +26,7 @@ export function BoardBand({
     <header className={styles.band}>
       <div className={styles.bandInner}>
         <Link href="/trips" className={styles.brand}>
-          <span className={styles.brandTile} aria-hidden="true">
-            <Plane size={19} />
-          </span>
+          <span className={styles.brandTile} aria-hidden="true" />
           Vacation Price Tracker
         </Link>
         <nav className={styles.nav} aria-label="Main">

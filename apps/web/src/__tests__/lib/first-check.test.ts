@@ -37,3 +37,12 @@ test("a picked hotel no check lists keeps the page, where the pick is undone", (
   expect(noPriceYet(TRIP, [EMPTY])).toBe(true);
   expect(noPriceYet({ ...TRIP, picked_hotel: { key: "h1:kama", name: "Kama" } }, [EMPTY])).toBe(false);
 });
+
+test("an ended trip is not told that checks go on", () => {
+  for (const history of [[], [EMPTY]])
+    expect(firstCheckCopy({ ...TRIP, status: "expired" }, history, { trackFlights: true, checking: false })).toEqual({
+      title: "No prices",
+      lines: ["This trip's dates have passed, so it isn't checked any more."],
+      canRetry: false,
+    });
+});

@@ -1,6 +1,6 @@
 "use client";
 import { type CSSProperties, useEffect, useState } from "react";
-import { ArrowDown, ArrowRight, Check, Clock, Plane, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowRight, Check, Clock, type LucideIcon } from "lucide-react";
 import styles from "./page.module.css";
 import { DeparturesBoard } from "../components/landing/departures-board";
 import { ProviderButton } from "../components/provider-button";
@@ -32,12 +32,8 @@ const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
 /** Two weeks of the example trip's total, as bar heights in percent. The last day is the drop. */
 const BARS = [100, 95, 85, 87, 76, 71, 63, 67, 56, 59, 52, 54, 49, 27];
 
-function PlaneTile() {
-  return (
-    <span className={styles.pict} aria-hidden="true">
-      <Plane size={20} strokeWidth={2.5} />
-    </span>
-  );
+function BrandTile() {
+  return <span className={styles.pict} aria-hidden="true" />;
 }
 
 function SignInButtons({ apple }: Readonly<{ apple: boolean }>) {
@@ -94,7 +90,7 @@ function HowItWorks() {
           <li>
             <div className={styles.pic} aria-hidden="true">
               <div className={styles.push}>
-                <PlaneTile />
+                <BrandTile />
                 <span>
                   <strong>Lisbon dropped to $3,166</strong>
                   $34 below your alert
@@ -139,7 +135,7 @@ export default function HomePage() {
       <div className={styles.wrap}>
         <header className={styles.header}>
           <div className={styles.brand}>
-            <PlaneTile />
+            <BrandTile />
             Vacation Price Tracker
           </div>
           <a href="#signin" className={styles.jump}>

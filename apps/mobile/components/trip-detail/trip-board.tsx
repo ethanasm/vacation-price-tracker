@@ -38,6 +38,7 @@ import {
   type DayPrices,
   formatDateTime,
   formatPrice,
+  noPriceNote,
   priceMove,
   recentPoints,
   ticketTitle,
@@ -658,7 +659,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         {sheet?.name === 'alert' ? (
           <AlertSheet
             trip={trip}
-            now={watched === null ? 'Waiting for a price' : `Currently ${formatPrice(watched)}`}
+            now={watched === null ? noPriceNote(tracking) : `Currently ${formatPrice(watched)}`}
             covers={
               ALERT_COVERS[alertDraft(trip).type]
             }

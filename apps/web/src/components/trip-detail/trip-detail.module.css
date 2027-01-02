@@ -77,14 +77,11 @@
 }
 
 .brandTile {
-  display: grid;
+  display: inline-block;
   flex: none;
-  place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 7px;
-  background: var(--wf-band-tile);
-  color: var(--wf-band-tile-ink);
+  background: url("../../app/icon.png") center / contain no-repeat;
 }
 
 .nav {

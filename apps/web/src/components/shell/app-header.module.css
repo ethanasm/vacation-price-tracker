@@ -18,18 +18,11 @@
 }
 
 .brandIcon {
-  display: grid;
-  place-items: center;
+  display: inline-block;
+  flex: none;
   width: 32px;
   height: 32px;
-  border-radius: var(--wf-radius-chip);
-  background: var(--wf-sign-ink);
-  color: var(--wf-sign);
-}
-
-.brandIcon svg {
-  width: 18px;
-  height: 18px;
+  background: url("../../app/icon.png") center / contain no-repeat;
 }
 
 .controls {
