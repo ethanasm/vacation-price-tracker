@@ -2,6 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { searchAirports } from '../locations';
 import { emptyTrip, tripPayload, tripProblem } from '../new-trip';
 import {
   arrived,
@@ -29,6 +30,13 @@ const route = (query: string) => {
 };
 const say = (query: string, today = TODAY) => previewOf(route(query), today, placeForAirport, () => 'United');
 const fill = (query: string, today = TODAY) => formFromRoute(route(query), today, placeForAirport);
+
+it('keeps Western Sydney distinct from SYD in a Pinpoints link and typeahead', () => {
+  const route = read('from=pinpoints_ios&origin=WSI&dest=AKL&nonstop=1');
+  assert.ok(route);
+  assert.equal(formFromRoute(route, TODAY, placeForAirport).origin, 'WSI');
+  assert.equal(searchAirports('WSI')[0]?.code, 'WSI');
+});
 
 it('reads every link Pinpoints agreed to send, and writes it again', () => {
   for (const { query, draft } of contract.links) {
