@@ -14,7 +14,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { ChevronRight, X } from '@/lib/icons';
 import { BottomSheet } from '@/components/aurora/bottom-sheet';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
-import { type AlertPrefs, alertDraft, alertFieldLabel, alertPrefs, parseAlertPrice } from '@/lib/alert-line';
+import { type AlertPrefs, alertDraft, alertEditProblem, alertFieldLabel, alertPrefs, parseAlertPrice } from '@/lib/alert-line';
 import type { TripDetail } from '@/lib/api/client';
 import type { BudgetLine } from '@/lib/bought';
 import { formatMoney } from '@/lib/purchases';
@@ -205,7 +205,7 @@ export function AlertSheet({
   const { tokens } = useTheme();
   const c = tokens.color;
   const [draft, setDraft] = React.useState(() => alertDraft(trip));
-  const [invalid, setInvalid] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [focused, setFocused] = React.useState(false);
   const here = React.useRef(true);
@@ -228,21 +228,22 @@ export function AlertSheet({
       void save(alertPrefs(draft, { kind: 'below', price }));
       return;
     }
-    setInvalid(true);
-    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(ALERT_INVALID);
+    const wrong = alertEditProblem(draft.price);
+    setProblem(wrong);
+    if (wrong && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(wrong);
   };
   const label = draft.type === 'trip_total' ? 'Alert me at or below' : alertFieldLabel(draft.type);
   return (
     <View testID="alert-editor">
       <Note>{`${trip.name} · ${now}`}</Note>
       <T size={16}>{label}</T>
-      <View style={[styles.field, { borderColor: invalid ? c.stop : focused ? c.blue : c.muted, borderWidth: focused ? 2 : 1 }]}>
+      <View style={[styles.field, { borderColor: problem ? c.stop : focused ? c.blue : c.muted, borderWidth: focused ? 2 : 1 }]}>
         <T size={32} weight={800} maxFontSizeMultiplier={1.5}>
           $
         </T>
         <TextInput
           testID="alert-price"
-          accessibilityLabel={invalid ? `${label}. ${ALERT_INVALID}` : label}
+          accessibilityLabel={problem ? `${label}. ${problem}` : label}
           // Opened by the reader's own press on the alert.
           autoFocus
           keyboardType="decimal-pad"
@@ -253,15 +254,15 @@ export function AlertSheet({
           onBlur={() => setFocused(false)}
           onChangeText={(price) => {
             setDraft({ ...draft, price });
-            setInvalid(false);
+            setProblem(null);
           }}
           onSubmitEditing={submit}
           style={[styles.input, { color: c.ink, fontFamily: tokens.font[800], fontSize: 32 }]}
         />
       </View>
-      {invalid ? (
+      {problem ? (
         <T size={15.4} weight={700} c="stop" accessibilityLiveRegion="polite" style={styles.note}>
-          {ALERT_INVALID}
+          {problem}
         </T>
       ) : null}
       <Note>{covers}</Note>
@@ -281,8 +282,6 @@ export function AlertSheet({
     </View>
   );
 }
-
-const ALERT_INVALID = 'Enter a price above $0';
 
 export interface BillLine {
   label: string;
@@ -470,7 +469,7 @@ export function HistorySheet({
             </T>
           </View>
         ) : null}
-        {target !== null ? <Pair label="Your target" value={formatPrice(target)} size={16} /> : null}
+        {target !== null ? <Pair label="Your target" value={formatMoney(target)} size={16} /> : null}
       </View>
     </View>
   );

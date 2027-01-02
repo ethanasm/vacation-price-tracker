@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   alertDraft,
+  alertEditProblem,
   alertFieldLabel,
   alertGap,
   alertPrefs,
@@ -34,7 +35,7 @@ export function AlertLine({
   const fieldId = useId();
   const errorId = useId();
   const [draft, setDraft] = useState<AlertDraft | null>(null);
-  const [invalid, setInvalid] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const alert = trip.alert ?? null;
   const gap = alertGap(alert, prices);
@@ -51,7 +52,7 @@ export function AlertLine({
 
   const close = () => {
     setDraft(null);
-    setInvalid(false);
+    setProblem(null);
   };
   const save = async (prefs: AlertPrefs) => {
     setSaving(true);
@@ -63,7 +64,7 @@ export function AlertLine({
     event.preventDefault();
     if (!draft) return;
     const price = parseAlertPrice(draft.price);
-    if (price === null) setInvalid(true);
+    if (price === null) setProblem(alertEditProblem(draft.price));
     else void save(alertPrefs(draft, { kind: "below", price }));
   };
 
@@ -83,11 +84,11 @@ export function AlertLine({
               // biome-ignore lint/a11y/noAutofocus: opened by the user's own press on Change
               autoFocus
               value={draft.price}
-              aria-invalid={invalid}
-              aria-describedby={invalid ? errorId : undefined}
+              aria-invalid={problem !== null}
+              aria-describedby={problem ? errorId : undefined}
               onChange={(event) => {
                 setDraft({ ...draft, price: event.target.value });
-                setInvalid(false);
+                setProblem(null);
               }}
               onKeyDown={(event) => {
                 if (event.key === "Escape") close();
@@ -98,9 +99,9 @@ export function AlertLine({
             Save
           </Button>
         </div>
-        {invalid && (
+        {problem && (
           <p id={errorId} role="alert" className={styles.error}>
-            Enter a price above $0
+            {problem}
           </p>
         )}
         <div className={styles.choices}>

@@ -1,5 +1,6 @@
 import {
   alertDraft,
+  alertEditProblem,
   alertFieldLabel,
   alertGap,
   alertListLine,
@@ -19,6 +20,7 @@ it("the summary names what the alert waits for", () => {
   same(alertSummary(null), "No price alert");
   same(alertSummary(total(null)), "Alert me on any drop");
   same(alertSummary(total("15000.00")), "Alert me below $15,000");
+  same(alertSummary(total("185.25")), "Alert me below $185.25");
   same(alertSummary({ threshold_type: "flight_total", threshold_value: "900" }), "Alert me when flights are below $900");
   same(alertSummary({ threshold_type: "hotel_total" }), "Alert me when the hotel drops");
   same(alertFieldLabel("hotel_total"), "Alert me when the hotel is below");
@@ -28,6 +30,9 @@ it("the gap compares the watched price with the alert", () => {
   same(alertGap(total("15000"), PRICES), { text: "$242 below your alert", reached: true });
   same(alertGap(total("14000"), PRICES, { named: true }), { text: "$758 above your $14,000 alert", reached: false });
   same(alertGap(total("14758"), PRICES), { text: "At your alert", reached: true });
+  same(alertGap(total("14757.75"), PRICES, { named: true }), { text: "Just above your $14,757.75 alert", reached: false });
+  same(alertGap({ threshold_type: "flight_total", threshold_value: "899.75" }, PRICES), { text: "Flights just above your alert", reached: false });
+  same(alertListLine(total("185.25"), { ...PRICES, total: null }), { text: "Alert below $185.25", reached: false });
   same(alertGap({ threshold_type: "flight_total", threshold_value: "900" }, PRICES), {
     text: "Flights at your alert",
     reached: true,
@@ -113,4 +118,11 @@ it("after a purchase a change is still the trip's budget, so an undo brings it b
   const saved = alertPrefs(draft, { kind: "below", price: 2_500 });
   same([saved.threshold_type, saved.threshold_value], ["trip_total", 14_500.1]);
   same(alertPrefs(draft, { kind: "off" }).threshold_value, 15_000);
+});
+
+it("the alert editor says what is wrong with the price", () => {
+  same(["", "0", "0.00"].map(alertEditProblem), Array(3).fill("Enter a price above $0"));
+  same(["99999999", "100000000"].map(alertEditProblem), [null, "Enter a price up to $99,999,999"]);
+  same(["1,850,25", "-5", "abc"].map(alertEditProblem), Array(3).fill("Enter a price like 185.25 or 185,25"));
+  same(alertEditProblem("185,25"), null);
 });

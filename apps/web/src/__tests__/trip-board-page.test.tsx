@@ -369,6 +369,12 @@ describe("the redesigned trip page", () => {
     fireEvent.change(field, { target: { value: "0" } });
     press("Save alert");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a price above $0");
+    fireEvent.change(field, { target: { value: "100000000" } });
+    press("Save alert");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a price up to $99,999,999");
+    fireEvent.change(field, { target: { value: "1,850,25" } });
+    press("Save alert");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a price like 185.25 or 185,25");
     fireEvent.change(field, { target: { value: "3550" } });
     expect(field).toHaveValue("3550");
     calls.update.mockResolvedValue({ data: detail().trip });
@@ -385,6 +391,14 @@ describe("the redesigned trip page", () => {
     calls.update.mockResolvedValue({ data: detail().trip });
     await act(async () => press(choice));
     expect(calls.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the cents of the target on the chart and in the history", async () => {
+    const alert = { threshold_type: "trip_total", threshold_value: "3600.25" };
+    await open(detail({ alert, notification_prefs: { ...alert, notify_without_threshold: false, email_enabled: true } }));
+    expect(screen.getByText("Target $3,600.25")).toBeInTheDocument();
+    press(/Price history/);
+    expect(screen.getByText("Your target").parentElement).toHaveTextContent("Your target$3,600.25");
   });
 
   it("reads one check at a time in the history", async () => {

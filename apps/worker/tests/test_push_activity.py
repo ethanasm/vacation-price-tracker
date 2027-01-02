@@ -161,6 +161,11 @@ def test_push_says_how_far_below_the_alert_and_what_moved():
     assert body == "Europe is now $14,758, $242 below your $15,000 alert. Flights down $240, hotel unchanged."
 
 
+def test_push_keeps_the_cents_of_the_alert():
+    _, body = notif._format_push("Maui", Decimal("185.10"), notif.ThresholdType.TRIP_TOTAL, Decimal("185.25"))
+    assert body == "Maui is now $185, at your $185.25 alert. Tap to see the latest prices."
+
+
 @pytest.mark.usefixtures("unclaimed")
 @pytest.mark.asyncio
 async def test_push_body_names_the_side_of_the_outbox_row():
