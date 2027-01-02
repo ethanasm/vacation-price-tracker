@@ -31,7 +31,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import plans, spend
 from app.core.config import settings
 from app.core.constants import SEARCHAPI, TripStatus
-from app.core.errors import AllowanceUsedUp, MeterUnavailable, SubscriptionRequired, TripLimitExceeded
+from app.core.errors import (
+    PAUSING_HELPS,
+    AllowanceUsedUp,
+    MeterUnavailable,
+    SubscriptionRequired,
+    TripLimitExceeded,
+)
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.core.schedules import daily_runs_before
 from app.models.subscription import Subscription, UsedTrial
@@ -406,10 +412,12 @@ async def require_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, ne
         return
     if account.state == "trial":
         raise TripLimitExceeded(
-            f"Your free trial tracks one trip. You can track {plans.STANDARD.trips} once your paid month starts."
+            f"Your free trial tracks one trip. You can track {plans.STANDARD.trips} once your paid month starts.",
+            extra=PAUSING_HELPS,
         )
     raise TripLimitExceeded(
-        f"You can track up to {account.plan.trips} trips at once. Pause or delete one to track another."
+        f"You can track up to {account.plan.trips} trips at once. Pause or delete one to track another.",
+        extra=PAUSING_HELPS,
     )
 
 

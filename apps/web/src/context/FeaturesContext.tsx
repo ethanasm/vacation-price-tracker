@@ -17,6 +17,8 @@ interface FeaturesContextType {
   multiCityTrips: boolean;
   /** The redesigned trip page. */
   tripDetailV2: boolean;
+  /** The Best Week Finder and Nearby Dates. */
+  compareWeeks: boolean;
   ready: boolean;
   refresh: () => Promise<void>;
 }
@@ -26,6 +28,7 @@ const RETRY_MS = 15_000;
 const OFF: FeaturesContextType = {
   multiCityTrips: false,
   tripDetailV2: false,
+  compareWeeks: false,
   ready: false,
   refresh: async () => {},
 };
@@ -37,6 +40,7 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
   const { isAuthenticated } = useAuth();
   const [multiCityTrips, setMultiCityTrips] = useState(false);
   const [tripDetailV2, setTripDetailV2] = useState(false);
+  const [compareWeeks, setCompareWeeks] = useState(false);
   const [ready, setReady] = useState(false);
   const [failures, setFailures] = useState(0);
 
@@ -45,6 +49,7 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
       const features = await api.features.get();
       setMultiCityTrips(features.multi_city_trips);
       setTripDetailV2(features.trip_detail_v2);
+      setCompareWeeks(features.compare_weeks);
       setFailures(0);
     } catch {
       setFailures((count) => count + 1);
@@ -64,7 +69,10 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
     return () => clearTimeout(timer);
   }, [isAuthenticated, failures, refresh]);
 
-  const value = useMemo(() => ({ multiCityTrips, tripDetailV2, ready, refresh }), [multiCityTrips, tripDetailV2, ready, refresh]);
+  const value = useMemo(
+    () => ({ multiCityTrips, tripDetailV2, compareWeeks, ready, refresh }),
+    [multiCityTrips, tripDetailV2, compareWeeks, ready, refresh],
+  );
   return <FeaturesContext.Provider value={value}>{children}</FeaturesContext.Provider>;
 }
 

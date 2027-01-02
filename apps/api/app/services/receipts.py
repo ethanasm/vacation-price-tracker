@@ -114,26 +114,22 @@ async def _flight_prices(
     return prices
 
 
-async def add_receipts[T: TripResponse](
-    db: AsyncSession, user_id: uuid.UUID, shown: Sequence[tuple[Trip, PriceSnapshot | None, T]], now: datetime
-) -> None:
-    """Put a receipt on each of one user's trips, given with its newest check. Nothing with the flag off."""
-    if not shown or not await is_feature_enabled(db, FeatureFlags.TRIP_RECEIPT):
-        return
-    trip_ids = [trip.id for trip, _, _ in shown]
-    rows = await db.execute(select(TripExtraCosts).where(TripExtraCosts.trip_id.in_(trip_ids)))  # type: ignore[attr-defined]
-    extra_costs = {row.trip_id: row for row in rows.scalars()}
+async def trip_sides(
+    db: AsyncSession, shown: Sequence[tuple[Trip, PriceSnapshot | None]]
+) -> dict[uuid.UUID, list[ReceiptSide]]:
+    """The flights and hotel of each trip, given with its newest check, and what they cost now."""
+    trip_ids = [trip.id for trip, _ in shown]
     hotel_prefs = await hotel_prefs_by_trip(db, trip_ids)
     exclusions = await load_exclusions(db, trip_ids)
     flights: dict[uuid.UUID, Decimal | None] = {}
     hotels: dict[uuid.UUID, Decimal | None] = {}
-    for trip, snapshot, _ in shown:
+    for trip, snapshot in shown:
         flights[trip.id], hotels[trip.id], _ = current_prices(
             trip, snapshot, exclusions.get(trip.id, EMPTY_EXCLUSIONS), hotel_prefs.get(trip.id)
         )
-    flights = await _flight_prices(db, {trip.id: check for trip, check, _ in shown if check is not None}, flights)
+    flights = await _flight_prices(db, {trip.id: check for trip, check in shown if check is not None}, flights)
     sides: dict[uuid.UUID, list[ReceiptSide]] = {}
-    for trip, _, _ in shown:
+    for trip, _ in shown:
         prefs, out = hotel_prefs.get(trip.id), exclusions.get(trip.id, EMPTY_EXCLUSIONS)
         both = (
             _side("flight", trip.track_flights, flights.get(trip.id), out),
@@ -147,6 +143,19 @@ async def add_receipts[T: TripResponse](
             ),
         )
         sides[trip.id] = [side for side in both if side is not None]
+    return sides
+
+
+async def add_receipts[T: TripResponse](
+    db: AsyncSession, user_id: uuid.UUID, shown: Sequence[tuple[Trip, PriceSnapshot | None, T]], now: datetime
+) -> None:
+    """Put a receipt on each of one user's trips, given with its newest check. Nothing with the flag off."""
+    if not shown or not await is_feature_enabled(db, FeatureFlags.TRIP_RECEIPT):
+        return
+    trip_ids = [trip.id for trip, _, _ in shown]
+    rows = await db.execute(select(TripExtraCosts).where(TripExtraCosts.trip_id.in_(trip_ids)))  # type: ignore[attr-defined]
+    extra_costs = {row.trip_id: row for row in rows.scalars()}
+    sides = await trip_sides(db, [(trip, snapshot) for trip, snapshot, _ in shown])
     checked = [trip for trip, _, _ in shown if any(side.state in ("tracked", "no_price") for side in sides[trip.id])]
     checks = await next_checks(db, user_id, checked, now)
     for trip, _, response in shown:

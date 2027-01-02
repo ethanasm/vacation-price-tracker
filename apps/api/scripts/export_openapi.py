@@ -36,6 +36,7 @@ from app.routers import (  # noqa: E402
     auth,
     booking,
     chat,
+    comparisons,
     device_tokens,
     extra_costs,
     feature_flags,
@@ -62,6 +63,7 @@ def create_schema_app() -> FastAPI:
     app.include_router(extra_costs.router)
     app.include_router(hotel_cancellation.router)
     app.include_router(booking.router)
+    app.include_router(comparisons.router, tags=["comparisons"])
     app.include_router(insights.router, tags=["insights"])
     app.include_router(chat.router, tags=["chat"])
     app.include_router(sse.router, tags=["sse"])

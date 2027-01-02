@@ -112,7 +112,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   stack: { gap: 8 },
   fill: { flex: 1 },
-  input: { minHeight: 48, borderWidth: 2, paddingVertical: 10, paddingHorizontal: 12, fontSize: 15 },
+  input: { minWidth: 0, minHeight: 48, borderWidth: 2, paddingVertical: 10, paddingHorizontal: 12, fontSize: 15 },
   right: { marginLeft: 8 },
   error: { fontSize: 13.5, marginTop: 6 },
 });

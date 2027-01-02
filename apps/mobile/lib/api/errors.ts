@@ -13,6 +13,8 @@ export interface ProblemExtras {
   limit?: string;
   /** Seconds until the caller may try again. */
   retryAfter?: number;
+  /** A full plan that pausing one of the user's trips would make room in. */
+  pausingHelps?: boolean;
 }
 
 export class ApiError extends Error {
@@ -22,6 +24,7 @@ export class ApiError extends Error {
   type?: string;
   limit?: string;
   retryAfter?: number;
+  pausingHelps: boolean;
   constructor(status: number, message: string, detail?: string, type?: string, extras?: ProblemExtras) {
     super(message);
     this.name = 'ApiError';
@@ -30,6 +33,7 @@ export class ApiError extends Error {
     this.type = type;
     this.limit = extras?.limit;
     this.retryAfter = extras?.retryAfter;
+    this.pausingHelps = extras?.pausingHelps ?? false;
   }
 }
 

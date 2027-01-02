@@ -7,6 +7,7 @@ import {
   Ellipsis,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type ReactNode,
@@ -113,6 +114,8 @@ function useComparison() {
 export interface TripBoardProps {
   /** The trip as it reads now, a pick being saved included. */
   trip: TripDetail;
+  /** Offers "Compare nearby dates". */
+  nearby?: boolean;
   sides: { trackFlights: boolean; trackHotels: boolean };
   prices: { total: number | null; flight: number | null; hotel: number | null };
   /** The flights' price is the last pick's until the new one is checked. */
@@ -283,6 +286,18 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
     </button>
   );
 
+  /** Under the dates on a phone, beside the name on anything wider. */
+  const nearby = (place: "nearbyLow" | "nearbyBeside") =>
+    props.nearby && (
+      <Link
+        href={`/trips/${trip.id}/nearby`}
+        className={`${styles.nearby} ${styles[place]}`}
+      >
+        <Calendar size={17} aria-hidden="true" />
+        Compare nearby dates
+      </Link>
+    );
+
   const openSides = PURCHASE_KINDS.filter((kind) =>
     kind === "flight" ? sides.trackFlights : sides.trackHotels,
   );
@@ -409,8 +424,10 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                 {people}
               </span>
             </p>
+            {nearby("nearbyLow")}
           </div>
           <div className={styles.actions}>
+            {nearby("nearbyBeside")}
             {tracked && schedule("open-schedule")}
             <button
               type="button"

@@ -32,6 +32,14 @@ out in `lib/trip-board.ts`, which the app copies (`apps/mobile/lib/trip-board.ts
 change both. `BoardBand`, `BoardTabs`, `Flaps` and `Sheet` are for other pages in the
 same design. Delete the old page's components once the flag is on for good.
 
+## Best Week Finder and Nearby Dates
+
+`/trips/compare` and `/trips/[tripId]/nearby` are one page (`components/compare/compare-page.tsx`),
+behind `compare_weeks` (off). Its words, dates and sums are in `lib/compare.ts`, which the app copies
+(`apps/mobile/lib/compare.ts`): change both. Show the plan's remaining comparisons only as the server
+gives them (`comparisons.left`), never as a promised number. Only a verified week can be tracked. A
+saving isn't shown when the hotel nights differ.
+
 ## Nx targets
 
 | Command | What it does |

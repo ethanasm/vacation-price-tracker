@@ -95,6 +95,10 @@ def _track(api, comparison, week=0, name="Munich"):
     return api.post(f"{URL}/{comparison['id']}/trips", json=body)
 
 
+def _left(comparison) -> tuple[int, int | None]:
+    return comparison["comparisons"]["used"], comparison["comparisons"]["left"]
+
+
 async def _count(session, model) -> int:
     return (await session.execute(select(func.count()).select_from(model))).scalar_one()
 
@@ -209,9 +213,11 @@ async def test_a_refused_trip_leaves_the_comparison_to_try_again(api, test_sessi
     full = _track(api, comparison, week=1, name="Second")
     assert (full.status_code, "one trip" in full.json()["detail"]) == (400, True)
     assert api.patch(f"/v1/trips/{made}/status", json={"status": "paused"}).status_code == 200
-    taken = _track(api, comparison, week=1)
-    assert taken.status_code == 409
-    assert _track(api, comparison, week=1, name="Second").json()["data"]["created"] is True
+    assert full.json()["pausing_helps"] is True
+    # Nobody typed the name, so a taken one is no refusal.
+    second = _track(api, comparison, week=1).json()["data"]
+    assert second["created"] is True
+    assert api.get(f"/v1/trips/{second['trip_id']}").json()["data"]["trip"]["name"] == "Munich (2)"
     api.runs.assert_awaited_once()
 
 
@@ -291,14 +297,14 @@ async def test_one_that_finds_a_week_counts_once_and_a_failed_one_does_not(api, 
     google = Google()
     google.fail["flight_calendar"] = SearchApiTransientError("down")
     failed = await _ran(api, test_session, google)
-    assert (failed["result"]["stopped"], failed["comparisons"]) == ("failed", {"used": 0, "left": 3})
+    assert (failed["result"]["stopped"], _left(failed)) == ("failed", (0, 3))
     # A failed one isn't kept as the answer.
     good = await _ran(api, test_session)
-    assert good["id"] != failed["id"] and good["comparisons"] == {"used": 1, "left": 2}
-    assert _start(api)["comparisons"] == {"used": 1, "left": 2}
+    assert good["id"] != failed["id"] and _left(good) == (1, 2)
+    assert _left(_start(api)) == (1, 2)
     for nights in (8, 9):
         last = await _ran(api, test_session, nights=nights)
-    assert last["comparisons"] == {"used": 3, "left": 0}
+    assert _left(last) == (3, 0)
     refused = api.post(URL, json=_ask(nights=10))
     assert refused.status_code == 429 and "all the date comparisons" in refused.json()["detail"]
     assert _start(api, nights=9)["id"] == last["id"]  # The same one again is still free.
@@ -312,7 +318,7 @@ async def test_without_the_searches_nothing_starts(api, test_session, monkeypatc
     assert api.post(URL, json=_ask()).status_code == 429
     assert await _count(test_session, WeekComparison) == 0
     used.return_value = (900 - 25) * price
-    assert _start(api)["comparisons"] == {"used": 0, "left": 1}
+    assert _left(_start(api)) == (0, 1)
 
 
 async def test_the_day_must_have_all_its_searches(api, test_session, monkeypatch):
@@ -408,7 +414,7 @@ async def test_after_a_day_only_the_count_is_left(api, test_session):
     assert api.get(f"{URL}/{comparison['id']}").status_code == 404
     assert await comparisons.forget_old(test_session) == 1
     await test_session.refresh(row)
-    assert (row.search, row.result, row.counted) == (None, None, True)
+    assert (row.search, row.result, row.search_key, row.counted) == (None, None, "", True)
     assert _start(api)["comparisons"]["used"] == 1
 
     row.created_at = datetime.now(UTC) - comparisons.COUNTED - timedelta(minutes=1)

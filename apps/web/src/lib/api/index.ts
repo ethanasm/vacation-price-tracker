@@ -70,6 +70,14 @@ export type BookingTicket = components["schemas"]["BookingTicket"];
 export type BookingOption = components["schemas"]["BookingOption"];
 export type AlertAdjustment = components["schemas"]["AlertAdjustment"];
 
+// Comparing dates: the Best Week Finder and Nearby Dates
+export type ComparisonOut = components["schemas"]["ComparisonOut"];
+export type ComparisonCreate = components["schemas"]["ComparisonCreate"];
+export type ComparisonCost = components["schemas"]["ComparisonCost"];
+export type NearbyStart = components["schemas"]["NearbyStart"];
+export type TrackWeek = components["schemas"]["TrackWeek"];
+export type TrackedWeek = components["schemas"]["TrackedWeek"];
+
 // Home page insights: per-trip buy-now-or-wait cards and the summary above them
 export type InsightsResponse = components["schemas"]["InsightsResponse"];
 export type TripInsight = components["schemas"]["TripInsight"];

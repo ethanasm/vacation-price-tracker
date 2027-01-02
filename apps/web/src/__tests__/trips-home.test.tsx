@@ -15,6 +15,9 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 
+const mockFeatures = { multiCityTrips: true, compareWeeks: false };
+jest.mock("@/context/FeaturesContext", () => ({ useFeatures: () => mockFeatures }));
+
 // sonner toasts (avoid side effects)
 jest.mock("sonner", () => ({
   toast: {
@@ -150,6 +153,21 @@ describe("Trips home rows", () => {
     // Deleting is one trip at a time, from its own Actions menu.
     expect(screen.queryByRole("button", { name: /delete all/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New trip" })).toHaveAttribute("href", "/trips/new");
+  });
+
+  it("shows Best Week Finder only while its switch is on", async () => {
+    const { unmount } = render(<DashboardPage />);
+    await screen.findByRole("table", { name: "Trips" });
+    expect(screen.queryByRole("link", { name: "Best Week Finder" })).not.toBeInTheDocument();
+    unmount();
+    mockFeatures.compareWeeks = true;
+    try {
+      render(<DashboardPage />);
+      await screen.findByRole("table", { name: "Trips" });
+      expect(screen.getByRole("link", { name: "Best Week Finder" })).toHaveAttribute("href", "/trips/compare");
+    } finally {
+      mockFeatures.compareWeeks = false;
+    }
   });
 
   it("offers New trip from the empty state", async () => {

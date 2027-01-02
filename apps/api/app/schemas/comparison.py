@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -61,6 +62,41 @@ class ComparisonsLeft(BaseModel):
 
     used: int
     left: int | None
+    #: When the plan's period ends and the count starts over.
+    resets_at: datetime | None = None
+
+
+class ComparisonCost(BaseModel):
+    """What starting this comparison would take. Asking sends no search."""
+
+    days: int
+    #: The same request, running or answered within the hour: opening it is free.
+    repeat: uuid.UUID | None
+    #: Why it can't start now, in words for the user.
+    blocked: str | None
+    comparisons: ComparisonsLeft
+
+
+class TrackedPrice(BaseModel):
+    """What the trip costs now, before the user's own added costs."""
+
+    total: Decimal
+    #: Nights its hotel price covers, 0 for flights alone. A week with another number is not the same purchase.
+    #: None when the comparison can't look for the trip's own hotel or rooms.
+    nights: int | None
+    #: When it was found. Days old after failed checks, and then it says nothing about today's prices.
+    checked_at: datetime
+
+
+class NearbyStart(BaseModel):
+    """A trip as a comparison of the days around it. ``search`` can be sent as it is, or with other days."""
+
+    trip_id: uuid.UUID
+    name: str
+    depart: date
+    back: date
+    search: ComparisonCreate
+    tracked: TrackedPrice | None
 
 
 class ComparisonOut(BaseModel):

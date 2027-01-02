@@ -1081,3 +1081,29 @@ test('any answer that says to subscribe first locks the app', async () => {
   await assert.rejects(client.listTrips(), ApiError);
   assert.equal(locked, 1);
 });
+
+test('comparisons read with GET, ask with POST, and say when pausing a trip would help', async () => {
+  const seen: string[] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      const path = String(url).replace('https://api.test/v1/comparisons', '');
+      seen.push(`${init?.method} ${path}`);
+      if (path.endsWith('/trips')) return jsonResponse({ title: 'Full', detail: 'No room.', pausing_helps: true }, 409);
+      return jsonResponse({ data: { id: path } });
+    },
+  });
+  const search = { origin: 'SFO' } as Parameters<typeof client.comparisons.cost>[0];
+  await client.comparisons.newest();
+  await client.comparisons.nearby('t1');
+  await client.comparisons.cost(search);
+  await client.comparisons.start(search);
+  assert.deepEqual(await client.comparisons.get('c1'), { id: '/c1' });
+  await assert.rejects(
+    client.comparisons.track('c1', { depart: '2027-09-13' } as Parameters<typeof client.comparisons.track>[1]),
+    (err: unknown) => err instanceof ApiError && err.pausingHelps && err.detail === 'No room.',
+  );
+  assert.deepEqual(seen, ['GET /newest', 'GET /nearby/t1', 'POST /cost', 'POST ', 'GET /c1', 'POST /c1/trips']);
+});

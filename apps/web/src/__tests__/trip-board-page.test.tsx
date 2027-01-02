@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Suspense } from "react";
 
 jest.mock("@/context/AuthContext", () => ({
@@ -14,6 +14,7 @@ jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 const mockFeatures = {
   multiCityTrips: true,
   tripDetailV2: true,
+  compareWeeks: false,
   chat: true,
   manualRefresh: true,
   ready: true,
@@ -208,6 +209,30 @@ describe("the redesigned trip page", () => {
       expect(screen.queryByTestId("trip-board")).not.toBeInTheDocument();
     } finally {
       mockFeatures.tripDetailV2 = true;
+    }
+  });
+
+  it("offers nearby dates only while that switch is on", async () => {
+    const soon = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const ahead = detail({
+      depart_date: soon(60),
+      return_date: soon(68),
+      legs: [
+        { id: "l1", origin: "SFO", destination: "MUC", depart_date: soon(60) },
+        { id: "l2", origin: "MUC", destination: "SFO", depart_date: soon(68) },
+      ],
+    });
+    await open(ahead);
+    expect(screen.queryByText("Compare nearby dates")).not.toBeInTheDocument();
+    cleanup();
+    mockFeatures.compareWeeks = true;
+    try {
+      await open(ahead);
+      // One for a phone and one for wider screens; CSS shows one of them.
+      for (const link of screen.getAllByRole("link", { name: "Compare nearby dates" }))
+        expect(link).toHaveAttribute("href", "/trips/t1/nearby");
+    } finally {
+      mockFeatures.compareWeeks = false;
     }
   });
 

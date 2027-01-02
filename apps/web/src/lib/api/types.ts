@@ -600,6 +600,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/comparisons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Comparison
+         * @description Start comparing, or return the running or recent comparison for the same request.
+         */
+        post: operations["start_comparison_v1_comparisons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/comparisons/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get Comparison Cost
+         * @description Whether this comparison is free or uses one, and whether it can start. Sends no search.
+         */
+        post: operations["get_comparison_cost_v1_comparisons_cost_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/comparisons/nearby/{trip_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Nearby Start
+         * @description A trip's own search with the days around it, and what the trip costs now to compare with.
+         */
+        get: operations["get_nearby_start_v1_comparisons_nearby__trip_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/comparisons/newest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Newest Comparison
+         * @description The last comparison that can still be opened, for a page opened again or on another device.
+         */
+        get: operations["get_newest_comparison_v1_comparisons_newest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/comparisons/{comparison_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Comparison
+         * @description What is known so far. Ask again every few seconds while it is ``running``.
+         */
+        get: operations["get_comparison_v1_comparisons__comparison_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/comparisons/{comparison_id}/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Track Week
+         * @description Save a verified week as an ordinary trip with its flights and hotel picked. Asking twice makes one trip.
+         *
+         *     Nobody types the name here, so one that is taken gets a number. A refusal (no room in the plan) leaves
+         *     the comparison as it was, to try again.
+         */
+        post: operations["track_week_v1_comparisons__comparison_id__trips_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/insights": {
         parameters: {
             query?: never;
@@ -998,6 +1121,22 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[ComparisonCost] */
+        APIResponse_ComparisonCost_: {
+            data: components["schemas"]["ComparisonCost"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** APIResponse[ComparisonOut] */
+        APIResponse_ComparisonOut_: {
+            data: components["schemas"]["ComparisonOut"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[ExcludedOffer] */
         APIResponse_ExcludedOffer_: {
             data: components["schemas"]["ExcludedOffer"];
@@ -1030,6 +1169,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[NearbyStart] */
+        APIResponse_NearbyStart_: {
+            data: components["schemas"]["NearbyStart"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[Purchase] */
         APIResponse_Purchase_: {
             data: components["schemas"]["Purchase"];
@@ -1054,6 +1201,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[TrackedWeek] */
+        APIResponse_TrackedWeek_: {
+            data: components["schemas"]["TrackedWeek"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[TripDetailResponse] */
         APIResponse_TripDetailResponse_: {
             data: components["schemas"]["TripDetailResponse"];
@@ -1073,6 +1228,14 @@ export interface components {
         /** APIResponse[TripResponse] */
         APIResponse_TripResponse_: {
             data: components["schemas"]["TripResponse"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** APIResponse[Union[ComparisonOut, NoneType]] */
+        APIResponse_Union_ComparisonOut__NoneType__: {
+            data: components["schemas"]["ComparisonOut"] | null;
             /** Meta */
             meta?: {
                 [key: string]: unknown;
@@ -1329,6 +1492,119 @@ export interface components {
             messages?: components["schemas"]["ChatMessageResponse"][];
         };
         /**
+         * Comparison
+         * @description What is known so far. Complete in itself at every step, so a page can open on any of them.
+         */
+        Comparison: {
+            /**
+             * Provider
+             * @default searchapi
+             */
+            provider: string;
+            /** Days */
+            days?: components["schemas"]["Day"][];
+            /** Hotels */
+            hotels?: components["schemas"]["SampledHotel"][];
+            /** Weeks */
+            weeks?: components["schemas"]["Week"][];
+            /**
+             * Searches
+             * @default 0
+             */
+            searches: number;
+            /**
+             * Done
+             * @default false
+             */
+            done: boolean;
+            /** Stopped */
+            stopped?: ("searches" | "limit" | "timed_out" | "failed" | "no_hotels") | null;
+        };
+        /**
+         * ComparisonCost
+         * @description What starting this comparison would take. Asking sends no search.
+         */
+        ComparisonCost: {
+            /** Days */
+            days: number;
+            /** Repeat */
+            repeat: string | null;
+            /** Blocked */
+            blocked: string | null;
+            comparisons: components["schemas"]["ComparisonsLeft"];
+        };
+        /**
+         * ComparisonCreate
+         * @description A round trip of ``nights`` nights, leaving on any day from ``first_day`` to ``last_day``.
+         */
+        ComparisonCreate: {
+            /** Origin */
+            origin: string;
+            /** Destination */
+            destination: string;
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Nights */
+            nights: number;
+            /**
+             * Adults
+             * @default 1
+             */
+            adults: number;
+            flight_prefs?: components["schemas"]["FlightPrefs"];
+            hotel?: components["schemas"]["HotelWish"] | null;
+        };
+        /** ComparisonOut */
+        ComparisonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "done";
+            search: components["schemas"]["ComparisonCreate"];
+            result: components["schemas"]["Comparison"] | null;
+            /** Trips */
+            trips: {
+                [key: string]: string;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            comparisons: components["schemas"]["ComparisonsLeft"];
+        };
+        /**
+         * ComparisonsLeft
+         * @description How many the account used of its plan's period, and how many more fit now. No number without a plan.
+         */
+        ComparisonsLeft: {
+            /** Used */
+            used: number;
+            /** Left */
+            left: number | null;
+            /** Resets At */
+            resets_at?: string | null;
+        };
+        /**
          * ConversationResponse
          * @description Response model for conversation metadata.
          */
@@ -1384,6 +1660,34 @@ export interface components {
              * @default false
              */
             locked: boolean;
+        };
+        /**
+         * Day
+         * @description A departure day's rough price for the whole party. An unknown price stays None, never a guess.
+         */
+        Day: {
+            /**
+             * Depart
+             * Format: date
+             */
+            depart: string;
+            /**
+             * Back
+             * Format: date
+             */
+            back: string;
+            /** Flights */
+            flights?: string | null;
+            /** Hotel */
+            hotel?: string | null;
+            /** Total */
+            total?: string | null;
+            /**
+             * Status
+             * @default unknown
+             * @enum {string}
+             */
+            status: "estimated" | "no_flights" | "unknown";
         };
         /**
          * DeviceTokenRegister
@@ -1525,6 +1829,29 @@ export interface components {
              * @description The receipt's extra_costs_revision this edit was made from. None before the first save
              */
             revision?: string | null;
+        };
+        /**
+         * Fare
+         * @description The fare a ticket is priced at, as saved and as the clients read it.
+         */
+        Fare: {
+            /** Seller */
+            seller: string;
+            /** Name */
+            name: string | null;
+            /**
+             * Seat
+             * @enum {string}
+             */
+            seat: "free" | "fee" | "none" | "unknown";
+            /** Basic */
+            basic: boolean;
+            /** Sold By Airline */
+            sold_by_airline: boolean;
+            /** Changes */
+            changes: string | null;
+            /** Refunds */
+            refunds: string | null;
         };
         /**
          * FareTerms
@@ -1829,6 +2156,62 @@ export interface components {
              */
             check_out?: string | null;
         };
+        /**
+         * HotelStay
+         * @description A hotel priced for the nights the flights leave, in local dates.
+         */
+        HotelStay: {
+            /** Token */
+            token: string;
+            /** Name */
+            name: string;
+            /** Key */
+            key: string | null;
+            /**
+             * Check In
+             * Format: date
+             */
+            check_in: string;
+            /**
+             * Check Out
+             * Format: date
+             */
+            check_out: string;
+            /** Nights */
+            nights: number;
+            /** Rooms */
+            rooms: number;
+            /** Seller */
+            seller: string;
+            /** Room Total */
+            room_total: string;
+            /** Total */
+            total: string;
+        };
+        /**
+         * HotelWish
+         * @description A named hotel (``token``), or any in ``city`` with at least ``min_stars``.
+         */
+        HotelWish: {
+            /** City */
+            city: string;
+            /** Token */
+            token?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Min Stars */
+            min_stars?: number | null;
+            /**
+             * Rooms
+             * @default 1
+             */
+            rooms: number;
+            /**
+             * Adults Per Room
+             * @default 2
+             */
+            adults_per_room: number;
+        };
         /** InsightsResponse */
         InsightsResponse: {
             /** Trips */
@@ -1962,6 +2345,31 @@ export interface components {
             /** Refresh Token */
             refresh_token: string;
             user: components["schemas"]["UserResponse"];
+        };
+        /**
+         * NearbyStart
+         * @description A trip as a comparison of the days around it. ``search`` can be sent as it is, or with other days.
+         */
+        NearbyStart: {
+            /**
+             * Trip Id
+             * Format: uuid
+             */
+            trip_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Depart
+             * Format: date
+             */
+            depart: string;
+            /**
+             * Back
+             * Format: date
+             */
+            back: string;
+            search: components["schemas"]["ComparisonCreate"];
+            tracked: components["schemas"]["TrackedPrice"] | null;
         };
         /**
          * NotificationPrefs
@@ -2346,6 +2754,13 @@ export interface components {
             /** Withdraw Until */
             withdraw_until?: string | null;
         };
+        /** SampledHotel */
+        SampledHotel: {
+            /** Token */
+            token: string;
+            /** Name */
+            name: string;
+        };
         /**
          * SideInsight
          * @description The buy-now-or-wait verdict for a trip's total, or for one side of it.
@@ -2472,6 +2887,45 @@ export interface components {
             /** Left Out Price */
             left_out_price?: string | null;
             left_out?: components["schemas"]["FareTerms"] | null;
+        };
+        /**
+         * TrackWeek
+         * @description Save one of the verified weeks as a trip.
+         */
+        TrackWeek: {
+            /**
+             * Depart
+             * Format: date
+             */
+            depart: string;
+            /** Name */
+            name: string;
+            notification_prefs: components["schemas"]["NotificationPrefs-Input"];
+        };
+        /**
+         * TrackedPrice
+         * @description What the trip costs now, before the user's own added costs.
+         */
+        TrackedPrice: {
+            /** Total */
+            total: string;
+            /** Nights */
+            nights: number | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
+        /** TrackedWeek */
+        TrackedWeek: {
+            /**
+             * Trip Id
+             * Format: uuid
+             */
+            trip_id: string;
+            /** Created */
+            created: boolean;
         };
         /**
          * TripCreate
@@ -3018,6 +3472,44 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * Week
+         * @description One of the best dates. Trackable only when ``verified``.
+         */
+        Week: {
+            /**
+             * Depart
+             * Format: date
+             */
+            depart: string;
+            /**
+             * Back
+             * Format: date
+             */
+            back: string;
+            /**
+             * Status
+             * @default checking
+             * @enum {string}
+             */
+            status: "checking" | "verified" | "unavailable";
+            /** Reason */
+            reason?: ("no_fare" | "no_hotel" | "impossible_stay" | "failed" | "timed_out" | "searches" | "limit") | null;
+            /** Flights */
+            flights?: string | null;
+            fare?: components["schemas"]["Fare"] | null;
+            /** Picks */
+            picks?: string[];
+            /** Legs */
+            legs?: {
+                [key: string]: unknown;
+            }[];
+            hotel?: components["schemas"]["HotelStay"] | null;
+            /** Total */
+            total?: string | null;
+            /** Checked At */
+            checked_at?: string | null;
         };
     };
     responses: never;
@@ -3914,6 +4406,189 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIResponse_BookingOptions_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_comparison_v1_comparisons_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComparisonCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_ComparisonOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_comparison_cost_v1_comparisons_cost_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComparisonCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_ComparisonCost_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_nearby_start_v1_comparisons_nearby__trip_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_NearbyStart_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_newest_comparison_v1_comparisons_newest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_Union_ComparisonOut__NoneType__"];
+                };
+            };
+        };
+    };
+    get_comparison_v1_comparisons__comparison_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_ComparisonOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    track_week_v1_comparisons__comparison_id__trips_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comparison_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackWeek"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_TrackedWeek_"];
                 };
             };
             /** @description Validation Error */
