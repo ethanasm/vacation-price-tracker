@@ -1,3 +1,4 @@
+import { keepWayBack, wayBackFrom } from "@/lib/way-back";
 import {
   act,
   cleanup,
@@ -231,7 +232,9 @@ describe("the Best Week Finder", () => {
   it("saves the shown dates as a trip and opens it", async () => {
     calls.track.mockResolvedValue({ trip_id: "t7", created: true });
     await open();
+    keepWayBack("c1", "https://pinpoints.ethanasm.me/?fly=BOS");
     await press("Track Sep 12–20");
+    expect(wayBackFrom("t7")).toBe("https://pinpoints.ethanasm.me/?fly=BOS");
     expect(calls.track).toHaveBeenCalledWith(
       "c1",
       expect.objectContaining({

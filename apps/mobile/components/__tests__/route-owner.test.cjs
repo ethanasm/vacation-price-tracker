@@ -47,7 +47,7 @@ Module._load = function patched(request, ...rest) {
 };
 const at = path.resolve(__dirname, '../journeys/form-store.ts');
 const textStorage = { read: async () => null, write: async () => undefined, remove: async () => undefined };
-require.cache[at] = { id: at, filename: at, loaded: true, exports: { textStorage, formStore: { forget: async () => undefined } } };
+require.cache[at] = { id: at, filename: at, loaded: true, exports: { textStorage, formStore: { forget: async () => undefined }, wayBackStore: { forget: async () => undefined } } };
 
 const { routeStore } = require('../journeys/route-store.ts');
 const Layout = require('../../app/_layout.tsx').default;

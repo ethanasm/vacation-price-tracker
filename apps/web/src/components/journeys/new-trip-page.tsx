@@ -61,6 +61,7 @@ import {
   inTheWay,
 } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
+import { keepWayBack, passWayBack } from "@/lib/way-back";
 import styles from "./journeys.module.css";
 import { PinpointsEnded } from "./pinpoints-trip";
 
@@ -420,12 +421,14 @@ function Builder({
       if (!saved) {
         if (confirmation.current?.of !== form)
           confirmation.current = { of: form, key: crypto.randomUUID() };
-        await api.drafts.create(
+        const made = await api.drafts.create(
           arrival
             ? { ...payload, source: arrival.source, expires_at: new Date(arrival.until).toISOString() }
             : { ...payload, source: "vpt", continues: draft?.trip_id ?? ended },
           confirmation.current.key,
         );
+        if (arrival) keepWayBack(made.trip_id, arrival.back || PINPOINTS_URL);
+        else passWayBack(draft?.trip_id ?? ended, made.trip_id);
       }
       saveForm(userId, null);
       router.push("/trips/review");
@@ -838,7 +841,8 @@ function Builder({
                 : readDraft(windowSearch(trip), null, today)
             }
             runLabel="Compare dates"
-            onStarted={() => {
+            onStarted={(comparison) => {
+              if (arrival) keepWayBack(comparison.id, arrival.back || PINPOINTS_URL);
               saveForm(userId, null);
               router.push("/trips/compare");
             }}

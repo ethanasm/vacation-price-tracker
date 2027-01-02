@@ -40,12 +40,14 @@ const fake = (file, exports) => {
 fake('../../lib/api/provider.tsx', { useApiClient: () => api });
 const { createTripFormStore } = require('../../lib/trip-form-store.ts');
 const kept = new Map();
-const formStore = createTripFormStore({
+const textStorage = {
   read: async (key) => kept.get(key) ?? null,
   write: async (key, value) => void kept.set(key, value),
   remove: async (key) => void kept.delete(key),
-});
-fake('../journeys/form-store.ts', { formStore });
+};
+const formStore = createTripFormStore(textStorage);
+const { createWayBackStore } = require('../../lib/way-back.ts');
+fake('../journeys/form-store.ts', { formStore, wayBackStore: createWayBackStore(textStorage) });
 
 const { it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');

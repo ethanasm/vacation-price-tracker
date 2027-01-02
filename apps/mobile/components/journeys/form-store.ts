@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { createTripFormStore, type TextStorage } from '@/lib/trip-form-store';
+import { createWayBackStore } from '@/lib/way-back';
 
 /** The browser build has no secure storage. */
 const browser: TextStorage = {
@@ -16,3 +17,4 @@ const phone: TextStorage = {
 
 export const textStorage = Platform.OS === 'web' ? browser : phone;
 export const formStore = createTripFormStore(textStorage);
+export const wayBackStore = createWayBackStore(textStorage);
