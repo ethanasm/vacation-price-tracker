@@ -18,6 +18,7 @@ from app.services import accounts, guards
 from app.services.excluded_offers import load_trip_exclusions
 from app.services.purchases import has_side_to_track
 from app.services.temporal import start_refresh_all_workflow, trigger_price_check_workflow
+from app.services.trip_drafts import NOT_A_DRAFT
 from app.tools.base import BaseTool
 
 
@@ -145,7 +146,7 @@ class RefreshTripPricesTool(BaseTool):
         user_uuid = uuid.UUID(user_id)
 
         # Get trip and validate ownership
-        result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid))
+        result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid, NOT_A_DRAFT))
         trip = result.scalars().first()
 
         if not trip:

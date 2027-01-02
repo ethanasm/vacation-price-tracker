@@ -88,6 +88,20 @@ async def test_expire_past_trips_returns_rowcount_and_commits(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_expired_drafts_that_cannot_be_deleted_ask_for_a_look_but_stop_nothing(monkeypatch, caplog):
+    monkeypatch.setattr(trips_activity, "AsyncSessionLocal", lambda: DummySessionManager(DummySession([], rowcount=3)))
+
+    async def down(_session):
+        raise OSError("db down")
+
+    monkeypatch.setattr(trips_activity, "purge_expired", down)
+    with caplog.at_level("WARNING"):
+        assert await trips_activity.expire_past_trips() == 3
+    [line] = [record for record in caplog.records if getattr(record, "event", "") == "trip_draft.purge_failed"]
+    assert line.alert == "action"
+
+
+@pytest.mark.asyncio
 async def test_get_active_trips(monkeypatch):
     trip_ids = [uuid.uuid4(), uuid.uuid4()]
     session = DummySession([(trip_id, date(2027, 12, 1)) for trip_id in trip_ids])

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
 from app.services.temporal import cancel_workflows, trip_workflow_ids
+from app.services.trip_drafts import NOT_A_DRAFT
 from app.tools.base import BaseTool
 
 
@@ -60,7 +61,7 @@ class DeleteTripTool(BaseTool):
 
         # Get trip with user ownership check
         result = await db.execute(
-            select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid)
+            select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid, NOT_A_DRAFT)
         )
         trip = result.scalars().first()
         if not trip:

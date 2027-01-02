@@ -22,6 +22,11 @@ from app.routers import trip_drafts as routes
 from app.routers import trip_legs as legs_module
 from app.routers import trips as trips_module
 from app.services import accounts, capacity, trip_drafts
+from app.tools.delete_trip import DeleteTripTool
+from app.tools.get_trip_details import GetTripDetailsTool
+from app.tools.pause_resume import PauseTripTool, ResumeTripTool
+from app.tools.set_notification import SetNotificationTool
+from app.tools.trigger_refresh import RefreshTripPricesTool
 from sqlalchemy import func, select
 
 from tests.test_models import set_test_timestamps
@@ -40,8 +45,9 @@ async def api(client_with_csrf, mock_redis, monkeypatch, test_session):
     checks, running = AsyncMock(), AsyncMock(return_value=False)
     for module in (trips_module, legs_module, routes):
         monkeypatch.setattr(module, "trigger_price_check_workflow", checks)
-    for module in (trips_module, trip_drafts, routes):
+    for module in (trips_module, trip_drafts):
         monkeypatch.setattr(module, "price_check_running", running)
+    monkeypatch.setattr(routes, "redis_client", mock_redis)
     monkeypatch.setattr(routes, "cancel_workflows", AsyncMock(return_value=0))
     client_with_csrf.checks, client_with_csrf.running = checks, running
     await set_feature_flag(test_session, FeatureFlags.JOURNEYS_V2, True)
@@ -167,6 +173,44 @@ async def test_a_check_that_did_not_start_can_be_asked_for_again(api):
     assert api.checks.await_count == 2
 
 
+async def test_asking_again_follows_the_rules_of_any_refresh(api, test_session, mock_redis):
+    draft = _draft(api)
+    url = f"{URL}/{draft['trip_id']}/check"
+    await _price(test_session, draft["trip_id"])
+    api.checks.reset_mock()
+    mock_redis.set.return_value = None
+    assert api.post(url).status_code == 429
+    mock_redis.set.return_value = True
+    await set_feature_flag(test_session, FeatureFlags.MANUAL_REFRESH, False)
+    await test_session.commit()
+    assert api.post(url).status_code == 503
+    api.checks.assert_not_awaited()
+    await set_feature_flag(test_session, FeatureFlags.MANUAL_REFRESH, True)
+    await test_session.commit()
+    assert api.post(url).status_code == 200
+    api.checks.assert_awaited_once()
+
+
+async def test_old_prices_never_answer_for_new_dates(api, test_session):
+    draft = _draft(api)
+    url = f"{URL}/{draft['trip_id']}"
+    await _price(test_session, draft["trip_id"], datetime.now(UTC))
+    api.checks.side_effect = PriceCheckWorkflowStartFailed()
+    moved = _form(depart_date=str(GO + timedelta(days=1)))
+    assert api.put(url, json=moved).json()["data"]["check"] == "failed"
+    api.checks.side_effect = None
+    api.checks.reset_mock()
+    assert api.post(f"{url}/track", json={}).status_code == 200
+    api.checks.assert_awaited_once()
+
+
+async def test_a_new_picks_check_is_followed_too(api, test_session):
+    draft = _draft(api)
+    await _price(test_session, draft["trip_id"])
+    api.running.return_value = True
+    assert api.get(URL).json()["data"]["check"] == "running"
+
+
 async def test_without_searches_left_the_draft_says_so(api, monkeypatch):
     monkeypatch.setattr(accounts, "may_start_check", AsyncMock(return_value=False))
     assert _draft(api)["check"] == "not_started"
@@ -252,6 +296,18 @@ async def test_an_edit_keeps_the_picks_it_does_not_change(api, test_session, cha
         assert response.json()["data"]["check"] == "done"
         detail = api.get(f"/v1/trips/{draft['trip_id']}").json()["data"]["trip"]
         assert (detail["legs"][0]["picked_key"], detail["picked_hotel"]["name"]) == (LUFTHANSA, "Platzl Hotel")
+
+
+async def test_an_unchanged_edit_asks_again_when_its_prices_are_old(api, test_session):
+    draft = _draft(api)
+    row = await test_session.get(TripDraft, uuid.UUID(draft["trip_id"]))
+    row.searched_at = NOW - timedelta(hours=9)
+    await _price(test_session, draft["trip_id"], NOW - timedelta(hours=8))
+    await _pick(test_session, draft["trip_id"])
+    api.checks.reset_mock()
+    assert api.put(f"{URL}/{draft['trip_id']}", json=_form()).json()["data"]["check"] == "running"
+    api.checks.assert_awaited_once()
+    assert await _picks(test_session, draft["trip_id"]) == (LUFTHANSA, "Platzl Hotel")
 
 
 async def test_prices_for_other_travelers_are_forgotten(api, test_session):
@@ -354,6 +410,7 @@ async def test_someone_elses_trip_is_never_paused(trial, test_session):
 async def test_a_taken_name_gets_a_number_and_old_prices_a_check(api, test_session):
     await _munich(test_session, api.user_id)
     draft = _draft(api, name="Munich")
+    (await test_session.get(TripDraft, uuid.UUID(draft["trip_id"]))).searched_at = NOW - timedelta(hours=9)
     await _price(test_session, draft["trip_id"], datetime.now(UTC) - timedelta(hours=8))
     api.checks.reset_mock()
     url = f"{URL}/{draft['trip_id']}/track"
@@ -369,6 +426,22 @@ async def test_a_running_check_is_not_started_twice(api):
     api.checks.assert_not_awaited()
 
 
+async def test_a_trip_that_is_no_draft_and_not_tracked_is_refused(api, test_session):
+    munich = await _munich(test_session, api.user_id)
+    munich.status = TripStatus.PAUSED
+    await test_session.commit()
+    assert api.post(f"{URL}/{munich.id}/track", json={}).status_code == 404
+
+
+async def test_a_name_taken_in_the_same_moment_is_a_refusal(api, test_session, monkeypatch):
+    await _munich(test_session, api.user_id)
+    draft = _draft(api)
+    monkeypatch.setattr(routes, "_free_name", AsyncMock(return_value="Munich"))
+    assert api.post(f"{URL}/{draft['trip_id']}/track", json={}).status_code == 409
+    test_session.expire_all()
+    assert api.get(URL).json()["data"]["trip_id"] == draft["trip_id"]
+
+
 # --- Around it -------------------------------------------------------------------------
 
 
@@ -378,6 +451,14 @@ async def test_a_draft_is_changed_only_by_its_own_routes(api, test_session):
     assert api.patch(f"/v1/trips/{trip_id}/status", json={"status": "active"}).status_code == 404
     bought = {"kind": "flight", "price": "900", "purchased_on": str(date.today()), "label": "LH 459"}
     assert api.post(f"/v1/trips/{trip_id}/purchases", json=bought).status_code == 404
+
+
+async def test_the_assistant_does_not_touch_a_draft(api, test_session):
+    trip_id = _draft(api)["trip_id"]
+    tools = (SetNotificationTool, PauseTripTool, ResumeTripTool, DeleteTripTool, RefreshTripPricesTool, GetTripDetailsTool)
+    for tool in tools:
+        answer = await tool().execute({"trip_id": trip_id, "threshold_value": 900}, str(api.user_id), test_session)
+        assert not answer.success and "not found" in answer.error.lower(), tool.__name__
 
 
 async def test_deleting_every_trip_takes_the_draft_too(api, test_session):

@@ -48,6 +48,7 @@ search_key=stub BASELINE_LIVE=
 case " $* " in *" --live "*) search_key=${SEARCHAPI_KEY:?--live needs the real key} BASELINE_LIVE=1 ;; esac
 # Set here, over anything in the shell or an .env file: only --live keeps a real key, SearchApi's.
 export ENVIRONMENT=e2e SECRET_KEY=baseline-secret-key-that-is-long-enough GOOGLE_CLIENT_ID=x GOOGLE_CLIENT_SECRET=x
+export RATE_LIMIT_PER_MINUTE=1000  # The scenarios take a minute here, not a day.
 export DATABASE_URL="postgresql+asyncpg://postgres@127.0.0.1:$pg/postgres" REDIS_URL="unix://$work/redis.sock?db=0"
 export TEMPORAL_ADDRESS="127.0.0.1:$temporal_port" TEMPORAL_TASK_QUEUE=baseline
 export BASELINE_LIVE SEARCHAPI_KEY="$search_key" GROQ_API_KEY=stub RESEND_API_KEY=stub EMAIL_FROM=vpt@baseline.test EMAIL_PHYSICAL_ADDRESS=x

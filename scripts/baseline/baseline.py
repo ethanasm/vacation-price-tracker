@@ -696,6 +696,25 @@ async def reviewed(web: Traveler, phone: Traveler, old_trip: str) -> None:
     await web.call("PATCH", f"/trips/{trip_id}/status", status="paused")
     await web.call("PATCH", f"/trips/{old_trip}/status", status="active")
 
+    rest = await statuses()
+    short = {**{key: form[key] for key in form if key not in ("return_date", "hotel_prefs")}, "is_round_trip": False}
+    for _ in range(3):
+        spare = (await web.call("POST", "/trip-drafts", **{**short, "name": "Race", "track_hotels": False}))["trip_id"]
+        track = web.call("POST", f"/trip-drafts/{spare}/track", pause_trip_id=old_trip)
+        answers = await asyncio.gather(
+            track, phone.call("DELETE", f"/trip-drafts/{spare}"), return_exceptions=True
+        )
+        if isinstance(answers[0], BaseException):
+            if ": 404" not in str(answers[0]) or await statuses() != rest:
+                raise AssertionError(f"Discarding first broke something: {answers}")
+            continue
+        names = {trip["id"]: trip["status"] for trip in await phone.call("GET", "/trips")}
+        if [names.get(spare), names[old_trip]] != ["active", "paused"]:
+            raise AssertionError(f"Discarding lost the trip just tracked: {answers} {names}")
+        await web.call("DELETE", f"/trips/{spare}")
+        await web.call("PATCH", f"/trips/{old_trip}/status", status="active")
+    expect("discarding while another device tracks loses nothing", await statuses(), rest)
+
 
 async def reminders(temporal: Client) -> None:
     """Fire the five-minute schedule once and wait for its run."""

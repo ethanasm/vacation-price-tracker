@@ -60,18 +60,28 @@ async def newest_check(session: AsyncSession, trip_id: uuid.UUID) -> datetime | 
     return aware(found) if found is not None else None
 
 
+async def answered_at(session: AsyncSession, draft: TripDraft) -> datetime | None:
+    """When the draft as it is now was priced. None while its newest prices are for what it was before."""
+    if draft.searched_at is None or draft.start_failed:
+        return None
+    checked = await newest_check(session, draft.trip_id)
+    return checked if checked is not None and checked > aware(draft.searched_at) else None
+
+
 async def check_state(session: AsyncSession, draft: TripDraft, now: datetime) -> CheckState:
-    """Where the check of the draft as it is now stands."""
+    """Where the check of the draft as it is now stands, a new pick's included."""
     if draft.searched_at is None:
         return "not_started"
-    asked = aware(draft.searched_at)
+    if draft.start_failed:
+        return "failed"
     # Asked before the snapshots are read: a check that has ended by now has saved its own.
     running = await price_check_running(draft.trip_id)
-    checked = await newest_check(session, draft.trip_id)
-    if checked is not None and checked > asked:
+    if running:
+        return "running"
+    if await answered_at(session, draft) is not None:
         return "done"
-    patience = {True: None, False: _STARTING, None: _LONGEST_CHECK}[running]
-    return "running" if patience is None or now - asked <= patience else "failed"
+    patience = _STARTING if running is False else _LONGEST_CHECK
+    return "running" if now - aware(draft.searched_at) <= patience else "failed"
 
 
 async def drop_prices(session: AsyncSession, trip_id: uuid.UUID) -> None:

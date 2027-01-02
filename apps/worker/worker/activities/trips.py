@@ -71,7 +71,11 @@ async def _delete_expired_drafts() -> None:
         async with AsyncSessionLocal() as session:
             await purge_expired(session)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Could not delete expired drafts", exc_info=exc, extra={"event": "trip_draft.purge_failed"})
+        logger.warning(
+            "Could not delete expired drafts",
+            exc_info=exc,
+            extra={"event": "trip_draft.purge_failed", "alert": "action"},
+        )
 
 
 async def _forget_old_comparisons() -> None:

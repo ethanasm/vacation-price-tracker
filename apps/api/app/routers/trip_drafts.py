@@ -4,16 +4,25 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TripStatus
-from app.core.errors import DraftExpired, DraftNotFound, NotFoundError, PriceCheckWorkflowStartFailed
+from app.core.errors import (
+    ConflictError,
+    DraftExpired,
+    DraftNotFound,
+    NotFoundError,
+    PriceCheckWorkflowStartFailed,
+    RefreshCooldown,
+)
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.deps import get_db
+from app.db.redis import redis_client
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.models.trip_draft import TripDraft
@@ -31,9 +40,9 @@ from app.routers.trips import (
 from app.schemas.base import APIResponse
 from app.schemas.trip import LegIn, NotificationPrefs, TripCreate, TripUpdate
 from app.schemas.trip_draft import DraftCreate, DraftOut, DraftTrack, DraftTracked, PausedTrip
-from app.services import accounts, capacity, trip_drafts
+from app.services import accounts, capacity, guards, trip_drafts
 from app.services.hotel_search import hotel_search_key
-from app.services.temporal import cancel_workflows, price_check_running, trigger_price_check_workflow, trip_workflow_ids
+from app.services.temporal import cancel_workflows, trigger_price_check_workflow, trip_workflow_ids
 from app.services.ticket_fares import current_searches
 
 logger = logging.getLogger(__name__)
@@ -84,6 +93,7 @@ async def _start_check(db: AsyncSession, trip: Trip, draft: TripDraft) -> None:
     """Ask for the draft's prices and commit. Without searches left for it today, it stays ``not_started``."""
     may_start = await accounts.may_start_check(db, trip.user_id)
     draft.searched_at = datetime.now(UTC) if may_start else None
+    draft.start_failed = False
     await db.commit()
     if not may_start:
         return
@@ -91,8 +101,7 @@ async def _start_check(db: AsyncSession, trip: Trip, draft: TripDraft) -> None:
         # One still running asks for the draft as it was.
         await trigger_price_check_workflow(trip.id, replace=True)
     except PriceCheckWorkflowStartFailed:
-        # Long enough ago to read as failed, so the user can try again at once.
-        draft.searched_at = datetime.now(UTC) - timedelta(hours=1)
+        draft.start_failed = True
         await db.commit()
 
 
@@ -200,7 +209,10 @@ async def edit_draft(
     db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """Save the form again. What it leaves as it was keeps its picks, and an unchanged form asks for no prices."""
+    """Save the form again. What it leaves as it was keeps its picks.
+
+    An unchanged form asks for no prices, unless the last ones are old or never came.
+    """
     user_id = uuid.UUID(current_user.id)
     await accounts.hold_room_for_draft(db, user_id)
     trip, draft = await _find(db, user_id, trip_id)
@@ -215,11 +227,21 @@ async def edit_draft(
         draft.expires_at = trip_drafts.ends_at(draft.source, datetime.now(UTC), None)
     if flights_after != flights_before and flights_before is not None:
         await trip_drafts.drop_prices(db, trip.id)
-    if edit.needs_recheck or (flights_before, hotel_before) != (flights_after, hotel_after):
+    changed = edit.needs_recheck or (flights_before, hotel_before) != (flights_after, hotel_after)
+    if changed or not await _is_priced(db, draft):
         await _start_check(db, trip, draft)
     else:
         await db.commit()
     return APIResponse(data=await _describe(db, trip, draft))
+
+
+async def _is_priced(db: AsyncSession, draft: TripDraft) -> bool:
+    """Whether the draft as it is now has new enough prices, or is getting them."""
+    now = datetime.now(UTC)
+    if await trip_drafts.check_state(db, draft, now) == "running":
+        return True
+    priced = await trip_drafts.answered_at(db, draft)
+    return priced is not None and now - priced < trip_drafts.FRESH
 
 
 @router.post("/{trip_id}/check", response_model=APIResponse[DraftOut])
@@ -229,8 +251,16 @@ async def check_again(
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Ask for the draft's prices again after a check that failed or found none."""
-    trip, draft = await _find(db, uuid.UUID(current_user.id), trip_id)
-    if await trip_drafts.check_state(db, draft, datetime.now(UTC)) != "running":
+    user_id = uuid.UUID(current_user.id)
+    await accounts.hold_owner(db, user_id)
+    trip, draft = await _find(db, user_id, trip_id)
+    state = await trip_drafts.check_state(db, draft, datetime.now(UTC))
+    if state != "running":
+        await guards.require_manual_refresh(db, await accounts.billing_subject(db, user_id, current_user.email))
+        # One that ended found what there was to find, so the next has to wait like any trip's.
+        wait = await guards.claim_trip_cooldown(redis_client, trip_id) if state == "done" else None
+        if wait is not None:
+            raise RefreshCooldown(wait)
         await _start_check(db, trip, draft)
     return APIResponse(data=await _describe(db, trip, draft))
 
@@ -243,6 +273,8 @@ async def discard_draft(
 ):
     """Forget the draft. Saved trips stay as they are."""
     user_id = uuid.UUID(current_user.id)
+    # Once another device has tracked it, there is no draft to forget.
+    await accounts.hold_owner(db, user_id)
     owned = select(TripDraft.trip_id).where(TripDraft.trip_id == trip_id, TripDraft.user_id == user_id)
     if (await db.execute(owned)).first() is None:
         raise DraftNotFound()
@@ -272,9 +304,12 @@ async def track_draft(
         raise DraftNotFound()
     other = await _owned(db, user_id, payload.pause_trip_id) if payload.pause_trip_id else None
     if await db.get(TripDraft, trip_id) is None:
+        if trip.status not in accounts.CHECKED:
+            raise DraftNotFound()
         return APIResponse(data=_tracked(trip, other, created=False))
     _, draft = await _find(db, user_id, trip_id)
 
+    priced = await _is_priced(db, draft)
     room = await capacity.measure(db, user_id)
     if other is not None and other.id != trip.id and other.status in accounts.CHECKED:
         other.status = TripStatus.PAUSED
@@ -286,10 +321,17 @@ async def track_draft(
     db.add(NotificationRule(trip_id=trip.id, **alert.model_dump()))
     source = draft.source
     await db.delete(draft)
-    await room.check()
-    await db.commit()
+    try:
+        await room.check()
+        await db.commit()
+    except IntegrityError as exc:
+        # Another trip took the name meanwhile.
+        await db.rollback()
+        raise ConflictError("The trip could not be saved. Try again.") from exc
 
-    await _check_if_old(db, trip)
+    if not priced and await accounts.may_start_check(db, trip.user_id):
+        await _start_check_quietly(trip.id)
+        await _start_cooldown_quietly(trip.id)
     logger.info(
         "Tracked a reviewed trip",
         extra={
@@ -307,14 +349,3 @@ async def _owned(db: AsyncSession, user_id: uuid.UUID, trip_id: uuid.UUID) -> Tr
 def _tracked(trip: Trip, other: Trip | None, *, created: bool) -> DraftTracked:
     paused = PausedTrip(id=other.id, name=other.name) if other is not None and other.status == TripStatus.PAUSED else None
     return DraftTracked(trip_id=trip.id, name=trip.name, created=created, paused=paused)
-
-
-async def _check_if_old(db: AsyncSession, trip: Trip) -> None:
-    """Start a check unless the review's prices are still new, or one is running."""
-    checked = await trip_drafts.newest_check(db, trip.id)
-    if checked is not None and datetime.now(UTC) - checked < trip_drafts.FRESH:
-        return
-    if await price_check_running(trip.id) or not await accounts.may_start_check(db, trip.user_id):
-        return
-    await _start_check_quietly(trip.id)
-    await _start_cooldown_quietly(trip.id)

@@ -28,5 +28,7 @@ class TripDraft(SQLModel, table=True):
     notification: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
     #: When prices were last asked for. Empty when they could not be.
     searched_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    #: The check asked for then never started.
+    start_failed: bool = Field(default=False, nullable=False)
     created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, index=True))

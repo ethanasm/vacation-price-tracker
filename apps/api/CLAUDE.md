@@ -619,7 +619,8 @@ pick and hotel-pick routes work on it and its picks are on the server for every 
 
 - **Everything that lists or counts trips adds `NOT_A_DRAFT`.** A new such query must too. Edits, status changes and
   purchases of a draft are refused outside its own routes.
-- **An edit that changes nothing keeps the picks and sends no search** (`PUT`). Picks go only when what they were
+- **An edit that changes nothing keeps the picks and sends no search** (`PUT`), unless the last prices are over six
+  hours old or never came. Picks go only when what they were
   picked from changes: a flight's route or day, or the hotel's city. Other travelers, cabins or airlines drop the
   old prices and keep the picks; one that is not sold any more reads `pick_not_found`, and the app asks.
 - **`POST /{id}/track` checks the draft first and saves everything at once.** With `pause_trip_id` it pauses that trip

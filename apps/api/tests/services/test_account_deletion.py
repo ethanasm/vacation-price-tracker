@@ -39,7 +39,7 @@ from app.models import (
 from app.models.week_comparison import WeekComparison
 from app.services import account_deletion, temporal
 from app.tools.delete_trip import DeleteTripTool
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlmodel import SQLModel
 
 USER_OWNED_MODELS = (
@@ -404,6 +404,8 @@ async def test_deleting_a_trip_cancels_its_work_only(client_with_csrf, test_sess
     _authorize(client_with_csrf, user)
 
     if way == "chat":
+        # The assistant doesn't touch a trip that is still being reviewed.
+        await test_session.execute(delete(TripDraft).where(TripDraft.trip_id == trip_id))
         assert (await DeleteTripTool().execute({"trip_id": str(trip_id)}, str(user_id), test_session)).success
     else:
         path = f"/v1/trips/{trip_id}" if way == "one" else "/v1/trips"
