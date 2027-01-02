@@ -124,14 +124,14 @@ const costed = async () => {
   await wait(270);
   await wait(15);
 };
-async function show(tripId = null, [width, height, fontScale = 1] = [390, 844]) {
+async function show(tripId = null, [width, height, fontScale = 1] = [390, 844], scrollTo = () => {}) {
   RN.useWindowDimensions = () => ({ width, height, scale: 2, fontScale });
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 1 }, mutations: { gcTime: 0 } } });
   let tree;
   await TestRenderer.act(async () => {
     tree = TestRenderer.create(
       React.createElement(QueryClientProvider, { client }, React.createElement(ThemeProvider, null, React.createElement(CompareGate, { tripId }))),
-      { createNodeMock: () => ({ measureInWindow: () => {}, measureLayout: () => {}, scrollTo: () => {} }) },
+      { createNodeMock: () => ({ measureInWindow: () => {}, measureLayout: () => {}, scrollTo }) },
     );
   });
   shown.push({ tree, client });
@@ -147,6 +147,13 @@ async function show(tripId = null, [width, height, fontScale = 1] = [390, 844]) 
       await TestRenderer.act(async () => void host(id)[0].props.onPress());
       await wait(5);
     },
+    press: async (label) => {
+      const [button] = tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === label);
+      await TestRenderer.act(async () => void button.props.onPress());
+    },
+    find: (test) => tree.root.find((n) => typeof n.type === 'string' && test(n)),
+    layout: async (id, across) =>
+      TestRenderer.act(async () => void host(id)[0].props.onLayout({ nativeEvent: { layout: { width: across } } })),
   };
 }
 
@@ -325,4 +332,34 @@ it('asks again about a search that is refused for now', async () => {
   await page.tap('retry-cost');
   await wait(15);
   assert.match(page.text('compare-cost'), /Uses 1 comparison/);
+});
+
+it('says the month it turned to, and shows a picked Saturday whole on a narrow phone', async () => {
+  const said = [];
+  const moved = [];
+  const announce = RN.AccessibilityInfo.announceForAccessibility;
+  RN.AccessibilityInfo.announceForAccessibility = (words) => said.push(words);
+  const weekday = (date) => new Date(`${date}T12:00:00Z`).getUTCDay();
+  const saturday = [40, 41, 42, 43, 44, 45, 46].map(day).find((date) => weekday(date) === 6);
+  const base = comparison();
+  const late = { depart: saturday, back: addDays(saturday, 8), total: '3000', status: 'estimated' };
+  api.comparisons.newest = async () => ({ ...base, result: { ...base.result, days: [...base.result.days, late] } });
+  const page = await show(null, [320, 568], (to) => moved.push(to.x));
+  await page.tap('unfold-calendar');
+  await page.layout('calendar-body', 288);
+  while (page.host(`day-${saturday}`).length === 0) await page.press('Next month');
+  assert.match(said.at(-1), /^[A-Z][a-z]+ \d{4}$/);
+  await page.tap(`day-${saturday}`);
+  assert.equal(moved.at(-1), 44);
+  const title = page.find((n) => n.props.accessibilityRole === 'header' && n.props.accessibilityLiveRegion === 'polite');
+  assert.equal(title.props.children, said.at(-1));
+  // Scrolled there, the Saturday needs no move. Folded and opened again, the days start from the left.
+  page.host('calendar-days')[0].props.onScroll({ nativeEvent: { contentOffset: { x: 60 } } });
+  await page.layout('calendar-body', 280);
+  assert.equal(moved.at(-1), 60);
+  await page.tap('unfold-calendar');
+  await page.tap('unfold-calendar');
+  await page.layout('calendar-body', 288);
+  assert.equal(moved.at(-1), 44);
+  RN.AccessibilityInfo.announceForAccessibility = announce;
 });

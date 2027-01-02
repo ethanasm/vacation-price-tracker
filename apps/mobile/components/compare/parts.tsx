@@ -112,11 +112,14 @@ export function Head({
   size,
   tile = 28,
   right,
+  live,
 }: {
   icon: LucideIcon;
   children: string;
   size: number;
   tile?: number;
+  /** Android reads it out when it changes. */
+  live?: boolean;
   right?: React.ReactNode;
 }): React.JSX.Element {
   const c = useTheme().tokens.color;
@@ -126,7 +129,14 @@ export function Head({
         <View style={[styles.tile, { width: tile, height: tile, backgroundColor: c.sign }]}>
           <Icon size={18} color={c.signInk} />
         </View>
-        <T size={size} weight={800} tracking={-0.02} accessibilityRole="header" style={styles.shrink}>
+        <T
+          size={size}
+          weight={800}
+          tracking={-0.02}
+          accessibilityRole="header"
+          accessibilityLiveRegion={live ? 'polite' : undefined}
+          style={styles.shrink}
+        >
           {children}
         </T>
       </View>

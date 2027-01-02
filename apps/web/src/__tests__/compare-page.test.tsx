@@ -9,8 +9,9 @@ import {
 } from "@testing-library/react";
 import NearbyDatesPage from "@/app/trips/[tripId]/nearby/page";
 import BestWeekPage from "@/app/trips/compare/page";
+import { DepartureCalendar } from "@/components/compare/calendar";
 import { CompareGate } from "@/components/compare/compare-gate";
-import { POLL_MS } from "@/lib/compare";
+import { type ComparisonSearch, POLL_MS } from "@/lib/compare";
 import { logClientEvent } from "@/lib/telemetry";
 
 const push = jest.fn();
@@ -277,7 +278,12 @@ describe("the Best Week Finder", () => {
       new ApiError(409, "Full", "Full.", undefined, { pausingHelps: true }),
     );
     await open();
-    for (const name of ["Edit search", "Price details", "How it works", "Track Sep 12–20"]) {
+    for (const name of [
+      "Edit search",
+      "Price details",
+      "How it works",
+      "Track Sep 12–20",
+    ]) {
       await press(name);
       await press("Close", await screen.findByRole("dialog"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -372,7 +378,9 @@ describe("the Best Week Finder", () => {
   });
 
   it("sends every choice in the form, and keeps the days when dates turn exact", async () => {
-    calls.start.mockRejectedValue(new ApiError(409, "Busy", "You're already comparing dates."));
+    calls.start.mockRejectedValue(
+      new ApiError(409, "Busy", "You're already comparing dates."),
+    );
     await open();
     await press("Edit search");
     const change = (label: string, value: string) =>
@@ -388,7 +396,9 @@ describe("the Best Week Finder", () => {
     fireEvent.click(screen.getByLabelText("Include basic fares"));
     fireEvent.click(screen.getByLabelText("Include travel agencies"));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Compare dates" })).toBeEnabled(),
+      expect(
+        screen.getByRole("button", { name: "Compare dates" }),
+      ).toBeEnabled(),
     );
     await press("Compare dates");
     expect(calls.start).toHaveBeenCalledWith(
@@ -421,7 +431,9 @@ describe("the Best Week Finder", () => {
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "VIE" } });
     fireEvent.blur(screen.getByLabelText("To"));
     await waitFor(() =>
-      expect(screen.getByLabelText("Hotel")).toHaveDisplayValue("Sample up to 3 hotels"),
+      expect(screen.getByLabelText("Hotel")).toHaveDisplayValue(
+        "Sample up to 3 hotels",
+      ),
     );
   });
 
@@ -430,11 +442,15 @@ describe("the Best Week Finder", () => {
     await open();
     await press("Edit search");
     await waitFor(() =>
-      expect(screen.getByTestId("compare-cost")).toHaveTextContent("Check your connection"),
+      expect(screen.getByTestId("compare-cost")).toHaveTextContent(
+        "Check your connection",
+      ),
     );
     await press("Try again");
     await waitFor(() =>
-      expect(screen.getByTestId("compare-cost")).toHaveTextContent("Uses 1 comparison"),
+      expect(screen.getByTestId("compare-cost")).toHaveTextContent(
+        "Uses 1 comparison",
+      ),
     );
   });
 
@@ -449,10 +465,9 @@ describe("the Best Week Finder", () => {
     calls.newest.mockResolvedValue(two);
     await open();
     await press("Departure calendar");
-    expect(screen.getByRole("button", { name: "Departure calendar" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(
+      screen.getByRole("button", { name: "Departure calendar" }),
+    ).toHaveAttribute("aria-expanded", "true");
     await press("Next month");
     expect(screen.getByText("October 2027")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
@@ -490,6 +505,91 @@ describe("the Best Week Finder", () => {
         }),
       ),
     );
+  });
+
+  it("keeps the focus on a working arrow at the first and last month", async () => {
+    const three = made();
+    for (const depart of ["2027-10-02", "2027-11-02"])
+      three.result.days.push({
+        depart,
+        back: depart.replace("-02", "-10"),
+        total: "3000",
+        status: "estimated",
+      });
+    calls.newest.mockResolvedValue(three);
+    await open();
+    await press("Departure calendar");
+    const arrow = (name: string) => screen.getByRole("button", { name });
+    arrow("Next month").focus();
+    await press("Next month");
+    expect(arrow("Next month")).toHaveFocus();
+    await press("Next month");
+    expect(arrow("Next month")).toBeDisabled();
+    expect(arrow("Previous month")).toHaveFocus();
+    await press("Previous month");
+    await press("Previous month");
+    expect(arrow("Next month")).toHaveFocus();
+    // A press that never had the focus, as in Safari, doesn't take it.
+    act(() => arrow("Next month").blur());
+    await press("Next month");
+    await press("Next month");
+    expect(document.body).toHaveFocus();
+    // A held key turns one month only.
+    expect(
+      fireEvent.keyDown(arrow("Previous month"), {
+        key: "Enter",
+        repeat: true,
+      }),
+    ).toBe(false);
+    expect(fireEvent.keyDown(arrow("Previous month"), { key: "Enter" })).toBe(
+      true,
+    );
+  });
+
+  it("keeps the focus when new prices move the pick to the last month", () => {
+    const { search } = made();
+    const days = ["2027-09-10", "2027-10-02"].map((depart) => ({
+      depart,
+      back: depart,
+      total: 3000,
+      state: "estimate" as const,
+      week: null,
+    }));
+    const calendar = (selected: string) => (
+      <DepartureCalendar
+        days={days}
+        search={search as ComparisonSearch}
+        selected={selected}
+        onPick={jest.fn()}
+      />
+    );
+    const { rerender } = render(calendar("2027-09-10"));
+    screen.getByRole("button", { name: "Next month" }).focus();
+    rerender(calendar("2027-10-02"));
+    expect(
+      screen.getByRole("button", { name: "Previous month" }),
+    ).toHaveFocus();
+  });
+
+  it("scrolls the days, not the page, until a day reached by keyboard or picked shows whole", async () => {
+    await open();
+    await press("Departure calendar");
+    const day = screen.getByRole("button", { name: /^Sep 11, Estimate/ });
+    const days = day.closest(".scroller") as HTMLElement;
+    const box = (left: number, right: number) => () =>
+      ({ left, right }) as DOMRect;
+    days.getBoundingClientRect = box(12, 308);
+    days.scrollLeft = 0;
+    day.getBoundingClientRect = box(304, 348);
+    const visible = jest.spyOn(day, "matches").mockReturnValue(false);
+    fireEvent.focus(day);
+    expect(days.scrollLeft).toBe(0);
+    visible.mockReturnValue(true);
+    fireEvent.focus(day);
+    expect(days.scrollLeft).toBe(46);
+    day.getBoundingClientRect = box(-10, 34);
+    await act(async () => fireEvent.click(day));
+    expect(days.scrollLeft).toBe(18);
   });
 
   it("starts with the question when there is no comparison", async () => {
@@ -585,7 +685,9 @@ describe("while it runs", () => {
 describe("Nearby dates", () => {
   it("has its own address, and so has the Best Week Finder", async () => {
     await act(async () => {
-      render(await NearbyDatesPage({ params: Promise.resolve({ tripId: "t1" }) }));
+      render(
+        await NearbyDatesPage({ params: Promise.resolve({ tripId: "t1" }) }),
+      );
     });
     expect(calls.nearby).toHaveBeenCalledWith("t1");
     cleanup();

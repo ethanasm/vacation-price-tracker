@@ -56,3 +56,12 @@ export function compareLayout({
     },
   };
 }
+
+/** Where a sideways list has to stand for all of one thing in it to show, moving no more than it must. */
+export function offsetToShow(
+  { from, size }: { from: number; size: number },
+  { offset, width }: { offset: number; width: number },
+): number {
+  if (from + size > offset + width) return from + size - width;
+  return Math.min(offset, from);
+}
