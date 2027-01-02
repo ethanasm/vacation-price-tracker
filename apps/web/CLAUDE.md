@@ -79,7 +79,7 @@ after a failed read, a page under `/trips` draws `PageWait`, never the old desig
 |---------|--------------|
 | `pnpm nx run web:build` | Production build |
 | `pnpm nx run web:lint` | Biome lint |
-| `pnpm nx run web:typecheck` | `tsc --noEmit` |
+| `pnpm nx run web:typecheck` | `tsc --noEmit` and web image input check |
 | `pnpm nx run web:test` | Jest |
 | `pnpm nx run web:test:coverage` | Jest with coverage (feeds SonarQube) |
 | `pnpm nx run web:dev` | HTTPS dev server (uses `./certs` if present) |
@@ -195,10 +195,11 @@ dev `server.js`). `images.unoptimized` is on and sharp is excluded from the
 trace: the only `next/image` is an unoptimized SVG. If you ever need the image
 optimizer, remove both settings in `next.config.mjs`.
 
-That image holds `apps/web` and nothing of the other apps, and `next build` checks the
-types of tests too. So never `import` from outside `apps/web`, not even in a test. A test
-can read such a file with `readFileSync`; app code can't use one at all. PR checks build
-with the whole repo there and don't notice.
+The production builder copies only the web app and workspace manifests. The Web job
+uses the same `tsc --noEmit` pass to check the list of resolved files, including tests.
+Keep imports inside `apps/web` or use installed dependencies. Tests can read a shared
+fixture at runtime with `readFileSync` if they also declare it as an Nx test input.
+This check cannot detect files read at runtime or missing production dependencies.
 
 ## Debugging the running UI
 
