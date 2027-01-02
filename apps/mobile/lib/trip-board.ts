@@ -3,7 +3,7 @@
  * rows and the comparison lists. Pure. Port of apps/web/src/lib/trip-board.ts;
  * keep the two in step.
  */
-import { type AlertPrices, alertGap, type PriceAlert } from './alert-line';
+import { type AlertPrices, alertGap, type PriceAlert, startUpper } from './alert-line';
 import { arrivalDays, buildChartSeries, durationLabel, formatMoneyString, type HotelOffer, type PriceSnapshot } from './aurora';
 import { dayNumber } from './chart-scale';
 import {
@@ -256,8 +256,7 @@ export function alertStatus(
         ? prices.hotel
         : prices.total;
   const off = Math.round(Math.abs((price ?? 0) - target));
-  if (off === 0)
-    return lead ? `${lead}at target` : 'At target';
+  if (off === 0) return startUpper(`${lead}${gap.reached ? 'at' : `just above ${formatMoney(target)}`} target`);
   return `${lead}${formatPrice(off)} ${gap.reached ? 'below' : 'above'} ${formatMoney(target)} target`;
 }
 

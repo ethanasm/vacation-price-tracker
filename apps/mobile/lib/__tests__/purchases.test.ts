@@ -86,7 +86,7 @@ describe('formatMoney', () => {
   });
 
   it('reads a non-number as zero rather than printing NaN', () => {
-    assert.equal(formatMoney('abc'), '$0');
+    assert.equal(formatMoney('abc'), '—');
   });
 });
 

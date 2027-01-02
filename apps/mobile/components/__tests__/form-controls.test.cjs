@@ -9,6 +9,7 @@ const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { DateField } = require('../aurora/date-field.tsx');
 const { DateRangeField } = require('../aurora/date-range-field.tsx');
 const { PriceAlertCard } = require('../aurora/price-alert-card.tsx');
+const { AlertLine } = require('../aurora/alert-line.tsx');
 const { AirportField } = require('../aurora/airport-field.tsx');
 const { SelectField } = require('../aurora/select-field.tsx');
 
@@ -249,5 +250,25 @@ describe('PriceAlertCard', () => {
     );
     assert.equal(r.root.findAll((n) => n.props && n.props.testID === 'trip-alert-price').length, 0);
     assert.ok(!texts(r).includes('Because'));
+  });
+});
+
+describe('AlertLine', () => {
+  it('says why a price was refused', () => {
+    const onSave = mock.fn(async () => true);
+    const trip = { alert: { threshold_type: 'trip_total', threshold_value: '185.25' }, purchases: [] };
+    const r = render(React.createElement(AlertLine, { trip, prices: { total: 200, flight: null, hotel: 200 }, onSave }));
+    assert.ok(texts(r).includes('Alert me below $185.25'));
+    TestRenderer.act(() => byTestId(r, 'alert-change').props.onPress());
+    for (const [typed, line] of [
+      ['0', 'Enter a price above $0'],
+      ['100000000', 'Enter a price up to $99,999,999'],
+      ['1,850,25', 'Enter a price like 185.25 or 185,25'],
+    ]) {
+      TestRenderer.act(() => byTestId(r, 'alert-price').props.onChangeText(typed));
+      TestRenderer.act(() => byTestId(r, 'alert-save').props.onPress());
+      assert.ok(texts(r).includes(line), line);
+    }
+    assert.equal(onSave.mock.callCount(), 0);
   });
 });

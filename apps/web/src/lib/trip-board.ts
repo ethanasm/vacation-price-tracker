@@ -3,7 +3,7 @@
  * rows and the comparison lists. Pure. The mobile app keeps a copy
  * (apps/mobile/lib/trip-board.ts); keep the two in step.
  */
-import { type AlertPrices, alertGap, type PriceAlert } from "./alert-line";
+import { type AlertPrices, alertGap, type PriceAlert, startUpper } from "./alert-line";
 import { formatMoney } from "./typed-price";
 import type { ApiHotelOffer as HotelOffer } from "./api";
 import { dayNumber } from "./chart-scale";
@@ -229,7 +229,7 @@ export function alertStatus(
         : prices.total;
   const off = Math.round(Math.abs((price ?? 0) - target));
   if (off === 0)
-    return lead ? `${lead}at target` : "At target";
+    return startUpper(`${lead}${gap.reached ? "at" : `just above ${formatMoney(target)}`} target`);
   return `${lead}${formatPrice(off)} ${gap.reached ? "below" : "above"} ${formatMoney(target)} target`;
 }
 

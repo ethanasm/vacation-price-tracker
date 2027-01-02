@@ -13,7 +13,7 @@ import type { Tracking } from './trip-board';
 import { addDaysIso, parseIsoDate } from './trip-form';
 import type { TrackedSides } from './offer-snapshot';
 import type { ChartPoint } from './aurora';
-import { formatMoney, plainPrice } from './typed-price';
+import { formatMoney, plainPrice, toCents } from './typed-price';
 
 export { formatMoney };
 
@@ -57,12 +57,6 @@ const SIDE_DONE: Record<PurchaseKind, string> = { flight: 'Flights bought', hote
 /** Trip-card chip for a bought side. */
 export function purchaseChipLabel(kind: PurchaseKind): string {
   return SIDE_DONE[kind];
-}
-
-/** Whole cents of a price, or 0 when it is not a number. */
-function toCents(value: string | number): number {
-  const n = typeof value === 'number' ? value : Number.parseFloat(value);
-  return Number.isFinite(n) ? Math.round(n * 100) : 0;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -24,10 +24,16 @@ export function typedPrice(text: string): string {
   return text.replace(/[^0-9.,]/g, '');
 }
 
+/** Whole cents of a price, or 0 when it is not a number. */
+export function toCents(value: string | number): number {
+  const n = typeof value === 'number' ? value : Number.parseFloat(value);
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
 /** `$1,488` when whole, `$1,488.50` otherwise. */
 export function formatMoney(value: string | number): string {
-  const n = typeof value === 'number' ? value : Number.parseFloat(value);
-  const cents = Number.isFinite(n) ? Math.round(n * 100) : 0;
+  if (!Number.isFinite(Number.parseFloat(String(value)))) return '—';
+  const cents = toCents(value);
   const dollars = Math.floor(cents / 100)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ',');

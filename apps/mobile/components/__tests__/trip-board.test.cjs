@@ -308,6 +308,12 @@ it('adds up the breakdown', async () => {
   assert.match(sheet, /Tracked price \$3,670/);
 });
 
+it('keeps the cents of the target in the price history', async () => {
+  const page = await show({ target: 3600.25 });
+  await page.tap('open-history');
+  assert.match(page.text('trip-sheet'), /Your target \$3,600\.25/);
+});
+
 it('reads each day of the price history by adjusting the slider', async () => {
   const page = await show();
   await page.tap('open-history');

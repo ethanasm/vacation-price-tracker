@@ -74,6 +74,10 @@ export function alertPrices(prices: AlertPrices, sides: { trackFlights: boolean;
   return partial ? { ...prices, total: null } : prices;
 }
 
+export function startUpper(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /**
  * How far the price is from the alert: '$242 below your alert'. `named` adds
  * the alert price, for places that don't show it already. Null for an alert on
@@ -92,7 +96,11 @@ export function alertGap(
   const target = named ? `your ${formatMoney(value)} alert` : 'your alert';
   const gap = Math.round(Math.abs(price - value));
   const reached = price <= value;
-  if (gap === 0) return { text: `${words.lead}${words.lead ? 'at' : 'At'} ${target}`, reached };
+  if (gap === 0) {
+    // Within half a dollar above isn't at it: no alert goes out yet.
+    const near = reached ? 'at' : 'just above';
+    return { text: startUpper(`${words.lead}${near} ${target}`), reached };
+  }
   return { text: `${words.lead}${formatUsd(gap)} ${reached ? 'below' : 'above'} ${target}`, reached };
 }
 

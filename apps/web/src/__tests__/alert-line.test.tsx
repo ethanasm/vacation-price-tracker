@@ -54,6 +54,11 @@ describe("AlertLine", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a price above $0");
     expect(screen.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
+    await user.type(screen.getByRole("textbox"), "100000000{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a price up to $99,999,999");
+    await user.clear(screen.getByRole("textbox"));
+    await user.type(screen.getByRole("textbox"), "1,850,25{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a price like 185.25 or 185,25");
     expect(onSave).not.toHaveBeenCalled();
   });
 

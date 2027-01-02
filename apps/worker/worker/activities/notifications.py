@@ -554,12 +554,17 @@ def _format_push(
         body = f"{side} for {trip_name} are now ${new_price:,.0f}"
     if threshold_value is not None and new_price <= threshold_value:
         gap = _whole(threshold_value - new_price)
-        body += f", {'at' if gap == '$0' else gap + ' below'} your {_whole(threshold_value)} alert"
+        body += f", {'at' if gap == '$0' else gap + ' below'} your {_exact(threshold_value)} alert"
     return title, f"{body}. {note or 'Tap to see the latest prices.'}"
 
 
 def _whole(value: Decimal) -> str:
     return f"${value:,.0f}"
+
+
+def _exact(value: Decimal) -> str:
+    """The price with its cents when it has any: what the user typed."""
+    return f"${value:,.2f}".removesuffix(".00")
 
 
 # Must match PRICE_DROP_CHANNEL_ID / PRICE_DROP_CATEGORY_ID in
