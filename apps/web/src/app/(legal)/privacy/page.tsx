@@ -19,6 +19,7 @@ export const dynamic = "force-dynamic";
 // clients/searchapi.py (search parameters),
 // clients/stripe.py, clients/revenuecat.py, services/billing.py (payments),
 // worker activities/notifications.py (Resend, Expo push),
+// services/trip_drafts.py, lib/trip-form-store.ts and the app's form-store.ts (untracked trips),
 // services/account_deletion.py (deletion). "Tracking across other sites and
 // apps" holds only while no ad, social or cross-site analytics code is added to
 // either client, and RevenueCat's ad attribution stays off. The web app's CSP
@@ -57,7 +58,13 @@ export default function PrivacyPage() {
           star rating, room types, views), your price targets, whether a trip is paused, offers you
           removed, and purchases you mark as bought (price, date
           and a label). For a booked hotel, also the free cancellation deadline you enter (day, time
-          and time zone) and whether you want reminders of it.
+          and time zone) and whether you want reminders of it. Also any costs you add yourself, such as a
+          train or a transfer (a label and an amount).
+        </li>
+        <li>
+          <strong>Trips you price but don&apos;t track.</strong> When you ask for prices on a new trip,
+          we save its details, the prices and your picks, so you can review them on any device before
+          you decide to track it.
         </li>
         <li>
           <strong>Price history.</strong> The prices and the flight and hotel results we fetched
@@ -264,6 +271,11 @@ export default function PrivacyPage() {
           and whether the chat panel is open.
         </li>
         <li>
+          <strong>A new trip you haven&apos;t finished.</strong> Your browser keeps what you filled in
+          on the new trip form until you price it, discard it or sign out, so you can pick it up
+          later. It isn&apos;t sent to us until you ask for prices.
+        </li>
+        <li>
           <strong>Coming from Pinpoints.</strong> If a Pinpoints link brought you here, the browser
           tab remembers whether it was from the iPhone app until you close it, so we don&apos;t offer
           a website subscription there. It can also keep the trip in the link, such as its airports and
@@ -271,7 +283,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Mobile app.</strong> Your sign-in session is kept in the phone&apos;s secure
-          storage, and so is a trip from a Pinpoints link until you use or discard it.
+          storage, and so are a new trip you haven&apos;t finished, until you price it, discard it or
+          sign out, and a trip from a Pinpoints link, until you use or discard it. The phone also
+          remembers the light or dark look you chose.
         </li>
       </ul>
       <p>
@@ -302,6 +316,14 @@ export default function PrivacyPage() {
         <li>
           <strong>Account, trips, price history and chat.</strong> Until you delete the trip or
           your account. Chat is also trimmed as described above.
+        </li>
+        <li>
+          <strong>Trips you price but don&apos;t track.</strong> You have a day from pricing one to
+          track it. We keep it for a week after that, so a review you left open can be priced again,
+          and delete it at the next daily cleanup, or sooner if you discard it or price another trip.
+          One that came from a Pinpoints link has 30 minutes from opening the link, and goes at the
+          next daily cleanup. For about a week we also keep a record that you asked for prices and
+          when, without the trip&apos;s details, so a repeated request doesn&apos;t make a second trip.
         </li>
         <li>
           <strong>Date comparisons.</strong> You can open one for a day. What you searched for and
