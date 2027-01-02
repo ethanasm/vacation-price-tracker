@@ -39,6 +39,7 @@ from app.core.errors import (
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.models.subscription import Subscription
 from app.models.user import User
+from app.services import bundle
 from app.services.accounts import as_utc, load_account, remember_trial, tester_accounts, used_trial
 from app.services.email_render import render_withdrawal
 
@@ -314,7 +315,8 @@ async def _refund(session: AsyncSession, user_id: uuid.UUID, charge_id: str) -> 
 
 async def _end_erased(session: AsyncSession, user_id: uuid.UUID) -> None:
     """End the website subscription of a refunded customer who was erased in Stripe, so nothing is left to read."""
-    await _locked_user(session, user_id)
+    user = await _locked_user(session, user_id)
+    included = await _including(session, user)
     row = await _web_row(session, user_id)
     if row is not None:
         now = datetime.now(UTC)
@@ -322,6 +324,12 @@ async def _end_erased(session: AsyncSession, user_id: uuid.UUID) -> None:
         row.refunded_at = row.refunded_at or now
         row.updated_at = now
     await session.commit()
+    await bundle.tell_ended(session, included)
+
+
+async def _including(session: AsyncSession, user: User | None) -> list[str]:
+    """What Pinpoints may have been told about this account. Ask with the account locked, and before changing it."""
+    return await bundle.including(session, user.google_email, user.apple_email) if user is not None else []
 
 
 def _website(user_id: uuid.UUID) -> ColumnElement[bool]:
@@ -446,6 +454,7 @@ async def refresh(
     if user is None:
         await session.rollback()
         return False
+    included = await _including(session, user)
     # Each store's news counts without the other's: an outage at RevenueCat locks out nobody who pays by card.
     unread: set[str] = set()
     failed = False
@@ -469,6 +478,7 @@ async def refresh(
         failed = True
     await _save(session, user, reported, web, unread, event_at=event_at, moved_away=moved_away)
     await session.commit()
+    await bundle.tell_ended(session, included)
     # After saving: a refund ends access even if Stripe can't be told to stop charging yet.
     failed = not await _cancel_refunded(user_id, to_cancel) or failed
     if web is not None:
@@ -843,10 +853,12 @@ async def withdraw(session: AsyncSession, user_id: uuid.UUID) -> None:
             refunded = True
         if subscription["status"] not in stripe.OVER:
             await stripe.cancel(subscription["id"])
+    included = await _including(session, user)
     _end(row, now)
     row.updated_at = now
     email = user.email
     await session.commit()
+    await bundle.tell_ended(session, included)
     logger.info(
         "Withdrew from a subscription",
         extra={"event": "billing.withdrawn", "user_id": str(user_id), "refunded": refunded},

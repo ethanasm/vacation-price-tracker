@@ -13,7 +13,7 @@ from urllib.parse import parse_qsl
 
 import httpx
 import pytest
-from app.clients import revenuecat, stripe
+from app.clients import pinpoints, revenuecat, stripe
 from app.clients.email import EmailSendError
 from app.core import plans
 from app.core.cache_keys import CacheKeys
@@ -1606,3 +1606,58 @@ async def test_a_test_purchase_in_production_is_reported(test_session, wire, mon
     await billing.refresh(test_session, user.id)
     (said,) = [r for r in caplog.records if getattr(r, "event", "") == "billing.test_purchase"]
     assert (said.levelname, said.accounts, said.full) == (level, 1, places == 1)
+
+
+# --- Telling Pinpoints that a plan ended early --------------------------------------
+
+
+@pytest.fixture
+def told(monkeypatch):
+    """When Pinpoints was told that a plan ended."""
+    sent = []
+    monkeypatch.setattr(settings, "pinpoints_token", "t" * 32)
+    monkeypatch.setattr(settings, "pinpoints_email_secret", "s" * 32)
+    monkeypatch.setattr(pinpoints, "tell_ended", lambda _hash, at: sent.append(at))
+    return sent
+
+
+async def test_a_failed_payment_is_told_once_and_a_renewal_or_cancelling_is_not(test_session, wire, told):
+    user = await _payer(test_session, wire, _web(status="active"), google_email="me@gmail.com")
+    for good in (_web(status="active", ends=NOW + 40 * DAY), _web(status="active", cancel_at_period_end=True)):
+        wire.stripe_subscriptions = [good]
+        await billing.refresh(test_session, user.id)
+    assert told == []
+    wire.stripe_subscriptions = [_web(status="past_due")]
+    for _ in range(2):
+        await billing.refresh(test_session, user.id)
+    assert told == [pytest.approx(time.time(), abs=5)]
+
+
+async def test_a_second_running_subscription_still_includes_it(test_session, wire, told):
+    user = await _payer(test_session, wire, _web(status="active"), google_email="me@gmail.com")
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought(kind="normal")}
+    wire.stripe_subscriptions = [_web(status="past_due")]
+    await billing.refresh(test_session, user.id)
+    assert (await _state(test_session, user), told) == ("subscribed", [])
+
+
+@pytest.mark.parametrize("erased", [False, True])
+async def test_a_refund_is_told_even_if_stripe_cannot_cancel_yet(test_session, wire, told, erased):
+    user = await _payer(test_session, wire, _web("sub_1", status="active"), google_email="me@gmail.com")
+    wire.invoices, wire.charges["ch_1"] = [_invoice(499) | {"of": "sub_1"}], _charge()
+    if erased:
+        wire.fail = {("GET", "subscriptions"): (404, {"error": {"code": "resource_missing"}})}
+        await billing.apply_stripe_event(test_session, _event("charge.refunded", _charge()))
+    else:
+        wire.fail = {("DELETE", "subscriptions/sub_1"): (500, {})}
+        with pytest.raises(BillingUnavailable):
+            await billing.apply_stripe_event(test_session, _event("charge.refunded", _charge()))
+    assert (await _state(test_session, user), len(told)) == ("ended", 1)
+
+
+async def test_a_withdrawal_is_told(test_session, wire, mail, told):
+    user = await _subscriber(test_session, wire)
+    user.google_email = "me@gmail.com"
+    await test_session.commit()
+    await billing.withdraw(test_session, user.id)
+    assert len(told) == 1

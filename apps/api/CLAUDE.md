@@ -236,6 +236,11 @@ app-wide limits still count it. It returns 204 and clears the auth cookies.
   `PINPOINTS_TOKEN` and `PINPOINTS_EMAIL_SECRET` are set, which waits for both privacy policies. Accounts
   that never pay, blocked accounts and test purchases in production include nothing. It is under `/v1` because the
   tunnel sends only that to the API.
+- **Pinpoints keeps an answer until `access_until`, so it is told of an early end** (`bundle.including` before the
+  commit, `bundle.tell_ended` after it): a failed payment, a refund, a withdrawal, a deletion, an account turned off and
+  a proven address that changes. New code that can end a plan, or that writes those two columns, does the same. It is sent
+  in the background with a few tries (`clients/pinpoints.py`); Pinpoints' daily question finds what is lost, and what
+  changes by a setting (`AUTH_BLOCKED_EMAILS`). Never log the hash.
 - A web sign-in that Google or Apple can't finish goes to `/?error=google` or
   `/?error=apple`, never to a JSON error. A wrong state, a used code and Google's own
   refusal are warnings (`auth.google.state_invalid`, `.code_rejected`, `.refused`);

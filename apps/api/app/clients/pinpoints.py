@@ -1,0 +1,55 @@
+"""Pinpoints' server, told when a VPT plan that included Pinpoints Pro ends early. Off with the link (``core.pinpoints``)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import httpx
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+PATH = "/internal/v1/vpt-entitlement-revoked"
+TIMEOUT_SECONDS = 10.0
+#: Seconds to wait before each try. A restart loses the rest, and Pinpoints asks by itself within a day.
+TRIES_AFTER = (0, 5, 60, 300)
+
+#: The event loop keeps no reference to a task, so a running one is held here.
+_sending: set[asyncio.Task[None]] = set()
+
+
+def tell_ended(email_hash: str, revoked_at: int) -> None:
+    """Send it in the background, so that no webhook, sign-in or deletion waits for it or fails with it."""
+    task = asyncio.create_task(_send(email_hash, revoked_at))
+    _sending.add(task)
+    task.add_done_callback(_sending.discard)
+
+
+async def _send(email_hash: str, revoked_at: int) -> None:
+    status = None
+    for wait in TRIES_AFTER:
+        await asyncio.sleep(wait)
+        status = await _post({"email_hash": email_hash, "revoked_at": revoked_at})
+        if status == 200:
+            logger.info("Told Pinpoints that a plan ended early", extra={"event": "bundle.revoked.sent"})
+            return
+        if status is not None and status < 500:
+            break
+    # Never the hash: it stands for an address.
+    logger.warning("Pinpoints was not told that a plan ended early", extra={"event": "bundle.revoked.failed", "status": status})
+
+
+async def _post(body: dict[str, str | int]) -> int | None:
+    """The answer's status, or None without an answer."""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+            answer = await client.post(
+                f"{settings.pinpoints_url.rstrip('/')}{PATH}",
+                headers={"Authorization": f"Bearer {settings.pinpoints_token}"},
+                json=body,
+            )
+    except httpx.HTTPError:
+        return None
+    return answer.status_code

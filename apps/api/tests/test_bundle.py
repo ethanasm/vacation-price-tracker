@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
+from app.clients import pinpoints
 from app.core.config import settings
+from app.core.constants import CookieNames, JWTClaims
+from app.core.security import create_access_token
 from app.middleware import rate_limit
 from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription
 from app.models.user import User
-from app.services import bundle
+from app.services import account_deletion, bundle
 from app.services.sign_in import Identity, sign_in
 
 from tests.test_models import set_test_timestamps
@@ -187,3 +192,109 @@ def test_off_until_both_secrets_are_set(client, monkeypatch, token, secret):
     monkeypatch.setattr(settings, "pinpoints_token", token)
     monkeypatch.setattr(settings, "pinpoints_email_secret", secret)
     assert _ask(client).status_code == 404
+
+
+# --- Telling Pinpoints that a plan ended early ---------------------------------------
+
+
+@pytest.fixture
+def told(on, monkeypatch):
+    """The addresses Pinpoints was told about, and when they ended."""
+    sent = {}
+    names = {bundle.email_hash(email): email for email in (ME, "new@gmail.com", "a@work.example")}
+    monkeypatch.setattr(pinpoints, "tell_ended", lambda one, at: sent.update({names[one]: at}))
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_an_address_that_changes_is_told_and_the_one_kept_is_not(test_session, told):
+    user = await _user(test_session, apple_sub="a-1", google_email=ME, apple_email="a@work.example")
+    await _subscribe(test_session, user)
+    await sign_in(test_session, google())
+    assert told == {}
+    await sign_in(test_session, google("new@gmail.com"))
+    assert told == {ME: pytest.approx(datetime.now(UTC).timestamp(), abs=5)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("subscribed", [True, False])
+async def test_an_address_another_account_proves_is_told_unless_that_one_pays_too(test_session, told, subscribed):
+    await _subscribe(test_session, await _user(test_session, email="old@gmail.com", google_sub="g-0", google_email=ME))
+    now = await _user(test_session)
+    if subscribed:
+        await _subscribe(test_session, now)
+    await sign_in(test_session, google())
+    assert list(told) == ([] if subscribed else [ME])
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_account_is_told(test_session, told, mock_temporal_client):
+    user = await _user(test_session, google_email=ME, apple_email="a@work.example")
+    await _subscribe(test_session, user)
+    await account_deletion.delete_account(test_session, user.id)
+    assert set(told) == {ME, "a@work.example"}
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_told_without_a_plan_or_with_the_link_off(test_session, told, monkeypatch, mock_temporal_client):
+    await account_deletion.delete_account(test_session, (await _user(test_session, google_email=ME)).id)
+    user = await _user(test_session, google_email=ME)
+    await _subscribe(test_session, user)
+    monkeypatch.setattr(settings, "pinpoints_token", "")
+    await account_deletion.delete_account(test_session, user.id)
+    assert told == {}
+
+
+@pytest.mark.asyncio
+async def test_an_account_an_admin_turns_off_is_told(client_with_csrf, test_session, told, monkeypatch):
+    monkeypatch.setattr(settings, "admin_emails", "admin@gmail.com")
+    admin = await _user(test_session, email="admin@gmail.com", google_sub="g-0")
+    client_with_csrf.cookies.set(CookieNames.ACCESS_TOKEN, create_access_token(data={JWTClaims.SUBJECT: str(admin.id)}))
+    user = await _user(test_session, google_email=ME)
+    await _subscribe(test_session, user)
+    for approved in (True, False):
+        assert told == {}
+        assert client_with_csrf.patch(f"/v1/user-access/{user.id}", json={"approved": approved}).status_code == 200
+    assert list(told) == [ME]
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """What Pinpoints answers, in turn, and what it was asked."""
+    replies, asked, real = [], [], httpx.AsyncClient
+
+    def reply(request):
+        asked.append(request)
+        answer = replies.pop(0)
+        if isinstance(answer, int):
+            return httpx.Response(answer)
+        raise answer
+
+    monkeypatch.setattr(pinpoints.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(reply), **kw))
+    monkeypatch.setattr(pinpoints, "TRIES_AFTER", (0, 0, 0))
+    monkeypatch.setattr(settings, "pinpoints_token", TOKEN)
+    return replies, asked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("replies", "left", "event"),
+    [
+        ([200, 200], 1, "bundle.revoked.sent"),
+        ([503, httpx.ConnectError("down"), 200], 0, "bundle.revoked.sent"),
+        ([401, 200], 1, "bundle.revoked.failed"),
+        ([503, 503, 503, 200], 1, "bundle.revoked.failed"),
+    ],
+)
+async def test_an_outage_is_tried_again_and_a_refusal_is_not(answers, caplog, replies, left, event):
+    caplog.set_level("INFO")
+    waiting, asked = answers
+    waiting += replies
+    pinpoints.tell_ended("a" * 64, 1_800_000_000)
+    await asyncio.gather(*pinpoints._sending)
+    assert len(waiting) == left
+    assert str(asked[0].url) == "https://pinpoints.ethanasm.me/internal/v1/vpt-entitlement-revoked"
+    assert asked[0].headers["authorization"] == f"Bearer {TOKEN}"
+    assert {request.content for request in asked} == {b'{"email_hash":"%s","revoked_at":1800000000}' % (b"a" * 64)}
+    assert [record.event for record in caplog.records if hasattr(record, "event")] == [event]
+    assert "a" * 64 not in caplog.text
