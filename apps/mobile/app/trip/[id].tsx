@@ -470,9 +470,10 @@ function TripDetailBody({
       return storeTripDetail(queryClient, trip.id, data);
     },
     onError: (err) => {
-      // The save may have gone through without its answer: read what the server has.
-      void refreshTripDetail(queryClient, trip.id);
       Alert.alert('Couldn’t save that', err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+      // The save may have gone through without its answer: read what the server
+      // has, and count as saving until then, so no old estimate shows beside it.
+      return refreshTripDetail(queryClient, trip.id);
     },
   });
   const saveAlert = async (prefs: AlertPrefs): Promise<boolean> => {
