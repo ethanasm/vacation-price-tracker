@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import NotFoundError, UnprocessableEntityError
+from app.core.errors import NotFoundError, PriceCheckWorkflowStartFailed, UnprocessableEntityError
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.deps import get_db
 from app.models.trip import Trip
@@ -25,6 +25,7 @@ from app.schemas.trip import HotelPrefs, TripCreate
 from app.services import comparisons
 from app.services.compare_dates import WindowError
 from app.services.compare_weeks import Week
+from app.services.compared_trips import check_saved
 from app.services.hotel_identity import property_key
 from app.services.leg_boards import label_from_key
 from app.services.nearby_dates import nearby_start
@@ -139,7 +140,11 @@ async def track_week(
     except ValidationError as exc:
         why = "These dates have passed. Compare again." if week.depart < date.today() else "This week can't be saved as a trip."
         raise UnprocessableEntityError(why) from exc
-    trip = await add_trip(db, user_id, wanted, before_save=finish)
+    try:
+        trip = await add_trip(db, user_id, wanted, before_save=finish)
+    except PriceCheckWorkflowStartFailed:  # The trip is there, and asking again gets it as it is.
+        await check_saved(db, row, week, uuid.UUID(row.trips[week.depart.isoformat()]))
+        raise
     logger.info(
         "Saved a compared week as a trip",
         extra={
@@ -149,6 +154,7 @@ async def track_week(
             "trip_id": str(trip.id),
         },
     )
+    await check_saved(db, row, week, trip.id)
     return APIResponse(data=TrackedWeek(trip_id=trip.id, created=True))
 
 
