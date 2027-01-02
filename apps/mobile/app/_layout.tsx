@@ -107,12 +107,12 @@ function AuthGate(): React.JSX.Element {
     }
   }, [user, isLoading, segments, router]);
 
-  useOwnedRoute(isLoading ? null : (user?.id ?? null));
-
   // Without a running trial or subscription only paying and Settings stay open.
   const api = useApiClient();
   const signedIn = !isLoading && user !== null;
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), enabled: signedIn });
+  // Once the server knows the account. A session that ran out signs out first, and its route must still wait.
+  useOwnedRoute(signedIn ? (me?.id ?? null) : null);
   const target = lockRoute(segments[0], signedIn ? me?.locked : undefined);
   React.useEffect(() => {
     if (!target) return;
