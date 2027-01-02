@@ -16,12 +16,12 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ComparedFlightsFull, OfferNotFound
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares
 from app.models.trip_compared_flights import TripComparedFlights
+from app.models.trip_leg import TripLeg
 from app.schemas.trip import (
     ComparedFlight,
     ComparedFlightsLeg,
@@ -60,15 +60,17 @@ def _tracked(shape: TripShape) -> dict[str, str | None]:
     return {str(leg.id): leg.picked_key for leg in shape.legs}
 
 
+def _off_ticket(legs: Sequence[TripLeg], keys: Sequence[str], excluded: frozenset[str]) -> bool:
+    """Whether the user took one of a ticket's flights off the trip, as the sweep reads it."""
+    return any(
+        key in excluded_leg_keys(excluded, leg.position, keys[0] if index == 1 else None)
+        for index, (leg, key) in enumerate(zip(legs, keys, strict=True))
+    )
+
+
 def _removed(shape: TripShape, picks: Mapping[str, str], excluded: frozenset[str]) -> bool:
-    """Whether the user took one of these flights off the trip, as the sweep reads it."""
-    for ticket in shape.tickets:
-        legs = shape.legs_of(ticket.id)
-        for index, leg in enumerate(legs):
-            outbound = picks[str(legs[0].id)] if index == 1 else None
-            if picks[str(leg.id)] in excluded_leg_keys(excluded, leg.position, outbound):
-                return True
-    return False
+    tickets = (shape.legs_of(ticket.id) for ticket in shape.tickets)
+    return any(_off_ticket(legs, [picks[str(leg.id)] for leg in legs], excluded) for legs in tickets)
 
 
 def is_drawn(row: TripComparedFlights, shape: TripShape, excluded: frozenset[str]) -> bool:
@@ -161,6 +163,7 @@ async def compared_sets(
 class _Check:
     """What one check found for every ticket: picks key -> fare, for whole sets of flights only."""
 
+    id: uuid.UUID
     at: datetime
     fares: dict[uuid.UUID, dict[str, Decimal]]
 
@@ -192,7 +195,7 @@ async def _checks(session: AsyncSession, shape: TripShape, search: str) -> list[
         if fares.get(SEARCH) != ticket_search(search):
             continue
         at = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=UTC)
-        check = found.setdefault(snapshot_id, _Check(at, {}))
+        check = found.setdefault(snapshot_id, _Check(snapshot_id, at, {}))
         check.fares[ticket_id] = {key: Decimal(fare) for key, fare in fares.items() if _whole(key, legs[ticket_id])}
     return [check for check in found.values() if check.fares.keys() == legs.keys()]
 
@@ -214,13 +217,22 @@ def _cheapest(lists: Sequence[Sequence[tuple[Decimal, Picks]]]) -> Iterator[tupl
                 heapq.heappush(queue, (price - each[at[which]][0] + each[following[which]][0], following))
 
 
-def _lists(shape: TripShape, check: _Check, chosen: Mapping[str, str]) -> list[list[tuple[Decimal, Picks]]]:
-    """Each ticket's combinations in one check that keep to the flights chosen, cheapest first."""
+def _lists(
+    shape: TripShape, check: _Check, chosen: Mapping[str, str], excluded: frozenset[str]
+) -> list[list[tuple[Decimal, Picks]]]:
+    """Each ticket's combinations in one check that keep to the flights chosen, cheapest first.
+
+    Removed flights go here, before the tickets are put together: a cheap one would be in very many sums.
+    """
     lists = []
     for ticket in shape.tickets:
-        ids = [str(leg.id) for leg in shape.legs_of(ticket.id)]
-        entries = [(fare, dict(zip(ids, key.split("|"), strict=True))) for key, fare in check.fares[ticket.id].items()]
-        kept = [entry for entry in entries if all(entry[1].get(leg, key) == key for leg, key in chosen.items())]
+        legs = shape.legs_of(ticket.id)
+        kept = []
+        for combination, fare in check.fares[ticket.id].items():
+            keys = combination.split("|")
+            picks = {str(leg.id): key for leg, key in zip(legs, keys, strict=True)}
+            if all(picks.get(leg, key) == key for leg, key in chosen.items()) and not _off_ticket(legs, keys, excluded):
+                kept.append((fare, picks))
         lists.append(sorted(kept, key=lambda entry: (entry[0], list(entry[1].values()))))
     return lists
 
@@ -238,26 +250,30 @@ async def options_for(
     checks = await _checks(session, shape, search)
     recent = [check for check in checks if check.at >= now - OFFERED_FOR]
     tracked = _tracked(shape)
-    offered: dict[tuple[str, ...], tuple[Decimal, datetime]] = {}
+    offered: dict[tuple[str, ...], tuple[Decimal, _Check]] = {}
     more = False
     for check in recent:
         taken = 0
-        for price, picks in _cheapest(_lists(shape, check, chosen)):
+        for price, picks in _cheapest(_lists(shape, check, chosen, excluded)):
             keys = tuple(picks[leg_id] for leg_id in tracked)
-            if picks == tracked or keys in offered or _removed(shape, picks, excluded):
+            if picks == tracked or keys in offered:
                 continue
             if taken == MAX_OPTIONS:
                 more = True
                 break
             taken += 1
-            offered[keys] = (price, check.at)
+            offered[keys] = (price, check)
     fresh = now - KNOWN_FARE_AGE
-    ranked = sorted(offered.items(), key=lambda item: (item[1][1] < fresh, item[1][0], item[0]))
+    ranked = sorted(offered.items(), key=lambda item: (item[1][1].at < fresh, item[1][0], item[0]))
     options = []
-    for keys, (price, at) in ranked[:MAX_OPTIONS]:
+    for keys, (price, check) in ranked[:MAX_OPTIONS]:
         by_ticket = _ticket_keys(shape, dict(zip(tracked, keys, strict=True)))
-        first = min(check.at for check in checks if check.price(by_ticket) is not None)
-        options.append(ComparedFlightsOption(keys=list(keys), price=price, priced_at=at, first_priced_at=first))
+        first = min(each.at for each in checks if each.price(by_ticket) is not None)
+        options.append(
+            ComparedFlightsOption(
+                keys=list(keys), price=price, check_id=check.id, priced_at=check.at, first_priced_at=first
+            )
+        )
     return ComparedFlightsOptions(
         legs=await _choices(session, shape, recent, excluded),
         options=options,
@@ -275,11 +291,7 @@ async def _choices(
             legs = shape.legs_of(ticket.id)
             for combination in check.fares[ticket.id]:
                 picks = combination.split("|")
-                gone = [
-                    key in excluded_leg_keys(excluded, leg.position, picks[0] if index == 1 else None)
-                    for index, (leg, key) in enumerate(zip(legs, picks, strict=True))
-                ]
-                if not any(gone):
+                if not _off_ticket(legs, picks, excluded):
                     for leg, key in zip(legs, picks, strict=True):
                         keys[str(leg.id)].add(key)
     facts = await _facts(session, shape)
@@ -297,8 +309,14 @@ async def _choices(
 async def add_set(
     session: AsyncSession, trip_id: uuid.UUID, shape: TripShape, excluded: frozenset[str], picks: Picks
 ) -> bool:
-    """Draw a set of flights on the chart. False when it is there already. Commits nothing."""
+    """Draw a set of flights on the chart. False when it is there already. Commits nothing.
+
+    The caller holds the trip's row, so nobody else takes the slot found free here.
+    """
     if picks.keys() != _tracked(shape).keys() or picks == _tracked(shape) or _removed(shape, picks, excluded):
+        raise OfferNotFound("Those flights can't be compared on this trip.")
+    # A fare is also saved under names that are no flight, such as "-" for one not chosen yet.
+    if not all(_whole(key, len(shape.legs_of(ticket))) for ticket, key in _ticket_keys(shape, picks).items()):
         raise OfferNotFound("Those flights can't be compared on this trip.")
     kept: list[TripComparedFlights] = []
     for row in await compared_rows(session, trip_id):
@@ -315,12 +333,6 @@ async def add_set(
     # The rows that went have to be gone before one takes their slot.
     await session.flush()
     session.add(TripComparedFlights(trip_id=trip_id, slot=free, flights=await _named(session, shape, picks)))
-    try:
-        await session.flush()
-    except IntegrityError as exc:
-        # Another device took the slot at the same moment.
-        await session.rollback()
-        raise ComparedFlightsFull("The chart just changed. Look again before you add more.") from exc
     return True
 
 
@@ -338,16 +350,20 @@ async def _named(session: AsyncSession, shape: TripShape, picks: Mapping[str, st
 
 
 async def track_set(session: AsyncSession, row: TripComparedFlights, shape: TripShape, now: datetime) -> None:
-    """Make a compared set the trip's picks; the flights picked until now take its place on the chart. No commit."""
+    """Make a compared set the trip's picks; the flights picked until now take its place on the chart. No commit.
+
+    They are a new set there, so the same request again finds nothing to track instead of swapping back.
+    """
     before = _tracked(shape)
     flights = {flight["leg_id"]: flight for flight in row.flights}
     whole = {leg: key for leg, key in before.items() if key is not None}
-    if len(whole) == len(before):
-        row.flights = await _named(session, shape, whole)
-        session.add(row)
-    else:
-        # The cheapest flights of each day are no set of their own.
-        await session.delete(row)
+    others = [picks_of(other) for other in await compared_rows(session, row.trip_id) if other.id != row.id]
+    slot, trip_id = row.slot, row.trip_id
+    await session.delete(row)
+    await session.flush()
+    # The cheapest flights of each day are no set of their own, and a hidden line may hold these flights already.
+    if len(whole) == len(before) and whole not in others:
+        session.add(TripComparedFlights(trip_id=trip_id, slot=slot, flights=await _named(session, shape, whole)))
     for leg in shape.legs:
         flight = flights[str(leg.id)]
         leg.picked_key = flight["key"]

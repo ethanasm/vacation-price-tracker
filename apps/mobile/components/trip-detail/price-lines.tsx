@@ -42,8 +42,8 @@ export interface Compare {
   lines: ChartLine[];
   sets: ComparedSet[];
   legs: NonNullable<TripDetail['legs']>;
-  /** The hotel's price now, when the trip's total has one: what a set is listed with. */
-  hotel: number | null;
+  /** Each check's hotel price, when the trip's total has one: what a set is listed with. */
+  hotels: ReadonlyMap<string, number> | null;
   /** The viewer's day of the newest check. */
   checkedDay: string;
   /** Changes when the list of flights to add may have. */
@@ -414,7 +414,7 @@ function AddFlights({
   lines,
   sets,
   legs,
-  hotel,
+  hotels,
   checkedDay,
   version,
   saving,
@@ -453,7 +453,7 @@ function AddFlights({
   const names = legNames(legs);
   const full = sets.length >= MAX_COMPARED;
   const firstDay = lines.map((line) => line.points[0]?.day).filter(Boolean).sort()[0] ?? null;
-  const rows = found ? optionRows(found, legs, sets, { hotel, firstDay, checkedDay }) : [];
+  const rows = found ? optionRows(found, legs, sets, { hotels, firstDay, checkedDay }) : [];
   const shown = all ? rows : rows.slice(0, FIRST_OPTIONS);
   const filtered = Object.keys(chosen).length > 0;
   const flightsOf = (leg: string) => found?.legs.find((each) => each.leg_id === leg)?.flights ?? [];
@@ -462,7 +462,8 @@ function AddFlights({
     setChosen(({ [leg]: _, ...rest }) => (key ? { ...rest, [leg]: key } : rest));
     setChoosing((current) => ({ ...current, open: false }));
   };
-  const choosingLeg = legs[choosing.leg];
+  // A trip can lose a flight while this is open.
+  const choosingLeg = legs[choosing.leg] ?? legs[0];
   const line = { borderTopWidth: 1, borderTopColor: c.boardLine };
   return (
     <View testID="add-flights" style={[styles.add, line, { paddingHorizontal: side }]}>
@@ -505,7 +506,7 @@ function AddFlights({
       ) : null}
       {failed ? (
         <View>
-          <T size={15} c="boardMuted" style={styles.said}>
+          <T size={15} c="boardMuted" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.said}>
             Couldn’t load the flights.
           </T>
           <BoardLink label="Try again" onPress={() => setAttempt((count) => count + 1)} />
@@ -532,7 +533,7 @@ function AddFlights({
               key={row.keys.join('|')}
               testID={`option-${row.keys.join('|')}`}
               accessibilityRole="togglebutton"
-              accessibilityLabel={[row.name, row.times, paid, row.note].filter(Boolean).join(', ')}
+              accessibilityLabel={[on ? LETTERS[on.slot] : null, row.name, row.times, paid, row.note].filter(Boolean).join(', ')}
               accessibilityState={{ checked: on !== null, disabled: blocked }}
               onPress={() => {
                 if (!blocked) void (on ? onRemove(on.id) : onAdd(row.keys));
@@ -561,7 +562,7 @@ function AddFlights({
         </View>
       ) : null}
       <Sheet
-        title={`${names[choosing.leg]} flight`}
+        title={`${names[choosing.leg] ?? names[0]} flight`}
         open={choosing.open}
         onClose={() => setChoosing((current) => ({ ...current, open: false }))}
       >

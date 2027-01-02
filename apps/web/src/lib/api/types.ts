@@ -1792,6 +1792,11 @@ export interface components {
             /** Price */
             price: string;
             /**
+             * Check Id
+             * Format: uuid
+             */
+            check_id: string;
+            /**
              * Priced At
              * Format: date-time
              */

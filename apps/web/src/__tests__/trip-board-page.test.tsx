@@ -879,6 +879,7 @@ describe("the redesigned trip page", () => {
       options: ["KL607", "KL609", "KL1", "KL2", "KL3", "KL4"].map((back, i) => ({
         keys: ["KL606", back],
         price: String(1640 + i),
+        check_id: "15",
         priced_at: "2027-07-15T13:00:00Z",
         first_priced_at: "2027-07-12T13:00:00Z",
       })),

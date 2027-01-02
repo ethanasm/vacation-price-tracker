@@ -493,6 +493,8 @@ class ComparedFlightsOption(BaseModel):
 
     keys: list[str] = Field(description="Pick keys in the trip's leg order.")
     price: Decimal
+    # The check that found the price: its hotel price goes with it.
+    check_id: uuid.UUID
     priced_at: datetime
     first_priced_at: datetime
 

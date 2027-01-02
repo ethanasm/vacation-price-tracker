@@ -18,7 +18,7 @@ type Leg = NonNullable<TripDetail["legs"]>[number];
 /** One set of flights that could be added, and its flights by leg. */
 export interface CompareOptions {
   legs: { leg_id: string; flights: Flight[] }[];
-  options: { keys: string[]; price: string; priced_at: string; first_priced_at: string }[];
+  options: { keys: string[]; price: string; check_id: string; priced_at: string; first_priced_at: string }[];
   more?: boolean;
 }
 
@@ -77,6 +77,16 @@ export function comparedDays(
     points: sorted.map(([day, { value }]) => ({ day, label: formatDayLabel(day), value })),
     latest: sorted.at(-1)?.[1].last ?? null,
   };
+}
+
+/** Each check's hotel price, for a trip whose total has one. */
+export function hotelPrices(history: Parameters<typeof comparedDays>[1]): Map<string, number> {
+  return new Map(
+    history.flatMap((check): [string, number][] => {
+      const price = parsePrice(check.hotel_price);
+      return price === null ? [] : [[check.id, price]];
+    }),
+  );
 }
 
 const nameOfAll = (flights: readonly Facts[]) => flights.map(({ label }) => flightName(label)).join(" · ");
@@ -303,7 +313,7 @@ export interface OptionRow {
   name: string;
   /** "8:05 AM out · 5:15 PM back". */
   times: string;
-  /** With the hotel, when the trip's total has one. */
+  /** With the hotel price of the same check, when the trip's total has one. */
   price: number;
   /** "since Jan 2", or the day of a price that isn't the newest day's. */
   note: string | null;
@@ -316,11 +326,11 @@ export function optionRows(
   found: CompareOptions,
   legs: readonly Pick<Leg, "origin" | "destination">[],
   sets: readonly ComparedSet[],
-  chart: { hotel: number | null; firstDay: string | null; checkedDay: string },
+  chart: { hotels: ReadonlyMap<string, number> | null; firstDay: string | null; checkedDay: string },
 ): OptionRow[] {
   const known = found.legs.map((leg) => new Map(leg.flights.map((flight) => [flight.key, flight])));
   const round = legNames(legs)[0] === "Out";
-  return found.options.map(({ keys, price, priced_at, first_priced_at }) => {
+  return found.options.map(({ keys, price, check_id, priced_at, first_priced_at }) => {
     const flights = keys.map((key, i): Facts => known[i]?.get(key) ?? { label: key });
     const times = flights.flatMap((flight, i) => {
       if (!flight.departure_time) return [];
@@ -330,12 +340,14 @@ export function optionRows(
     const [pricedDay, firstDay] = [localDayKey(priced_at), localDayKey(first_priced_at)];
     const older = pricedDay < chart.checkedDay;
     const late = chart.firstDay !== null && firstDay > chart.firstDay;
+    const when = older ? `on ${formatDayLabel(pricedDay)}` : late ? `since ${formatDayLabel(firstDay)}` : null;
+    const hotel = chart.hotels?.get(check_id);
     return {
       keys,
       name: nameOfAll(flights),
       times: times.join(" · "),
-      price: Number(price) + (chart.hotel ?? 0),
-      note: older ? `on ${formatDayLabel(pricedDay)}` : late ? `since ${formatDayLabel(firstDay)}` : null,
+      price: Number(price) + (hotel ?? 0),
+      note: [when, chart.hotels?.size && hotel === undefined ? "flights only" : null].filter(Boolean).join(", ") || null,
       on: sets.find((set) => set.flights.every((flight, i) => flight.key === keys[i])) ?? null,
     };
   });

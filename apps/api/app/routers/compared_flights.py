@@ -9,6 +9,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import OfferNotFound
@@ -35,6 +36,12 @@ async def _detail(db: AsyncSession, trip: Trip) -> APIResponse[TripDetailRespons
     await db.refresh(trip)
     data, _ = await trip_detail_response(db, trip)
     return APIResponse(data=data)
+
+
+async def _own_and_hold(db: AsyncSession, trip_id: uuid.UUID, user: UserResponse) -> Trip:
+    """The user's trip, its row locked until the commit, so that two devices change its chart one after the other."""
+    await db.execute(select(Trip.id).where(Trip.id == trip_id, Trip.user_id == uuid.UUID(user.id)).with_for_update())
+    return await _owned_trip(db, trip_id, user)
 
 
 async def _set(db: AsyncSession, trip_id: uuid.UUID, set_id: uuid.UUID) -> TripComparedFlights | None:
@@ -66,7 +73,7 @@ async def add_flights(
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Draw a set of flights on the chart; 409 when three are there. Adding one twice changes nothing."""
-    trip = await _owned_trip(db, trip_id, current_user)
+    trip = await _own_and_hold(db, trip_id, current_user)
     await _guard(db, trip)
     shape = await ensure_trip_legs(db, trip)
     excluded = (await load_trip_exclusions(db, trip_id)).flights
@@ -87,7 +94,7 @@ async def remove_flights(
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Take a set of flights off the chart. One that is gone already is no error."""
-    trip = await _owned_trip(db, trip_id, current_user)
+    trip = await _own_and_hold(db, trip_id, current_user)
     row = await _set(db, trip_id, set_id)
     if row is not None:
         await db.delete(row)
@@ -102,7 +109,7 @@ async def track_flights(
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Pick a compared set's flights and re-price the trip. The flights picked until now take its line."""
-    trip = await _owned_trip(db, trip_id, current_user)
+    trip = await _own_and_hold(db, trip_id, current_user)
     await _guard(db, trip)
     shape = await ensure_trip_legs(db, trip)
     row = await _set(db, trip_id, set_id)

@@ -17,7 +17,7 @@ from app.services.ticket_fares import search_digest, ticket_search
 from sqlmodel import select
 
 from tests.routers.test_trip_detail_legs import OUT, RET, _detail, _opt, _shape
-from tests.routers.test_trip_legs import _group, _trip, api  # noqa: F401 - api is a fixture
+from tests.routers.test_trip_legs import _build_trip_payload, _create_trip, _group, _trip, api  # noqa: F401 - api is a fixture
 
 A, B, C = (f"{OUT}:{n}" for n in ("UA837", "NH7", "DL9"))
 X, Y, Z = (f"{RET}:{n}" for n in ("UA838", "NH8", "DL8"))
@@ -72,7 +72,7 @@ async def test_options_are_the_priced_sets_cheapest_first_with_older_prices_last
     trip = await _trip(api, test_session, flight_prefs=None)
     facts = {C: {"label": "DL9", "departure_time": f"{OUT}T07:00:00", "arrival_time": f"{OUT}T17:00:00", "stops": 1}}
     await _check(test_session, trip, {f"{A}|{X}": "1000"}, at=NOW - timedelta(days=30))
-    await _check(test_session, trip, {f"{C}|{Z}": "900", f"{A}|{X}": "1200"}, at=NOW - timedelta(days=3))
+    older = (await _check(test_session, trip, {f"{C}|{Z}": "900", f"{A}|{X}": "1200"}, at=NOW - timedelta(days=3))).id
     await _check(test_session, trip, {"": "1", f"{A}|-": "2", f"{A}|{X}": "1400", f"{B}|{Y}": "1300"}, flights=facts)
     await _check(test_session, trip, {f"{B}|{X}": "5"}, adults=3)
 
@@ -80,6 +80,7 @@ async def test_options_are_the_priced_sets_cheapest_first_with_older_prices_last
     assert [(o["keys"], o["price"]) for o in data["options"]] == [([B, Y], "1300"), ([A, X], "1400"), ([C, Z], "900")]
     assert data["options"][1]["first_priced_at"][:10] == (NOW - timedelta(days=30)).date().isoformat()
     assert data["options"][2]["priced_at"][:10] == (NOW - timedelta(days=3)).date().isoformat()
+    assert data["options"][2]["check_id"] == str(older)
     outbound = data["legs"][0]["flights"]
     assert [(f["key"], f["stops"]) for f in outbound] == [(C, 1), (B, None), (A, None)] and not data["more"]
     assert [o["keys"] for o in _options(api, trip, _0=A)["options"]] == [[A, X]]
@@ -200,23 +201,60 @@ async def test_a_long_list_says_there_is_more(api, test_session, monkeypatch):  
     assert [o["keys"] for o in data["options"]] == [[A, X]] and data["more"]
 
 
-async def test_two_devices_adding_at_once_do_not_share_a_slot(api, test_session, monkeypatch):  # noqa: F811
+async def test_tracking_twice_does_not_swap_back(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip, {f"{A}|{X}": "1200", f"{B}|{Y}": "1300"})
+    [first] = _sets(_add(api, trip, A, X))
+    api.post(_url(trip, f"/{first['id']}/track"))
+    [second] = _sets(_add(api, trip, B, Y))
+    assert len(_sets(api.post(_url(trip, f"/{second['id']}/track")))) == 1
+    assert api.post(_url(trip, f"/{second['id']}/track")).status_code == 422
+    assert [leg["picked_key"] for leg in _detail(api, trip)["trip"]["legs"]] == [B, Y]
+
+
+async def test_tracking_does_not_draw_the_old_flights_twice(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session, flight_prefs=None)
     await _check(test_session, trip, {f"{A}|{X}": "1200", f"{B}|{Y}": "1300"})
     _add(api, trip, A, X)
-    monkeypatch.setattr(service, "_free_slot", lambda _taken: 0)
-    assert _add(api, trip, B, Y).status_code == 409
+    first, _ = _sets(_add(api, trip, B, Y))
+    # B and Y picked from the flight lists: their line is hidden, not gone.
+    for leg, key in zip((await _shape(test_session, trip)).legs, (B, Y), strict=True):
+        leg.picked_key = key
+    await test_session.commit()
+    [left] = _sets(api.post(_url(trip, f"/{first['id']}/track")))
+    assert (left["slot"], [f["key"] for f in left["flights"]]) == (1, [B, Y])
+
+
+async def test_a_fare_without_every_flight_is_no_set(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    assert _group(api, trip, 1, True).status_code == 200
+    await _check(test_session, trip, {A: "700", "-": "500"}, {X: "300"})
+    assert _add(api, trip, "-", X).status_code == 422
+    assert _add(api, trip, "search", X).status_code == 422
+    assert _detail(api, trip)["trip"]["compared_flights"] == []
 
 
 async def test_someone_elses_trip_is_not_found(api, test_session):  # noqa: F811
     trip = await _trip(api, test_session, email="first@example.com", flight_prefs=None)
     await _check(test_session, trip, {f"{A}|{X}": "1200"})
-    _add(api, trip, A, X)
+    [line] = _sets(_add(api, trip, A, X))
     await _trip(api, test_session, email="second@example.com", flight_prefs=None)
-    for response in (api.get(_url(trip, "/options")), _add(api, trip, A, X), api.delete(_url(trip, f"/{uuid.uuid4()}"))):
+    own = f"/{line['id']}"
+    for response in (api.get(_url(trip, "/options")), _add(api, trip, A, X), api.delete(_url(trip, own)), api.post(_url(trip, f"{own}/track"))):
         assert response.status_code == 404
+    assert len((await test_session.execute(select(TripComparedFlights))).scalars().all()) == 1
     legs = (await test_session.execute(select(TripLeg).where(TripLeg.picked_key.is_not(None)))).scalars().all()
     assert legs == []
+
+
+async def test_a_set_belongs_to_one_trip(api, test_session):  # noqa: F811
+    trip = await _trip(api, test_session, flight_prefs=None)
+    await _check(test_session, trip, {f"{A}|{X}": "1200"})
+    [line] = _sets(_add(api, trip, A, X))
+    other = _create_trip(api, {**_build_trip_payload(), "name": "Another trip"}, "idem-other").json()["data"]
+    assert api.post(_url(other, f"/{line['id']}/track")).status_code == 422
+    assert _sets(api.delete(_url(other, f"/{line['id']}"))) == []
+    assert [s["id"] for s in _detail(api, trip)["trip"]["compared_flights"]] == [line["id"]]
 
 
 @pytest.mark.parametrize("shown", [1, 2])

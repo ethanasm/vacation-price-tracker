@@ -3884,6 +3884,11 @@
             "type": "string",
             "title": "Price"
           },
+          "check_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Check Id"
+          },
           "priced_at": {
             "type": "string",
             "format": "date-time",
@@ -3899,6 +3904,7 @@
         "required": [
           "keys",
           "price",
+          "check_id",
           "priced_at",
           "first_priced_at"
         ],

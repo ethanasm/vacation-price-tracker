@@ -615,7 +615,7 @@ const comparable = (over = {}) => ({
       ],
       options: chosen.l1
         ? []
-        : ['KL607', 'KL609', 'KL1', 'KL2', 'KL3', 'KL4'].map((back, i) => ({ keys: ['KL606', back], price: String(1640 + i), priced_at: AT, first_priced_at: AT })),
+        : ['KL607', 'KL609', 'KL1', 'KL2', 'KL3', 'KL4'].map((back, i) => ({ keys: ['KL606', back], price: String(1640 + i), check_id: '2027-07-15', priced_at: AT, first_priced_at: AT })),
       more: false,
     };
   },

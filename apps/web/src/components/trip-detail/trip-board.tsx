@@ -35,7 +35,7 @@ import {
   EXTRAS_NOTE,
   remainingAlert,
 } from "@/lib/bought";
-import { chartLines } from "@/lib/compare-flights";
+import { chartLines, hotelPrices } from "@/lib/compare-flights";
 import { formatDateTime, getAirlineName } from "@/lib/format";
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from "@/lib/leg-board";
 import { localDayKey } from "@/lib/local-day";
@@ -258,7 +258,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
           ),
           sets: trip.compared_flights ?? [],
           legs,
-          hotel: both ? prices.hotel : null,
+          hotels: both ? hotelPrices(props.compare.history) : null,
           checkedDay: localDayKey(trip.last_refreshed),
           version: [trip.last_refreshed, ...legs.map((leg) => leg.picked_key)].join("|"),
         }

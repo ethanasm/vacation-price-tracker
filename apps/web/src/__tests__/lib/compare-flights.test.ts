@@ -194,21 +194,21 @@ describe("the flights to add", () => {
       { leg_id: "l2", flights: [flight("l2", "DL2015", "12:20", "18:01"), flight("l2", "DL640", null, null)] },
     ],
     options: [
-      { keys: ["DL1383", "DL2015"], price: "800", priced_at: "2027-07-03T13:00:00Z", first_priced_at: "2027-07-01T13:00:00Z" },
-      { keys: ["DL1383", "DL640"], price: "790", priced_at: "2027-07-03T13:00:00Z", first_priced_at: "2027-07-02T13:00:00Z" },
-      { keys: ["DL1383", "DL9"], price: "700", priced_at: "2027-07-02T13:00:00Z", first_priced_at: "2027-07-01T13:00:00Z" },
+      { keys: ["DL1383", "DL2015"], price: "800", check_id: "k1", priced_at: "2027-07-03T13:00:00Z", first_priced_at: "2027-07-01T13:00:00Z" },
+      { keys: ["DL1383", "DL640"], price: "790", check_id: "k2", priced_at: "2027-07-03T13:00:00Z", first_priced_at: "2027-07-02T13:00:00Z" },
+      { keys: ["DL1383", "DL9"], price: "700", check_id: "k3", priced_at: "2027-07-02T13:00:00Z", first_priced_at: "2027-07-01T13:00:00Z" },
     ],
   };
-  const chart = { hotel: 100, firstDay: "2027-07-01", checkedDay: "2027-07-03" };
+  const chart = { hotels: new Map([["k1", 100], ["k2", 100]]), firstDay: "2027-07-01", checkedDay: "2027-07-03" };
 
   it("lists each with the hotel, its times and how fresh it is", () => {
     const rows = optionRows(found, LEGS, [delta], chart);
     expect(rows.map(({ name, times, price, note, on }) => [name, times, price, note, on?.id])).toEqual([
       ["DL 1383 · DL 2015", "7:00 AM out · 12:20 PM back", 900, null, "s1"],
       ["DL 1383 · DL 640", "7:00 AM out", 890, "since Jul 2", undefined],
-      ["DL 1383 · DL 9", "7:00 AM out", 800, "on Jul 2", undefined],
+      ["DL 1383 · DL 9", "7:00 AM out", 700, "on Jul 2, flights only", undefined],
     ]);
-    const multi = optionRows(found, [LEGS[0], leg("l2", "MCO", "LAX", null)], [], { ...chart, hotel: null, firstDay: null });
+    const multi = optionRows(found, [LEGS[0], leg("l2", "MCO", "LAX", null)], [], { ...chart, hotels: null, firstDay: null });
     expect(multi[0]).toMatchObject({ times: "SFO 7:00 AM · MCO 12:20 PM", price: 800, on: null });
   });
 

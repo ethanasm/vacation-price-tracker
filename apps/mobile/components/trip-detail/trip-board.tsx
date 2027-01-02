@@ -24,7 +24,7 @@ import { useApiClient } from '@/lib/api/provider';
 import { airlineName, type HotelOffer, type PriceSnapshot } from '@/lib/aurora';
 import { BOOK_COPY } from '@/lib/booking';
 import { costLines, EXTRAS_NOTE, remainingAlert } from '@/lib/bought';
-import { chartLines } from '@/lib/compare-flights';
+import { chartLines, hotelPrices } from '@/lib/compare-flights';
 import type { PickedHotel } from '@/lib/hotel-pick';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from '@/lib/leg-board';
@@ -278,7 +278,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           ),
           sets: trip.compared_flights ?? [],
           legs,
-          hotel: both ? prices.hotel : null,
+          hotels: both ? hotelPrices(props.history) : null,
           checkedDay: localDayKey(trip.last_refreshed),
           version: [trip.last_refreshed, ...legs.map((leg) => leg.picked_key)].join('|'),
         }

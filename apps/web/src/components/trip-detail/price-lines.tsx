@@ -39,8 +39,8 @@ export interface Compare {
   lines: ChartLine[];
   sets: ComparedSet[];
   legs: NonNullable<TripDetail["legs"]>;
-  /** The hotel's price now, when the trip's total has one: what a set is listed with. */
-  hotel: number | null;
+  /** Each check's hotel price, when the trip's total has one: what a set is listed with. */
+  hotels: ReadonlyMap<string, number> | null;
   /** The viewer's day of the newest check. */
   checkedDay: string;
   /** Changes when the list of flights to add may have. */
@@ -256,7 +256,7 @@ function LineRows({
                   aria-controls={isOpen ? `${id}-${key}` : undefined}
                   onClick={() => onOpen(isOpen ? null : key)}
                 >
-                  <span className={`${styles.badge} ${colorOf(line.slot)}`} aria-hidden="true">
+                  <span className={`${styles.badge} ${colorOf(line.slot)}`} aria-hidden={!other}>
                     {other && LETTERS[line.slot]}
                   </span>
                   <span className={styles.lineName}>
@@ -312,7 +312,7 @@ function AddFlights({
   lines,
   sets,
   legs,
-  hotel,
+  hotels,
   checkedDay,
   version,
   saving,
@@ -343,7 +343,7 @@ function AddFlights({
   const names = legNames(legs);
   const full = sets.length >= MAX_COMPARED;
   const firstDay = lines.map((line) => line.points[0]?.day).filter(Boolean).sort()[0] ?? null;
-  const rows = found ? optionRows(found, legs, sets, { hotel, firstDay, checkedDay }) : [];
+  const rows = found ? optionRows(found, legs, sets, { hotels, firstDay, checkedDay }) : [];
   const shown = all ? rows : rows.slice(0, FIRST_OPTIONS);
   const filtered = Object.keys(chosen).length > 0;
   const choose = (leg: string, key: string) => {
@@ -420,7 +420,7 @@ function AddFlights({
                     if (!blocked) void (on ? onRemove(on.id) : onAdd(row.keys));
                   }}
                 >
-                  <span className={`${styles.badge} ${on ? colorOf(on.slot) : styles.badgeAdd}`} aria-hidden="true">
+                  <span className={`${styles.badge} ${on ? colorOf(on.slot) : styles.badgeAdd}`} aria-hidden={!on}>
                     {on ? LETTERS[on.slot] : "+"}
                   </span>
                   <span className={styles.lineName}>

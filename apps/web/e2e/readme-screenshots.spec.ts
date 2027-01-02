@@ -153,7 +153,7 @@ async function shoot(page: Page, name: string) {
 }
 
 /** Two flight sets on the Lisbon chart beside the tracked one: another airline, and one that missed a few days. */
-const COMPARED = [/^UA\s1925.*UA\s65/, /^LH\s455.*LH\s1173/];
+const COMPARED = [/UA\s1925.*UA\s65/, /LH\s455.*LH\s1173/];
 
 /** The scripted reply quotes these totals and gaps, so a change in them stops the run. Its other claims aren't checked. */
 async function checkQuotedPrices(context: BrowserContext) {
