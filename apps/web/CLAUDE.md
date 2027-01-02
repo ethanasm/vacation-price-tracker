@@ -193,6 +193,10 @@ dev `server.js`). `images.unoptimized` is on and sharp is excluded from the
 trace: the only `next/image` is an unoptimized SVG. If you ever need the image
 optimizer, remove both settings in `next.config.mjs`.
 
+That image holds `apps/web` and nothing of the other apps, and `next build` checks the
+types of tests too. So never `import` from outside `apps/web`, not even in a test: read
+the file with `readFileSync`. PR checks build with the whole repo there and don't notice.
+
 ## Debugging the running UI
 
 Use the **debug-web** skill (`.claude/skills/debug-web/`) to screenshot a route and
