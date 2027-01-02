@@ -113,8 +113,8 @@ def current_prices(
     """The trip's (flight, hotel, total) prices as they stand now.
 
     No hotel price while the newest check answered another hotel question, and no
-    total without the price of a hotel the trip tracks: the flights alone are not
-    the trip's price.
+    total without a price for each side the trip tracks: the flights or the hotel
+    alone are not the trip's price.
     """
     if snapshot is None:
         return None, None, None
@@ -122,6 +122,8 @@ def current_prices(
     if awaits_hotel_check(trip, snapshot, exclusions, prefs):
         hotel = None
     if hotel is None and tracks_priceable_hotel(trip, exclusions, prefs):
+        total = None
+    if flight is None and hotel is not None and trip.track_flights and exclusions.bought_kind("flight") is None:
         total = None
     return flight, hotel, total
 
