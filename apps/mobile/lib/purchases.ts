@@ -13,6 +13,7 @@ import type { Tracking } from './trip-board';
 import { addDaysIso, parseIsoDate } from './trip-form';
 import type { TrackedSides } from './offer-snapshot';
 import type { ChartPoint } from './aurora';
+import { plainPrice } from './typed-price';
 
 export const MARK_COPY: Record<PurchaseKind, { button: string; title: string; field: string; submit: string }> = {
   flight: {
@@ -221,20 +222,6 @@ export function markPrefill(
 
 // Whole digits, then optionally 1 or 2 decimals: `12.` and `.5` are refused, as on web.
 const PRICE_RE = /^\d+(\.\d{1,2})?$/;
-
-/**
- * The typed price without a dollar sign, separators or spaces. "185,25" means 185.25:
- * some number pads only have a comma.
- */
-function plainPrice(price: string): string {
-  const typed = price.replace(/[$\s]/g, '');
-  return /^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, '');
-}
-
-/** What a price field keeps of what is typed: digits and both separators, which `plainPrice` reads. */
-export function typedPrice(text: string): string {
-  return text.replace(/[^0-9.,]/g, '');
-}
 
 /** The API's limits, checked before sending so the form can say what's wrong (web's copy). */
 export function validatePurchaseForm(form: PurchaseForm, today: string): PurchaseFormErrors {

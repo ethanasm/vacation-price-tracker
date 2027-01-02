@@ -10,6 +10,7 @@ import type { CancellationUpdate, Purchase, PurchaseCreate, PurchaseKind } from 
 import { dayNumber } from "@/lib/chart-scale";
 import { formatDayLabel } from "@/lib/price-history";
 import type { Tracking } from "@/lib/trip-board";
+import { plainPrice } from "@/lib/typed-price";
 
 /** Copy shared with mobile; keep identical. */
 export const PURCHASE_COPY = {
@@ -217,15 +218,6 @@ export function purchaseDraft(
     price: draftPrice(pick.price),
     purchasedOn: localIsoDate(today),
   };
-}
-
-/**
- * The typed price without a dollar sign, separators or spaces. "185,25" means 185.25:
- * some number pads only have a comma.
- */
-function plainPrice(price: string): string {
-  const typed = price.replace(/[$\s]/g, "");
-  return /^\d+,\d{1,2}$/.test(typed) ? typed.replace(",", ".") : typed.replace(/,/g, "");
 }
 
 function isRealDay(day: string): boolean {

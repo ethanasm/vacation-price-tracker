@@ -109,7 +109,7 @@ const ADULT_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
 }));
 
 /** Which form card a validation error belongs to, for scroll-to-first-error. */
-type ErrorCard = 'details' | 'flight' | 'hotel';
+type ErrorCard = 'details' | 'flight' | 'hotel' | 'alert';
 const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   name: 'details',
   origin: 'details',
@@ -122,6 +122,7 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   hotelCity: 'hotel',
   hotelCheckIn: 'hotel',
   hotelCheckOut: 'hotel',
+  alertPrice: 'alert',
 };
 
 export default function EditTripScreen(): React.JSX.Element {
@@ -481,6 +482,7 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
         // A bought side counts as covered, so a booked trip can still be saved.
         flightBought: bought.flight,
         hotelBought: bought.hotel,
+        alert,
       },
       minDepart,
     );
@@ -778,16 +780,19 @@ function EditTripForm({ trip }: { trip: TripDetail }): React.JSX.Element {
             </AuroraCard>
           </View>
 
-          <PriceAlertCard
-            value={alert}
-            onChange={setAlert}
-            trackFlights={flightEnabled}
-            trackHotels={hotelEnabled}
-            // Hidden while an undo is in flight or until its refetch lands:
-            // the reason describes the purchase that is going away.
-            adjustmentReason={undo.isPending || undoAwaitingRefetch ? null : trip.alert_adjustment?.reason}
-            testIDPrefix="edit-trip"
-          />
+          <View onLayout={(e) => { cardYs.current.alert = e.nativeEvent.layout.y; }}>
+            <PriceAlertCard
+              value={alert}
+              onChange={(next) => { setAlert(next); clearError('alertPrice'); }}
+              error={errors.alertPrice}
+              trackFlights={flightEnabled}
+              trackHotels={hotelEnabled}
+              // Hidden while an undo is in flight or until its refetch lands:
+              // the reason describes the purchase that is going away.
+              adjustmentReason={undo.isPending || undoAwaitingRefetch ? null : trip.alert_adjustment?.reason}
+              testIDPrefix="edit-trip"
+            />
+          </View>
 
           <RemovedOffersSection
             groups={removedOfferGroups(trip.excluded_offers ?? [], restoredIds)}

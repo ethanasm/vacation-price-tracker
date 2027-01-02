@@ -16,12 +16,12 @@ import {
   PURCHASE_MIN_DATE,
   purchaseFor,
   type PurchaseForm,
-  typedPrice,
   undoLine,
   validatePurchaseForm,
 } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import { trackingOf } from '@/lib/trip-board';
+import { typedPrice } from '@/lib/typed-price';
 import { todayIso } from '@/lib/trip-form';
 import { CutoffFields, DayField, FieldPair, TextField, Toggle } from './purchase-fields';
 import { Quiet, Save, Sheet } from './sheets';

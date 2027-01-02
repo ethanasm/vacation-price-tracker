@@ -1,4 +1,5 @@
 import { addDays } from "date-fns";
+import { alertPriceProblem } from "@/lib/alert-line";
 import type { TripFormData, TripFormErrors, TripFormLeg } from "./types";
 
 const AIRPORT_CODE_REGEX = /^[A-Z]{3}$/;
@@ -67,11 +68,7 @@ export function validateReturnDate(
 }
 
 export function validateThresholdValue(value: string): string | undefined {
-  // Blank and 0 are fine, as on iOS: the alert is then on any drop.
-  if (value.trim() && !(Number.parseFloat(value) >= 0)) {
-    return "Enter a price above $0, or leave it blank";
-  }
-  return undefined;
+  return alertPriceProblem(value);
 }
 
 export function validateHotelCity(city: string): string | undefined {

@@ -155,6 +155,9 @@ describe("field validation helpers", () => {
     expect(validateThresholdValue("-5")).toBe("Enter a price above $0, or leave it blank");
     expect(validateThresholdValue("abc")).toBe("Enter a price above $0, or leave it blank");
     expect(validateThresholdValue("2500")).toBeUndefined();
+    expect(validateThresholdValue("185,25")).toBeUndefined();
+    expect(validateThresholdValue("99,999,999")).toBeUndefined();
+    expect(validateThresholdValue("100000000")).toBe("Enter a price up to $99,999,999");
   });
 });
 
