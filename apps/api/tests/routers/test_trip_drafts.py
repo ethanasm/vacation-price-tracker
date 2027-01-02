@@ -377,7 +377,13 @@ async def test_a_review_that_ended_opens_again_with_its_picks(api, test_session)
     row = await test_session.get(TripDraft, uuid.UUID(draft["trip_id"]))
     row.expires_at = NOW - timedelta(minutes=1)
     await test_session.commit()
-    again = _draft(api, continues=draft["trip_id"])
+    api.checks.reset_mock()
+    key = {"X-Idempotency-Key": str(uuid.uuid4())}
+    # Sent twice because the first answer was lost, and then from another device that still shows the end.
+    for headers in (key, key, {"X-Idempotency-Key": str(uuid.uuid4())}):
+        again = api.post(URL, json=_form(continues=draft["trip_id"]), headers=headers).json()["data"]
+        assert (again["trip_id"], again["dropped_picks"]) == (draft["trip_id"], [])
+    api.checks.assert_not_awaited()
     assert again["trip_id"] == draft["trip_id"]
     assert datetime.fromisoformat(again["expires_at"]) > NOW + timedelta(hours=23)
     assert await _picks(test_session, draft["trip_id"]) == (LUFTHANSA, "Platzl Hotel")

@@ -155,10 +155,12 @@ async def create_draft(
         used = await db.get(TripDraftConfirmation, (user_id, confirmation))
         if used is not None:
             return APIResponse(data=await _confirmed_before(db, user_id, used.trip_id))
-    ended = await _ended_draft(db, user_id, payload.continues, now) if payload.continues else None
-    if ended is not None:
-        ended[1].created_at = now
-        return APIResponse(data=await _save_form(db, *ended, payload))
+    again = await _own_draft(db, user_id, payload.continues) if payload.continues else None
+    if again is not None:
+        if trip_drafts.aware(again[1].expires_at) <= now:
+            again[1].created_at = now
+        _remember(db, user_id, confirmation, again[0].id, now)
+        return APIResponse(data=await _save_form(db, *again, payload))
     earlier = (await db.execute(select(TripDraft.trip_id).where(TripDraft.user_id == user_id))).scalars().first()
     running = await trip_workflow_ids(db, [earlier]) if earlier is not None else []
     if earlier is not None:
@@ -177,8 +179,7 @@ async def create_draft(
         expires_at=expires_at,
     )
     db.add(draft)
-    if confirmation:
-        db.add(TripDraftConfirmation(user_id=user_id, key=confirmation, trip_id=trip.id, created_at=now))
+    _remember(db, user_id, confirmation, trip.id, now)
     await _start_check(db, trip, draft)
     await cancel_workflows(running)
     logger.info(
@@ -203,16 +204,17 @@ async def _confirmed_before(db: AsyncSession, user_id: uuid.UUID, trip_id: uuid.
         raise DraftConfirmationUsed() from exc
 
 
-async def _ended_draft(
-    db: AsyncSession, user_id: uuid.UUID, trip_id: uuid.UUID, now: datetime
-) -> tuple[Trip, TripDraft] | None:
-    """A draft of VPT's own that is past its end and not deleted yet."""
+def _remember(db: AsyncSession, user_id: uuid.UUID, key: str | None, trip_id: uuid.UUID, now: datetime) -> None:
+    if key:
+        db.add(TripDraftConfirmation(user_id=user_id, key=key, trip_id=trip_id, created_at=now))
+
+
+async def _own_draft(db: AsyncSession, user_id: uuid.UUID, trip_id: uuid.UUID) -> tuple[Trip, TripDraft] | None:
+    """A draft of VPT's own, also past its end. One opened again on another device is live by now."""
     query = select(Trip, TripDraft).join(TripDraft, TripDraft.trip_id == Trip.id)
     mine = (TripDraft.trip_id == trip_id, TripDraft.user_id == user_id, Trip.status == TripStatus.PAUSED)
     row = (await db.execute(query.where(*mine))).first()
-    if row is None or row[1].source != "vpt" or trip_drafts.aware(row[1].expires_at) > now:
-        return None
-    return row[0], row[1]
+    return (row[0], row[1]) if row is not None and row[1].source == "vpt" else None
 
 
 async def _delete(db: AsyncSession, trip_id: uuid.UUID) -> None:

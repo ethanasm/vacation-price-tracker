@@ -704,18 +704,24 @@ export function droppedText(
   lost: readonly { label: string; filled_with?: string | null }[],
 ): { text: string; action: string } {
   const filled = lost.flatMap(({ filled_with }) => filled_with ?? []);
-  const text = [
-    `${listed(lost.map(({ label }) => label))} ${lost.length > 1 ? "don't" : "doesn't"} fit your changes.`,
-  ];
-  if (filled.length > 0)
-    text.push(`${listed(filled)} came with the other flight you chose.`);
-  const open = filled.length < lost.length;
-  text.push(
-    open
-      ? "Choose again below, or use the cheapest we found."
-      : "Keep it, or choose again below.",
-  );
-  return { text: text.join(" "), action: open ? "Use the cheapest" : "Keep it" };
+  const gone = `${listed(lost.map(({ label }) => label))} ${lost.length > 1 ? "don't" : "doesn't"} fit your changes.`;
+  const came = `${listed(filled)} came with the other flight you chose`;
+  if (filled.length === 0)
+    return {
+      text: `${gone} Choose again below, or use the cheapest we found.`,
+      action: "Use the cheapest",
+    };
+  // What came along stays: the other flight's price is for the two together.
+  if (filled.length < lost.length)
+    return {
+      text: `${gone} ${came}. Choose again below, or keep that and use the cheapest for the rest.`,
+      action: "Use the cheapest",
+    };
+  const it = filled.length > 1 ? "them" : "it";
+  return {
+    text: `${gone} ${came}. Keep ${it}, or choose again below.`,
+    action: `Keep ${it}`,
+  };
 }
 
 /** The saved choices that the last check didn't find, from each flight's row and the hotel's. */

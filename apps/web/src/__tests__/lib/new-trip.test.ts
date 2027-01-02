@@ -386,6 +386,11 @@ describe("what an edit or a check let go", () => {
       text: "LH459 doesn't fit your changes. UA194 came with the other flight you chose. Keep it, or choose again below.",
       action: "Keep it",
     });
+    expect(droppedText([lost("LH459", "UA194"), lost("LH458", "UA195")]).action).toBe("Keep them");
+    expect(droppedText([lost("LH459", "UA194"), lost("Platzl Hotel")])).toEqual({
+      text: "LH459 and Platzl Hotel don't fit your changes. UA194 came with the other flight you chose. Choose again below, or keep that and use the cheapest for the rest.",
+      action: "Use the cheapest",
+    });
   });
 
   it("finds the picks the last check no longer has", () => {
