@@ -29,6 +29,7 @@ import {
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
 import { daySpan } from "@/lib/trip-board";
 import { placeForAirport } from "@/lib/trip-suggestions";
+import { passWayBack } from "@/lib/way-back";
 import { DepartureCalendar } from "./calendar";
 import { CapacitySheet, DetailsSheet, LimitsSheet } from "./info-sheets";
 import { NearbySheet, SearchSheet } from "./search-sheet";
@@ -96,6 +97,8 @@ export function ComparePage({
     setRefused(null);
   };
   const started = (next: Comparison) => {
+    // Other dates for the same place are still the trip from Pinpoints.
+    if (next.search.destination === search?.destination) passWayBack(tripId ?? comparison?.id, next.id);
     setOpen(null);
     setPicked(null);
     setRefused(null);
@@ -121,6 +124,7 @@ export function ComparePage({
           email_enabled: true,
         },
       });
+      passWayBack(comparison.id, trip_id);
       router.push(`/trips/${trip_id}`);
     } catch (error) {
       setTracking(false);

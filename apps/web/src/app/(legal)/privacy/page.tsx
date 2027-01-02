@@ -280,11 +280,14 @@ export default function PrivacyPage() {
           tab remembers whether it was from the iPhone app until you close it, so we don&apos;t offer
           a website subscription there. It can also keep the trip in the link, such as its airports and
           month, until you use or discard it or close the tab. After 30 minutes it can&apos;t be used.
+          If you make it a trip here, your browser keeps the address of the Pinpoints map it came from
+          until you sign out, so the trip&apos;s page can take you back. It isn&apos;t sent to us.
         </li>
         <li>
           <strong>Mobile app.</strong> Your sign-in session is kept in the phone&apos;s secure
           storage, and so are a new trip you haven&apos;t finished, until you price it, discard it or
-          sign out, and a trip from a Pinpoints link, until you use or discard it. The phone also
+          sign out, and a trip from a Pinpoints link, until you use or discard it. If that becomes a
+          trip here, the address of its Pinpoints map is kept until you sign out. The phone also
           remembers the light or dark look you chose.
         </li>
       </ul>

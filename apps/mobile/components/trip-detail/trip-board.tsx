@@ -1,9 +1,10 @@
 import React from 'react';
-import { AccessibilityInfo, Alert, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Alert, Linking, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ArrowLeft,
   Calendar,
   ChevronDown,
   Clock,
@@ -52,6 +53,7 @@ import { invalidateTrip, invalidateTripLists } from '@/lib/trip-queries';
 import { BoardBand, BoardTabs } from './board-band';
 import { BoughtGroup, MarkBoughtLink } from './bought-group';
 import { TextLink } from '@/components/compare/parts';
+import { wayBackStore } from '@/components/journeys/form-store';
 import { FlightPicker, HotelPicker } from './compare-picker';
 import { MODAL_CLOSE_MS, useFocusTargets } from './focus';
 import { FlightGroups, HotelGroup, Pair, Rule } from './itinerary';
@@ -217,6 +219,8 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     props.onPurchase(null);
   };
   // What buying or undoing changed, said on the page for a while.
+  const [pinpoints, setPinpoints] = React.useState<string | null>(null);
+  React.useEffect(() => void wayBackStore.from(trip.id).then(setPinpoints), [trip.id]);
   const [said, setSaid] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (!said) return;
@@ -406,6 +410,19 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       onPress={() => router.push(`/trip/${trip.id}/nearby`)}
     />
   ) : null;
+  /** A trip that began there. The phone opens the Pinpoints app if it takes the link, and the website if not. */
+  const toPinpoints = pinpoints ? (
+    <View style={styles.toPinpoints}>
+      <TextLink
+        testID="return-to-pinpoints"
+        role="link"
+        label="Return to Pinpoints"
+        size={phone ? 15 : 16}
+        before={ArrowLeft}
+        onPress={() => void Linking.openURL(pinpoints).catch(() => setSaid('Couldn’t open the page'))}
+      />
+    </View>
+  ) : null;
   const schedule = (id: string) => (
     <Pressable
       ref={focus(id)}
@@ -585,12 +602,20 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           </View>
         </View>
 
-        {instead ?? (
+        {instead ? (
+          <>
+            {instead}
+            {toPinpoints}
+          </>
+        ) : (
           <>
             {notices.length > 0 ? <View style={styles.notices}>{notices}</View> : null}
             {/* The same views in both shapes, so a row opened in one stays open in the other. */}
             <View style={shape === 'beside' ? styles.columns : null}>
-              <View style={shape === 'beside' ? { width: layout.board } : null}>{board}</View>
+              <View style={shape === 'beside' ? { width: layout.board } : null}>
+                {board}
+                {toPinpoints}
+              </View>
               <View style={shape === 'beside' ? [styles.flex, { marginLeft: layout.gap }] : { marginTop: by(21, 0, 36, 0) }}>
                 {list}
               </View>
@@ -818,6 +843,7 @@ const styles = StyleSheet.create({
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 22 },
   columns: { flexDirection: 'row', alignItems: 'flex-start' },
   notices: { gap: 8, marginBottom: 16 },
+  toPinpoints: { alignItems: 'flex-start', marginTop: 8 },
   notice: {
     flexDirection: 'row',
     flexWrap: 'wrap',

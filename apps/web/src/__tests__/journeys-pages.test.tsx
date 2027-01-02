@@ -56,6 +56,9 @@ import { ApiError, api } from "@/lib/api";
 import { addDays } from "@/lib/compare";
 import { emptyTrip, type NewTrip, REVIEW_POLL_MS } from "@/lib/new-trip";
 import { forgetForms, savedForm, saveForm } from "@/lib/trip-form-store";
+import { keepWayBack, wayBackFrom } from "@/lib/way-back";
+
+const MAP = "https://pinpoints.ethanasm.me/?fly=BOS";
 
 type Mocks = Record<string, jest.Mock>;
 const drafts = api.drafts as unknown as Mocks;
@@ -209,7 +212,8 @@ describe("New trip", () => {
 
   it("compares a window of dates, and explains it where it doesn't apply", async () => {
     mockQuery = "continue=1";
-    saveForm("u1", { form: form({ first: GO, last: addDays(GO, 20) }), draftId: null });
+    // A review that ended, of a trip from Pinpoints.
+    saveForm("u1", { form: form({ first: GO, last: addDays(GO, 20) }), draftId: "ended" });
     await show(<NewTripRoute />);
     await press("Flexible window");
     expect(screen.queryByRole("button", { name: "See prices" })).not.toBeInTheDocument();
@@ -218,11 +222,13 @@ describe("New trip", () => {
     type("Nights away", "7");
     await waitFor(() => expect(comparisons.cost).toHaveBeenCalled());
     comparisons.start.mockResolvedValue({ id: "c1" });
+    keepWayBack("ended", MAP);
     const start = await screen.findByRole("button", { name: "Compare dates" });
     await act(async () => {
       fireEvent.click(start);
     });
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith("/trips/compare"));
+    expect(wayBackFrom("c1")).toBe(MAP);
     await press("One way");
     expect(screen.getByText(/Flexible dates are available for round trips/)).toBeInTheDocument();
   });
@@ -275,6 +281,7 @@ describe("New trip", () => {
     drafts.create.mockResolvedValue(draft({ trip_id: "d2" }));
     drafts.create.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(problem(409, "Used")).mockResolvedValueOnce(draft({ trip_id: "d2" }));
     drafts.update.mockRejectedValue(problem(410));
+    keepWayBack("d1", MAP);
     for (const again of [1, 2, 3]) {
       await press("Try again", sheet());
       expect(drafts.create).toHaveBeenCalledTimes(again);
@@ -283,6 +290,7 @@ describe("New trip", () => {
     expect(drafts.create).toHaveBeenLastCalledWith(expect.objectContaining({ continues: "d1" }), expect.any(String));
     const keys = drafts.create.mock.calls.map(([, key]) => key);
     expect([keys[0] === keys[1], keys[1] === keys[2]]).toEqual([true, false]);
+    expect(wayBackFrom("d2")).toBe(MAP);
     expect(mockRouter.push).toHaveBeenCalledWith("/trips/review");
   });
 

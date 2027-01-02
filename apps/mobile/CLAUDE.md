@@ -261,7 +261,8 @@ screen leaves. One sheet at a time: wait `MODAL_CLOSE_MS` before opening another
 `lib/pinpoints.ts` (a copy of web's) and `lib/pinpoints-store.ts`. `app/+native-intent.tsx` takes the route out of
 `vpt://trip/new?from=pinpoints…` (and the website's address, once universal links are on) and keeps it in secure storage for
 30 minutes, through sign-in and paying, so the router only ever sees `/trip/new?pinpoints=1`. Signing out drops it only when
-an account owns it: the signed-out effect also runs when the app starts.
+an account owns it: the signed-out effect also runs when the app starts. `lib/way-back.ts` keeps the map's address by trip
+id until sign-out, for the trip page's "Return to Pinpoints", as on the web.
 
 ## Maestro E2E flows
 

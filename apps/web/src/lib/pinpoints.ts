@@ -56,7 +56,7 @@ const MONTHS = [
 ]; // prettier-ignore
 
 /** What a link's `return_to` may be: Pinpoints itself, and nothing that only looks like it. */
-function wayBack(text: string | null): string | undefined {
+export function wayBack(text: string | null | undefined): string | undefined {
   if (!text) return undefined;
   try {
     const url = new URL(text);

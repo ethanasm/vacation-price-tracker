@@ -29,6 +29,15 @@ Module._load = function patched(request, ...rest) {
 };
 const PROVIDER = path.resolve(__dirname, '../../lib/api/provider.tsx');
 require.cache[PROVIDER] = { id: PROVIDER, filename: PROVIDER, loaded: true, exports: { useApiClient: () => api } };
+const { createWayBackStore } = require('../../lib/way-back.ts');
+const kept = new Map();
+const wayBackStore = createWayBackStore({
+  read: async (key) => kept.get(key) ?? null,
+  write: async (key, value) => void kept.set(key, value),
+  remove: async (key) => void kept.delete(key),
+});
+const FORM_STORE = path.resolve(__dirname, '../journeys/form-store.ts');
+require.cache[FORM_STORE] = { id: FORM_STORE, filename: FORM_STORE, loaded: true, exports: { wayBackStore } };
 
 const { it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -83,6 +92,7 @@ const comparison = (over = {}, weeks = [week(1, 1300), week(2, 1390)]) => ({
 });
 const START = { trip_id: 't1', name: 'Munich', depart: day(0), back: day(8), search: SEARCH, tracked: { total: '3670', nights: 7, checked_at: new Date().toISOString() } };
 
+const MAP = 'https://pinpoints.ethanasm.me/?fly=BOS';
 let calls;
 const size = RN.useWindowDimensions;
 const shown = [];
@@ -162,7 +172,9 @@ it('opens on the best verified dates, and tracks them as a trip', async () => {
   assert.equal(page.host('week-price')[0].props.accessibilityLabel, '$3,150');
   assert.match(page.text('week-card'), /Verified/);
   assert.match(page.text('top-options'), /2 verified/);
+  await wayBackStore.keep('c1', MAP);
   await page.tap('track-week');
+  assert.equal(await wayBackStore.from('new'), MAP);
   const [[, id, body]] = calls;
   assert.equal(id, 'c1');
   assert.equal(body.depart, day(1));
@@ -190,13 +202,27 @@ it('shows the price details', async () => {
 
 it('asks first when there is nothing yet, and says what it uses before it starts', async () => {
   api.comparisons.newest = async () => null;
+  await wayBackStore.keep('t1', MAP);
   const page = await show('t1');
   await costed();
   assert.match(page.text('compare-cost'), /4 departures · Uses 1 comparison 2 comparisons left/);
   assert.equal(calls.filter(([name]) => name === 'start').length, 0);
   await page.tap('start-comparison');
   assert.deepEqual(calls.at(-1), ['start', SEARCH]);
+  assert.equal(await wayBackStore.from('c2'), MAP);
   assert.match(page.text('week-card'), /\$520 less than your tracked price/);
+});
+
+it('is no longer the trip from Pinpoints once it goes somewhere else', async () => {
+  await wayBackStore.keep('c1', MAP);
+  for (const [id, destination] of [['same', 'MUC'], ['other', 'LIS']]) {
+    api.comparisons.start = async () => comparison({ id, search: { ...SEARCH, destination } });
+    const page = await show();
+    await page.tap('edit-search');
+    await costed();
+    await page.tap('start-comparison');
+    assert.equal(await wayBackStore.from(id), id === 'same' ? MAP : null);
+  }
 });
 
 it('asks for both airports before it asks the server anything', async () => {

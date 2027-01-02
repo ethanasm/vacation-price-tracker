@@ -45,9 +45,10 @@ const load = Module._load;
 Module._load = function patched(request, ...rest) {
   return STUBS[request] ?? load.call(this, request, ...rest);
 };
+let forgotten = 0;
 const at = path.resolve(__dirname, '../journeys/form-store.ts');
 const textStorage = { read: async () => null, write: async () => undefined, remove: async () => undefined };
-require.cache[at] = { id: at, filename: at, loaded: true, exports: { textStorage, formStore: { forget: async () => undefined } } };
+require.cache[at] = { id: at, filename: at, loaded: true, exports: { textStorage, formStore: { forget: async () => undefined }, wayBackStore: { forget: async () => void (forgotten += 1) } } };
 
 const { routeStore } = require('../journeys/route-store.ts');
 const Layout = require('../../app/_layout.tsx').default;
@@ -81,9 +82,11 @@ it('goes with the account that had it, even one without a plan', async () => {
   api = { getMe: async () => ({ id: 'u1', locked: true }) };
   await settle(() => (app = TestRenderer.create(draw())));
   assert.equal(routeStore.waiting().owner, 'u1');
+  forgotten = 0;
   await settle(() => {
     auth = { user: null, isLoading: false };
     app.update(draw());
   });
   assert.equal(routeStore.waiting(), null);
+  assert.equal(forgotten, 1);
 });

@@ -22,7 +22,7 @@ import { store } from '@/lib/store';
 import { configureNotificationHandler } from '@/lib/notifications';
 import { ThankYou } from '@/components/thank-you';
 import { restoreLook } from '@/components/journeys/appearance';
-import { formStore } from '@/components/journeys/form-store';
+import { formStore, wayBackStore } from '@/components/journeys/form-store';
 import { routeStore, useOwnedRoute } from '@/components/journeys/route-store';
 import { Toasts } from '@/components/journeys/toast';
 import { useFeatures } from '@/components/use-features';
@@ -126,6 +126,7 @@ function AuthGate(): React.JSX.Element {
     if (!signedOut) return;
     queryClient.clear();
     void formStore.forget();
+    void wayBackStore.forget();
     void routeStore.forgetOwned();
     // The next account on this phone must not get this one's purchases.
     store?.setUser(null).catch(() => undefined);
