@@ -1475,18 +1475,6 @@ export default function TripDetailPage({
     return true;
   };
 
-  const handleRename = async (name: string): Promise<boolean> => {
-    try {
-      await api.trips.update(tripId, { name });
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.detail : "Couldn't save that. Try again");
-      return false;
-    }
-    setTrip((prev) => (prev ? { ...prev, name } : prev));
-    toast.success("Trip renamed");
-    return true;
-  };
-
   const handleDelete = async () => {
     if (!tripId) return;
     setIsDeleting(true);
@@ -2205,7 +2193,6 @@ export default function TripDetailPage({
         onSaveAlert={saveAlert}
         onRefresh={() => void handleRefresh()}
         onTracking={(on) => void handleStatusToggle(on)}
-        onRename={handleRename}
         onDelete={() => void handleDelete()}
         dialogOpen={bookKind !== null}
         purchasing={purchaseRequest !== null}

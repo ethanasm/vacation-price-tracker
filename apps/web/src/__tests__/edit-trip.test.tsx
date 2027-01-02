@@ -1,6 +1,7 @@
 import { render, screen, waitFor, act, fireEvent } from "@testing-library/react";
 import { Suspense } from "react";
 import { toast } from "sonner";
+import { validateDepartDate } from "@/components/trip-form/validation";
 
 // The sign band draws the app header, which needs auth/theme providers these tests do not mount.
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
@@ -522,9 +523,38 @@ describe("EditTripPage", () => {
       await waitFor(() => expect(mockUpdateTrip).toHaveBeenCalled());
       const payload = mockUpdateTrip.mock.calls[0][1];
       expect(payload.name).toBe("Renamed");
-      expect(payload.legs).toBeUndefined();
-      expect(payload.origin_airport).toBe("SFO");
-      expect(payload.destination_code).toBe("LAX");
+      for (const field of ["legs", "origin_airport", "destination_code", "depart_date"]) expect(payload).not.toHaveProperty(field);
+    });
+
+    it("renames a trip that has already left, and still refuses moving it earlier", async () => {
+      const base = await mockGetDetails("test-trip");
+      const [gone, back] = [futureDateStr(-5), futureDateStr(2)];
+      const legs = [
+        { id: "l0", position: 0, origin: "SFO", destination: "LAX", depart_date: gone, ticket_id: "t" },
+        { id: "l1", position: 1, origin: "LAX", destination: "SFO", depart_date: back, ticket_id: "t" },
+      ];
+      const trip = { ...base.data.trip, origin_airport: "SFO", destination_code: "LAX", is_round_trip: true, depart_date: gone, return_date: back, legs };
+      mockGetDetails.mockResolvedValue({ data: { ...base.data, trip } });
+
+      await act(async () => {
+        render(<TestWrapper tripId="test-trip" />);
+      });
+      await waitFor(() => {
+        expect(screen.getByText(/^Update settings for/)).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByTestId("name-input"), { target: { value: "Home soon" } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+      });
+
+      await waitFor(() => expect(mockUpdateTrip).toHaveBeenCalled());
+      const payload = mockUpdateTrip.mock.calls[0][1];
+      expect(payload.name).toBe("Home soon");
+      for (const field of ["legs", "depart_date", "return_date"]) expect(payload).not.toHaveProperty(field);
+      const before = new Date(`${futureDateStr(-6)}T00:00:00`);
+      const saved = new Date(`${gone}T00:00:00`);
+      expect(validateDepartDate(before, saved)).toBe("Departure date cannot be in the past");
+      expect(validateDepartDate(saved, saved)).toBeUndefined();
     });
 
     it("handles API 404 error and navigates to trips list", async () => {

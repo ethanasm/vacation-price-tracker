@@ -6,19 +6,18 @@ import { Action, Hint, TextLink } from '@/components/compare/parts';
 import { placeFor } from '@/components/compare/place';
 import { COMPARISON_KEY, problemText } from '@/components/compare/use-comparison';
 import { MODAL_CLOSE_MS, type FocusTarget, useFocusTargets } from '@/components/trip-detail/focus';
-import { type BillLine, BillSheet, MenuItem, Note, RenameSheet, Save, Sheet } from '@/components/trip-detail/sheets';
+import { MenuItem, Note, Save, Sheet } from '@/components/trip-detail/sheets';
 import { PressRow, PressTint } from '@/components/trip-detail/press-row';
 import { T } from '@/components/trip-detail/text';
 import { useBoardLayout } from '@/components/trip-detail/use-board-layout';
 import { useTripsList } from './use-trips-list';
 import { useFeatures } from '@/components/use-features';
-import { alertPrices } from '@/lib/alert-line';
 import type { TripSummary } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import { pollRefreshStatus } from '@/lib/api/trip-refresh';
 import { useAuth } from '@/lib/auth';
-import { paymentsNote, remainingAlert } from '@/lib/bought';
+import { remainingAlert } from '@/lib/bought';
 import { offersNearby } from '@/lib/compare';
 import {
   Bell,
@@ -35,10 +34,10 @@ import {
 } from '@/lib/icons';
 import { refreshErrorCopy } from '@/lib/limits';
 import { isStarted, pauseProblem } from '@/lib/new-trip';
-import { formatMoney, nothingLeftToTrack } from '@/lib/purchases';
+import { formatMoney } from '@/lib/purchases';
 import { PINPOINTS_URL, previewOf, stillWaiting } from '@/lib/pinpoints';
 import { useTheme } from '@/lib/theme';
-import { alertFollows, centsShown, trackingOf } from '@/lib/trip-board';
+import { trackingOf } from '@/lib/trip-board';
 import { todayIso } from '@/lib/trip-form';
 import { INSIGHTS_KEY, invalidateTrip, invalidateTripLists, refetchInsights } from '@/lib/trip-queries';
 import {
@@ -59,16 +58,13 @@ import { say } from './toast';
 
 const menuId = (tripId: string) => `trip-menu-${tripId}`;
 
-type Kind = 'menu' | 'alerts' | 'bill' | 'rename' | 'delete' | 'full';
+type Kind = 'menu' | 'alerts' | 'delete' | 'full';
 const TITLES: Record<Exclude<Kind, 'menu'>, string> = {
   alerts: 'Price alerts',
-  bill: 'Price breakdown',
-  rename: 'Rename trip',
   delete: 'Delete this trip?',
   full: 'Active trip limit',
 };
 
-const number = (value: string | null | undefined) => (value == null ? null : Number(value));
 const place = (code: string) => placeFor(code) ?? code;
 
 /**
@@ -190,15 +186,6 @@ export function TripsHome(): React.JSX.Element {
     if (pause) void invalidateTrip(queryClient, pause.id);
     return null;
   };
-  const rename = useMutation({
-    mutationFn: ({ trip, name }: { trip: TripSummary; name: string }) => api.updateTrip(trip.id, { name }),
-    onSuccess: (_saved, { trip }) => {
-      close();
-      say('Trip renamed');
-      void invalidateTrip(queryClient, trip.id);
-    },
-    onError: (error) => setWrong(problemText(error)),
-  });
   const remove = useMutation({
     mutationFn: (trip: TripSummary) => api.deleteTrip(trip.id),
     onSuccess: () => {
@@ -381,6 +368,7 @@ export function TripsHome(): React.JSX.Element {
             onTrack={(on) => void track(picked, on)}
             onRefresh={() => close(() => refresh.mutate(picked))}
             onNearby={() => close(() => router.push(`/trip/${picked.id}/nearby`))}
+            onEdit={() => close(() => router.push(`/trip/${picked.id}/edit`))}
           />
         ) : null}
         {sheet?.kind === 'alerts' && picked ? (
@@ -392,14 +380,6 @@ export function TripsHome(): React.JSX.Element {
               say(words);
               void invalidateTrip(queryClient, picked.id);
             }}
-          />
-        ) : null}
-        {sheet?.kind === 'bill' && picked ? <Bill trip={picked} /> : null}
-        {sheet?.kind === 'rename' && picked ? (
-          <RenameSheet
-            name={picked.name}
-            saving={rename.isPending}
-            onSave={(name) => rename.mutate({ trip: picked, name })}
           />
         ) : null}
         {sheet?.kind === 'delete' && picked ? (
@@ -418,7 +398,7 @@ export function TripsHome(): React.JSX.Element {
         {sheet?.kind === 'full' && picked ? (
           <Capacity why={full} onPause={(pause) => track(picked, true, pause)} onClose={() => close()} />
         ) : null}
-        {wrong && (sheet?.kind === 'rename' || sheet?.kind === 'delete') ? (
+        {wrong && sheet?.kind === 'delete' ? (
           <T size={15} weight={700} c="stop" accessibilityLiveRegion="polite" style={styles.wrong}>
             {wrong}
           </T>
@@ -628,6 +608,7 @@ function Menu({
   onTrack,
   onRefresh,
   onNearby,
+  onEdit,
 }: {
   trip: TripSummary;
   view: TripRowView;
@@ -636,6 +617,7 @@ function Menu({
   onTrack: (on: boolean) => void;
   onRefresh: () => void;
   onNearby: () => void;
+  onEdit: () => void;
 }): React.JSX.Element {
   const paused = trip.status === 'paused';
   const live = !view.done && trip.status !== 'expired';
@@ -680,48 +662,9 @@ function Menu({
           onPress={onNearby}
         />
       ) : null}
-      {view.missing ? null : <MenuRow testID="menu-bill" label="Price breakdown" onPress={() => onOpen('bill')} />}
-      <MenuRow testID="menu-rename" label="Rename trip" onPress={() => onOpen('rename')} />
+      <MenuRow testID="menu-edit" label="Edit trip" onPress={onEdit} />
       <MenuRow testID="menu-delete" label="Delete trip" danger onPress={() => onOpen('delete')} />
     </View>
-  );
-}
-
-function Bill({ trip }: { trip: TripSummary }): React.JSX.Element {
-  const purchases = trip.purchases ?? [];
-  const bought = (kind: string) => purchases.some((each) => each.kind === kind);
-  const sides = {
-    trackFlights: trip.track_flights === true && !bought('flight'),
-    trackHotels: trip.track_hotels === true && !bought('hotel'),
-  };
-  const prices = {
-    flight: sides.trackFlights ? number(trip.current_flight_price) : null,
-    hotel: sides.trackHotels ? number(trip.current_hotel_price) : null,
-    total: number(trip.receipt?.tracked_total) ?? number(trip.total_price),
-  };
-  const lines: BillLine[] = [
-    ...(sides.trackFlights ? [{ label: 'Flights', amount: prices.flight }] : []),
-    ...(sides.trackHotels ? [{ label: 'Hotel', amount: prices.hotel }] : []),
-  ];
-  const all = nothingLeftToTrack(trip);
-  const held = alertPrices(prices, sides);
-  const tracking = trackingOf(trip.status);
-  const cents = centsShown(trip.alert, held, tracking, sides);
-  return (
-    <BillSheet
-      about={`${trip.name} · ${tripDays(trip)}`}
-      lines={lines}
-      paid={purchases.map(({ kind, price }) => ({
-        label: kind === 'flight' ? 'Flights · Paid' : 'Hotel · Paid',
-        amount: formatMoney(price),
-      }))}
-      paidNote={paymentsNote(trip, all)}
-      total={all ? null : held.total}
-      cents={cents.total || cents.flight || cents.hotel}
-      follows={alertFollows(trip.alert, held, tracking)}
-      extras={(trip.receipt?.extra_costs ?? []).map(({ label, amount }) => ({ label, amount: Number(amount) }))}
-      estimate={number(trip.receipt?.estimated_total)}
-    />
   );
 }
 

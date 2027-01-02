@@ -19,14 +19,9 @@ import {
   parseAlertPrice,
 } from "@/lib/alert-line";
 import type { TripDetail } from "@/lib/api";
-import { type BudgetLine, EXTRAS_NOTE } from "@/lib/bought";
-import { formatPrice } from "@/lib/format";
-import { formatMoney } from "@/lib/purchases";
-import { quote } from "@/lib/trip-board";
 import styles from "./trip-detail.module.css";
 
-export type SheetName =
-  "more" | "alert" | "schedule" | "rename" | "delete";
+export type SheetName = "more" | "alert" | "delete";
 
 /** A bottom sheet on a phone, a small dialog on anything wider. Closing it gives focus back to `opener`. */
 export function Sheet({
@@ -238,129 +233,6 @@ export function AlertSheet({
           </button>
         )}
       </div>
-    </form>
-  );
-}
-
-export interface BillLine {
-  label: string;
-  amount: number | null;
-}
-
-/** What the tracked price adds up from, and apart from it, the costs the traveler added. */
-export function BillSheet({
-  about,
-  lines,
-  paid,
-  paidNote,
-  total,
-  cents = false,
-  follows,
-  extras,
-  estimate,
-}: Readonly<{
-  about: string;
-  lines: BillLine[];
-  paid: BudgetLine[];
-  /** What paying changed. */
-  paidNote: string;
-  total: number | null;
-  /** Show the prices to the cent: one nearly equals the alert. */
-  cents?: boolean;
-  follows: string;
-  extras: BillLine[];
-  estimate: number | null;
-}>) {
-  return (
-    <div className={styles.receipt}>
-      <p>{about}</p>
-      {lines.map(({ label, amount }) => (
-        <div key={label} className={styles.pair}>
-          <span>{label}</span>
-          <b>{amount === null ? "No price" : quote(amount, cents)}</b>
-        </div>
-      ))}
-      {lines.length > 0 && (
-        <>
-          <hr />
-          <div
-            className={`${styles.pair} ${styles.sum}`}
-            data-testid="bill-total"
-          >
-            <span>Tracked price</span>
-            <b>{total === null ? "No total" : quote(total, cents)}</b>
-          </div>
-          <small>{follows}</small>
-        </>
-      )}
-      {(extras.length > 0 || paid.length > 0) && (
-        <div className={styles.extras}>
-          {paid.map(({ label, amount }) => (
-            <div key={label} className={styles.pair}>
-              <span>{label}</span>
-              <b>{amount}</b>
-            </div>
-          ))}
-          {paid.length > 0 && <small>{paidNote}</small>}
-          {extras.map(({ label, amount }) => (
-            <div key={label} className={styles.pair}>
-              <span>{label}</span>
-              <b>{formatPrice(amount)}</b>
-            </div>
-          ))}
-          {estimate !== null && (
-            <>
-              <hr />
-              <div className={styles.pair}>
-                <span>Estimated total</span>
-                <b>{formatMoney(estimate)}</b>
-              </div>
-            </>
-          )}
-          {extras.length > 0 && (
-            <small>
-              {EXTRAS_NOTE}
-            </small>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function RenameSheet({
-  name,
-  onSave,
-}: Readonly<{ name: string; onSave: (name: string) => Promise<void> }>) {
-  const fieldId = useId();
-  const [text, setText] = useState(name);
-  const [saving, setSaving] = useState(false);
-  return (
-    <form
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!text.trim()) return;
-        setSaving(true);
-        await onSave(text.trim());
-        setSaving(false);
-      }}
-    >
-      <label htmlFor={fieldId}>Trip name</label>
-      <input
-        id={fieldId}
-        className={styles.text}
-        value={text}
-        required
-        maxLength={100}
-        onChange={(event) => setText(event.target.value)}
-      />
-      <button
-        type="submit"
-        className={styles.save}
-        disabled={saving || !text.trim()}
-      >
-        Save name
-      </button>
     </form>
   );
 }

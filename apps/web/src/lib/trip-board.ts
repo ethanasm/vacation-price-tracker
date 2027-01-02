@@ -222,12 +222,8 @@ export function trackingOf(status: string): Tracking {
 /** The heading over the tracked price. */
 export const TRACKING_WORD: Record<Tracking, string> = { on: "Tracked", paused: "Paused", over: "Ended" };
 
-/** Why the next check won"t come, or null when it will. */
-export const TRACKING_STOPPED: Record<Tracking, string | null> = {
-  on: null,
-  paused: "Tracking is paused. Resume it for a check every morning.",
-  over: "This trip's dates have passed, so it isn't checked any more.",
-};
+/** Why no check comes any more. */
+export const TRIP_OVER = "This trip's dates have passed, so it isn't checked any more.";
 
 const WATCHED_SIDE = {
   trip_total: "total",
@@ -303,28 +299,6 @@ export function alertStatus(
 export function noPriceNote(tracking: Tracking): string {
   if (tracking === "on") return "Waiting for a price";
   return tracking === "paused" ? "No price yet" : "No price";
-}
-
-/** Under the tracked price in the breakdown: what the alert is doing with it. */
-export function alertFollows(
-  alert: PriceAlert | null | undefined,
-  prices: AlertPrices,
-  tracking: Tracking,
-): string {
-  if (!alert) return "No alert is set.";
-  if (tracking !== "on") return tracking === "paused" ? "Your alert is paused." : "Your alert has ended.";
-  const side = {
-    trip_total: "total",
-    flight_total: "flight",
-    hotel_total: "hotel",
-  } as const;
-  if (prices[side[alert.threshold_type]] === null)
-    return "Your alert is waiting for a complete price.";
-  if (alert.threshold_type === "flight_total")
-    return "Your alert follows the flights' price.";
-  if (alert.threshold_type === "hotel_total")
-    return "Your alert follows the hotel's price.";
-  return "Your alert follows this price.";
 }
 
 // ---------------------------------------------------------------- words

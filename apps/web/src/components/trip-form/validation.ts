@@ -25,7 +25,8 @@ export function validateAirportCode(code: string): string | undefined {
 }
 
 export function validateDepartDate(
-  departDate: Date | undefined
+  departDate: Date | undefined,
+  savedDepart?: Date
 ): string | undefined {
   if (!departDate) {
     return "Departure date is required";
@@ -34,7 +35,7 @@ export function validateDepartDate(
   today.setHours(0, 0, 0, 0);
   const dateOnly = new Date(departDate);
   dateOnly.setHours(0, 0, 0, 0);
-  if (dateOnly < today) {
+  if (dateOnly < today && !(savedDepart && dayOnly(departDate) >= dayOnly(savedDepart))) {
     return "Departure date cannot be in the past";
   }
   const maxDate = new Date(today);
@@ -95,13 +96,13 @@ function sameAirport(origin: string, destination: string): boolean {
 }
 
 /** One Multi-city row's first problem, or undefined. */
-export function validateLeg(leg: TripFormLeg, previous?: TripFormLeg): string | undefined {
+export function validateLeg(leg: TripFormLeg, previous?: TripFormLeg, savedDepart?: Date): string | undefined {
   const airportError = validateAirportCode(leg.origin) ?? validateAirportCode(leg.destination);
   if (airportError) return airportError;
   if (sameAirport(leg.origin, leg.destination)) {
     return SAME_AIRPORT;
   }
-  const dateError = validateDepartDate(leg.date);
+  const dateError = validateDepartDate(leg.date, savedDepart);
   if (dateError) return dateError;
   if (leg.date && previous?.date && dayOnly(leg.date) < dayOnly(previous.date)) {
     return LEG_BEFORE_ABOVE;
@@ -109,8 +110,8 @@ export function validateLeg(leg: TripFormLeg, previous?: TripFormLeg): string | 
   return undefined;
 }
 
-export function validateLegs(legs: TripFormLeg[]): (string | undefined)[] {
-  return legs.map((leg, index) => validateLeg(leg, legs[index - 1]));
+export function validateLegs(legs: TripFormLeg[], savedDepart?: Date): (string | undefined)[] {
+  return legs.map((leg, index) => validateLeg(leg, legs[index - 1], savedDepart));
 }
 
 /**
@@ -151,14 +152,18 @@ export function tracksNothing(
   return !(data.trackFlights || data.boughtFlights) && !(data.trackHotels || data.boughtHotels);
 }
 
-export function validateTripForm(data: TripFormData): TripFormErrors {
+/**
+ * `savedDepart` is the edited trip's own departure: one that has already passed
+ * is fine, so a trip that has left can still be renamed.
+ */
+export function validateTripForm(data: TripFormData, savedDepart?: Date): TripFormErrors {
   const errors: TripFormErrors = {};
 
   const nameError = validateName(data.name);
   if (nameError) errors.name = nameError;
 
   if (data.tripType === "multi_city") {
-    const legErrors = validateLegs(data.legs);
+    const legErrors = validateLegs(data.legs, savedDepart);
     if (legErrors.some(Boolean)) errors.legs = legErrors;
   } else {
     const originError = validateAirportCode(data.originAirport);
@@ -168,7 +173,7 @@ export function validateTripForm(data: TripFormData): TripFormErrors {
     if (destinationError) errors.destinationCode = destinationError;
     else if (sameAirport(data.originAirport, data.destinationCode)) errors.destinationCode = SAME_AIRPORT;
 
-    const departError = validateDepartDate(data.departDate);
+    const departError = validateDepartDate(data.departDate, savedDepart);
     if (departError) errors.departDate = departError;
 
     if (data.isRoundTrip) {

@@ -223,19 +223,15 @@ export function Pair({
   value,
   size = 15.4,
   bold = false,
-  sum = false,
-  testID,
 }: {
   label: string;
   value: string | null;
   size?: number;
   bold?: boolean;
-  sum?: boolean;
-  testID?: string;
 }): React.JSX.Element {
   return (
-    <View accessible testID={testID} style={styles.pair}>
-      <T size={size} line={1.5} weight={bold || sum ? 800 : 500} style={styles.shrink}>
+    <View accessible style={styles.pair}>
+      <T size={size} line={1.5} weight={bold ? 800 : 500} style={styles.shrink}>
         {label}
       </T>
       {value ? (

@@ -4,7 +4,6 @@ import type { PriceSnapshot } from '../aurora';
 import type { LegOption, TripLegDetail, TripTicketOut } from '../leg-board';
 import {
   airportChange,
-  alertFollows,
   alertStatus,
   breakfastLine,
   chartShape,
@@ -229,13 +228,7 @@ describe('alert', () => {
     assert.ok(flapEms('$3,670.74') > flapEms('$3,670'));
   });
 
-  it('says what the alert follows, and waits rather than naming a missing price', () => {
-    assert.equal(alertFollows(at('trip_total', '3600'), prices, 'on'), 'Your alert follows this price.');
-    assert.equal(alertFollows(at('trip_total', '3600'), { ...prices, total: null }, 'on'), 'Your alert is waiting for a complete price.');
-    assert.ok(alertFollows(at('flight_total', '1'), prices, 'on')?.includes("flights'"));
-    assert.ok(alertFollows(at('hotel_total', '1'), prices, 'on')?.includes("hotel's"));
-    assert.equal(alertFollows(at('hotel_total', '1'), prices, 'paused'), 'Your alert is paused.');
-    assert.equal(alertFollows(null, prices, 'on'), 'No alert is set.');
+  it('waits rather than naming a missing price', () => {
     assert.deepEqual((['on', 'paused', 'over'] as const).map(noPriceNote), ['Waiting for a price', 'No price yet', 'No price']);
   });
 });
