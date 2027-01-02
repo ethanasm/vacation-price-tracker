@@ -152,6 +152,27 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: "disabled" });
 }
 
+/** The scripted reply quotes these totals and gaps, so a change in them stops the run. Its other claims aren't checked. */
+async function checkQuotedPrices(context: BrowserContext) {
+  const response = await context.request.get(`${API_URL}/v1/insights`);
+  expect(response.ok()).toBe(true);
+  const { data } = (await response.json()) as {
+    data: { trips: { trip_id: string; verdict: { current: string; low: string } }[] };
+  };
+  const quoted = [
+    { trip: "lisbon", current: 3166, aboveLow: 0 },
+    { trip: "cdmx", current: 749, aboveLow: 17 },
+    { trip: "maui", current: 5750, aboveLow: 116 },
+    { trip: "tokyo", current: 4687, aboveLow: 670 },
+  ];
+  const found = quoted.map(({ trip }) => {
+    const verdict = data.trips.find((each) => each.trip_id === SEED.ids[trip])?.verdict;
+    const current = Number(verdict?.current);
+    return { trip, current, aboveLow: current - Number(verdict?.low) };
+  });
+  expect(found).toEqual(quoted);
+}
+
 async function sendQuestion(page: Page, input: Locator, send: () => Promise<void>) {
   await input.fill(QUESTION);
   await send();
@@ -170,16 +191,16 @@ test.describe("README screenshots", () => {
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips`);
     await expect(page.getByText("Lisbon & Porto", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
-    // The scripted reply quotes these, so a change in the demo's prices stops the run.
-    for (const figure of ["$3,166", "$17 above its low", "$116 above its low", "$843"]) {
+    for (const figure of ["$3,166", "$843"]) {
       await expect(page.getByText(figure).first()).toBeVisible();
     }
+    await checkQuotedPrices(context);
     await shoot(page, "web-trips-dark");
     await context.close();
   });
 
   test("web: trip detail", async ({ browser }) => {
-    const context = await webContext(browser, "dark", 1100);
+    const context = await webContext(browser, "dark");
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips/${SEED.ids.lisbon}`);
     await expect(page.getByText("Price history")).toBeVisible({ timeout: 90_000 });
@@ -188,12 +209,13 @@ test.describe("README screenshots", () => {
   });
 
   test("web: hotels", async ({ browser }) => {
-    const context = await webContext(browser, "light", 1100);
+    const context = await webContext(browser, "light");
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips/${SEED.ids.maui}`);
     await expect(page.getByText("Price history")).toBeVisible({ timeout: 90_000 });
-    await page.getByRole("button", { name: "Hotels", exact: true }).click();
-    await expect(page.getByText("Kaanapali Beach Hotel").first()).toBeVisible();
+    // The flights come first, so the last Compare button is the hotel's.
+    await page.getByRole("button", { name: /^Compare/ }).last().click();
+    await expect(page.getByText("Wailea Beach Resort - Marriott, Maui")).toBeVisible();
     await shoot(page, "web-trip-hotels-light");
     await context.close();
   });
@@ -203,7 +225,7 @@ test.describe("README screenshots", () => {
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips`);
     await expect(page.getByText("Lisbon & Porto", { exact: true }).first()).toBeVisible({ timeout: 90_000 });
-    await page.getByRole("button", { name: "Show chat" }).click();
+    await page.getByRole("button", { name: "Chat", exact: true }).click();
     const input = page.getByPlaceholder("Ask me to track a trip...");
     await sendQuestion(page, input, () => page.getByRole("button", { name: "Send message" }).click());
     await shoot(page, "web-chat-dark");
@@ -216,23 +238,19 @@ test.describe("README screenshots", () => {
     await page.goto(MOBILE_URL);
     // The e2e build signs in with the baked session instead of Google.
     await page.getByTestId("sign-in-google-button").click();
-    await expect(page.getByText("5 tracked")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("5 active")).toBeVisible({ timeout: 30_000 });
     await shoot(page, "mobile-trips");
 
-    await page.getByRole("button", { name: /^Trip Lisbon/ }).click();
-    await expect(page.getByText("Your flights, cheapest hotel")).toBeVisible({ timeout: 30_000 });
+    await page.getByText("Lisbon & Porto", { exact: true }).click();
+    await expect(page.getByText("Round-trip flights")).toBeVisible({ timeout: 30_000 });
     await shoot(page, "mobile-trip-detail");
 
-    // Bring the chart to the top, then back off so the sticky header doesn't
-    // cover its title.
-    await page.getByRole("heading", { name: "Price history" }).evaluate((el) => {
-      el.scrollIntoView({ block: "start" });
-      let node = el.parentElement;
-      while (node && node.scrollHeight <= node.clientHeight) node = node.parentElement;
-      node?.scrollBy(0, -110);
-    });
+    await page.getByText("Price history").first().click();
+    await expect(page.getByText("Typical price")).toBeVisible();
     await shoot(page, "mobile-trip-history");
 
+    // The dimmed page behind the sheet is a Close button too, and comes first.
+    await page.getByRole("button", { name: "Close" }).last().click();
     await page.goBack();
     await page.getByText("Chat", { exact: true }).last().click();
     const input = page.getByTestId("chat-input");
