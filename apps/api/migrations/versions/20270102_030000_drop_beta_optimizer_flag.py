@@ -1,6 +1,7 @@
 """Delete the ``beta_optimizer`` flag, which nothing ever read.
 
 The code from before shows a flag without a row at its default, off, so it runs on this schema too.
+If that code starts again it adds the row back, which is harmless: the new code lists only the flags it knows.
 
 Revision ID: 037_drop_beta_optimizer_flag
 Revises: 036_draft_dropped_picks
