@@ -21,6 +21,8 @@ import { useTheme } from '@/lib/theme';
 import { daySpan, formatPrice } from '@/lib/trip-board';
 import { Action, Head, Hint, TextLink } from './parts';
 
+const SAVING_COLOR = { less: 'boardGo', more: 'boardUp', same: 'boardMuted' } as const;
+
 /** The selected dates on the dark board: their price, what it holds, and what can be done with them. */
 export function WeekCard({
   day,
@@ -99,7 +101,7 @@ export function WeekCard({
         {`${coversText(search, state)} · ${partyText(search.adults)} · USD`}
       </T>
       {saving ? (
-        <T size={body} weight={600} c={saving.higher ? 'boardUp' : 'boardGo'} line={1.45} style={styles.saving}>
+        <T size={body} weight={600} c={SAVING_COLOR[saving.tone]} line={1.45} style={styles.saving}>
           {saving.text}
         </T>
       ) : null}

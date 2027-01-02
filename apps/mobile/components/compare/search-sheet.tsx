@@ -18,20 +18,25 @@ import {
   HORIZON_DAYS,
   type HotelChoice,
   keepsText,
+  keptFrom,
   MAX_NIGHTS,
   MIN_NIGHTS,
+  moveRoute,
+  onlyAirlines,
   partyText,
+  prefsText,
   readDraft,
   type SearchDraft,
   switchDates,
+  trackedText,
   windowProblem,
 } from '@/lib/compare';
 import { FARE_SETTINGS } from '@/lib/fare-settings';
 import { ChevronDown, ChevronUp } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { todayIso } from '@/lib/trip-form';
-import { daySpan, formatPrice } from '@/lib/trip-board';
-import { Action, Hint, TextLink } from './parts';
+import { daySpan } from '@/lib/trip-board';
+import { Action, Hint, TextLink, useSpoken } from './parts';
 import { placeFor } from './place';
 import { problemText } from './use-comparison';
 
@@ -74,15 +79,20 @@ function StartBox({
   const wrong = problem ?? failed ?? cost?.blocked ?? null;
   const allowance = allowanceText(cost?.comparisons);
 
+  useSpoken(wrong ?? (cost ? [costText(cost), allowance].filter(Boolean).join('. ') : null));
+  useSpoken(refused);
+
   const start = async () => {
     if (!('search' in wanted) || !cost || cost.blocked || starting) return;
     setStarting(true);
     setRefused(null);
     try {
-      onStarted(await api.comparisons.start(wanted.search));
+      // What was said to be free is opened, never started: it may have stopped being free meanwhile.
+      onStarted(await (cost.repeat ? api.comparisons.get(cost.repeat) : api.comparisons.start(wanted.search)));
     } catch (error) {
       setRefused(problemText(error));
       setStarting(false);
+      if (cost.repeat) void query.refetch();
     }
   };
   return (
@@ -91,7 +101,9 @@ function StartBox({
         <T size={16} weight={700} c={wrong ? 'hold' : 'ink'}>
           {wrong ?? (cost ? costText(cost) : 'Checking what this uses…')}
         </T>
-        {failed ? <TextLink label="Try again" testID="retry-cost" onPress={() => void query.refetch()} /> : null}
+        {!problem && wrong ? (
+          <TextLink label={failed ? 'Try again' : 'Check again'} testID="retry-cost" onPress={() => void query.refetch()} />
+        ) : null}
         {!problem && allowance ? <Hint>{allowance}</Hint> : null}
       </View>
       {refused ? (
@@ -160,18 +172,11 @@ export function SearchForm({
   const [draft, setDraft] = React.useState<SearchDraft>(() => (before ? draftOf(before, today) : emptyDraft(today)));
   const [more, setMore] = React.useState(false);
   const set = (change: Partial<SearchDraft>) => setDraft((now) => ({ ...now, ...change }));
-  const moveTo = (destination: string) =>
-    setDraft((now) => {
-      if (destination.trim().toUpperCase() === now.destination.trim().toUpperCase()) return { ...now, destination };
-      const place = placeFor(destination);
-      // A named hotel stays behind in the old city.
-      const hotel: HotelChoice = now.hotel === 'named' ? 'sample' : now.hotel;
-      return { ...now, destination, hotel, city: place ?? now.city };
-    });
-  const named =
-    before?.hotel?.token && before.destination === draft.destination.trim().toUpperCase() ? before.hotel.name : null;
+  const move = (change: { origin?: string; destination?: string }) => setDraft((now) => moveRoute(now, change, placeFor));
+  const kept = keptFrom(before, draft);
   const last = addDays(today, HORIZON_DAYS);
   const cabin = CABINS.find(({ value }) => value === draft.cabin)?.label ?? draft.cabin;
+  const prefs = prefsText(cabin, draft.airlines);
   const More = more ? ChevronUp : ChevronDown;
 
   return (
@@ -181,7 +186,7 @@ export function SearchForm({
         <AirportField
           label="From"
           value={draft.origin}
-          onChangeText={(origin) => set({ origin })}
+          onChangeText={(origin) => move({ origin })}
           placeholder="City or airport"
           testID="compare-origin"
         />
@@ -190,7 +195,7 @@ export function SearchForm({
         <AirportField
           label="To"
           value={draft.destination}
-          onChangeText={moveTo}
+          onChangeText={(destination) => move({ destination })}
           placeholder="City or airport"
           testID="compare-destination"
         />
@@ -243,7 +248,7 @@ export function SearchForm({
         label="Hotel"
         value={draft.hotel}
         options={[
-          ...(named ? [{ value: 'named' as const, label: named }] : []),
+          ...(kept.hotel ? [{ value: 'named' as const, label: kept.hotel }] : []),
           { value: 'sample' as const, label: 'Sample up to 3 hotels' },
           { value: 'off' as const, label: 'Flights only' },
         ]}
@@ -271,21 +276,45 @@ export function SearchForm({
           />
         </Row>
       )}
+      {draft.hotel === 'sample' && kept.stars !== null ? (
+        <SelectField
+          label="Hotel stars"
+          value={draft.stars === null ? 'any' : 'kept'}
+          options={[
+            { value: 'kept', label: `${kept.stars}★ or higher` },
+            { value: 'any', label: 'Any stars' },
+          ]}
+          onChange={(stars) => set({ stars: stars === 'kept' ? kept.stars : null })}
+          testID="compare-stars"
+        />
+      ) : null}
       <Pressable
         testID="compare-preferences"
         accessibilityRole="button"
-        accessibilityLabel={`Flight preferences, ${cabin}`}
+        accessibilityLabel={`Flight preferences, ${prefs}`}
         accessibilityState={{ expanded: more }}
         onPress={() => setMore(!more)}
         style={styles.more}
       >
         <T size={16} weight={700} c="blue" style={styles.shrink}>
-          {`Flight preferences · ${cabin}`}
+          {`Flight preferences · ${prefs}`}
         </T>
         <More size={17} color={c.blue} />
       </Pressable>
       {more ? (
         <View style={styles.prefs}>
+          {kept.airlines.length > 0 ? (
+            <SelectField
+              label="Airlines"
+              value={draft.airlines.length > 0 ? 'kept' : 'any'}
+              options={[
+                { value: 'kept', label: onlyAirlines(kept.airlines) },
+                { value: 'any', label: 'Any airline' },
+              ]}
+              onChange={(airlines) => set({ airlines: airlines === 'kept' ? kept.airlines : [] })}
+              testID="compare-airlines"
+            />
+          ) : null}
           <Row>
             <SelectField label="Cabin" value={draft.cabin} options={CABINS} onChange={(value) => set({ cabin: value })} testID="compare-cabin" />
             <SelectField label="Stops" value={draft.stops} options={STOPS} onChange={(stops) => set({ stops })} testID="compare-stops" />
@@ -343,7 +372,7 @@ export function NearbyForm({
   const wanted: Wanted = problem
     ? { problem }
     : { search: { ...search, first_day: days.first, last_day: days.last } };
-  const facts = [daySpan(start.depart, start.back), tracked && `${formatPrice(tracked.total)} tracked`, partyText(search.adults)];
+  const facts = [daySpan(start.depart, start.back), trackedText(tracked, new Date()), partyText(search.adults)];
   const until = addDays(today, HORIZON_DAYS);
   return (
     <View>

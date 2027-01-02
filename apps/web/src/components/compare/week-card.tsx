@@ -80,7 +80,7 @@ export function WeekCard({
         {coversText(search, state)} · {partyText(search.adults)} · USD
       </div>
       {saving && (
-        <p className={`${styles.saving} ${saving.higher ? styles.higher : ""}`}>
+        <p className={`${styles.saving} ${styles[saving.tone]}`}>
           {saving.text}
         </p>
       )}
@@ -122,7 +122,8 @@ export function WeekCard({
                 type="button"
                 id="track-week"
                 className={styles.yellow}
-                disabled={tracking}
+                // Not `disabled`, which would lose the focus.
+                aria-disabled={tracking}
                 onClick={onTrack}
               >
                 {tracking ? "Saving…" : `Track ${dates}`}

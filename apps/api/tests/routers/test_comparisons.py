@@ -414,7 +414,7 @@ async def test_after_a_day_only_the_count_is_left(api, test_session):
     assert api.get(f"{URL}/{comparison['id']}").status_code == 404
     assert await comparisons.forget_old(test_session) == 1
     await test_session.refresh(row)
-    assert (row.search, row.result, row.counted) == (None, None, True)
+    assert (row.search, row.result, row.search_key, row.counted) == (None, None, "", True)
     assert _start(api)["comparisons"]["used"] == 1
 
     row.created_at = datetime.now(UTC) - comparisons.COUNTED - timedelta(minutes=1)

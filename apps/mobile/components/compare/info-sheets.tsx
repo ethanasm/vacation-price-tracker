@@ -19,7 +19,7 @@ import {
 import { Bed, Plane } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 import { dateSpan, formatDateTime, formatPrice } from '@/lib/trip-board';
-import { Action, Head, Hint } from './parts';
+import { Action, Head, Hint, useSpoken } from './parts';
 import { problemText } from './use-comparison';
 
 const Money = ({ value }: { value: string | number | null }) => (
@@ -148,6 +148,7 @@ export function MakeRoom({
     onSuccess: onPaused,
   });
   const error = pause.error ?? trips.error;
+  useSpoken(error ? problemText(error) : null);
   return (
     <View testID="make-room">
       <Words>{`${reason} Your prices and date comparison stay here.`}</Words>

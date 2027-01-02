@@ -637,7 +637,7 @@ and the app call the page Best Week Finder, and Nearby Dates when it starts from
   hotel picked and the priced nights as its stay. The row lock makes a second tap wait for the first.
 - `POST /cost` says what a search would use before it starts, without starting it: the days to leave,
   whether it is free because the same one was just made, and why it can't run. `GET /nearby/{trip_id}`
-  gives the search a tracked round trip would start from, its picked hotel included.
+  gives the search a tracked round trip would start from, its picked hotel included, and its tracked price with the day it was found.
 - After a day the search and its result are emptied, at the next daily check. The row stays 70 days for the count.
 - `comparison.ended` logs how each ended (`finished`, `partial`, `abandoned`), its searches against the
   planned number, and how long it took.

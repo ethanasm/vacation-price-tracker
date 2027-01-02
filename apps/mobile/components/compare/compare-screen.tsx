@@ -22,13 +22,14 @@ import {
   outcomeText,
   partyText,
   savingText,
+  trackedText,
   weekName,
 } from '@/lib/compare';
 import { Calendar, ChevronLeft, Pencil, Users, type LucideIcon } from '@/lib/icons';
 import { compareLayout } from '@/lib/layout/compare-layout';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { useTheme } from '@/lib/theme';
-import { daySpan, formatPrice } from '@/lib/trip-board';
+import { daySpan } from '@/lib/trip-board';
 import { alertPayload, DEFAULT_ALERT } from '@/lib/trip-form';
 import { invalidateTripLists } from '@/lib/trip-queries';
 import { DepartureCalendar } from './calendar';
@@ -149,6 +150,8 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
     closeSheet();
     setPicked(null);
     track.reset();
+    if (next.status === 'done' && Platform.OS === 'ios')
+      AccessibilityInfo.announceForAccessibility('Recent results. No comparison used.');
     show(next);
   };
 
@@ -193,7 +196,7 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
         day={day}
         search={comparison.search}
         running={running}
-        saving={savingText(day, nearby?.tracked ?? null)}
+        saving={savingText(day, nearby?.tracked ?? null, new Date())}
         savedTrip={comparison.trips[day.depart] ?? (nearby?.depart === day.depart ? nearby.trip_id : null)}
         tracking={track.isPending}
         action={next}
@@ -327,7 +330,7 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
                 <T size={phone ? 14.4 : 16}>
                   {[
                     daySpan(nearby.depart, nearby.back),
-                    nearby.tracked && `${formatPrice(nearby.tracked.total)} tracked`,
+                    trackedText(nearby.tracked, new Date()),
                   ]
                     .filter(Boolean)
                     .join(' · ')}

@@ -22,15 +22,18 @@ import {
   emptyDraft,
   type HotelChoice,
   keepsText,
+  keptFrom,
+  moveRoute,
   type NearbyStart,
+  onlyAirlines,
   partyText,
+  prefsText,
   readDraft,
   type SearchDraft,
   switchDates,
+  trackedText,
   windowProblem,
 } from "@/lib/compare";
-import { formatPrice } from "@/lib/format";
-
 import { daySpan } from "@/lib/trip-board";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import { problemText } from "./use-comparison";
@@ -108,10 +111,16 @@ function StartBox({
     setStarting(true);
     setRefused(null);
     try {
-      onStarted(await api.comparisons.start(wanted.search));
+      // What was said to be free is opened, never started: it may have stopped being free meanwhile.
+      onStarted(
+        await (cost.repeat
+          ? api.comparisons.get(cost.repeat)
+          : api.comparisons.start(wanted.search)),
+      );
     } catch (error) {
       setRefused(problemText(error));
       setStarting(false);
+      if (cost.repeat) retry();
     }
   };
   return (
@@ -122,9 +131,9 @@ function StartBox({
         ) : (
           <b>{cost ? costText(cost) : "Checking what this uses…"}</b>
         )}
-        {!problem && failed && (
+        {!problem && wrong && (
           <button type="button" className={styles.link} onClick={retry}>
-            Try again
+            {failed ? "Try again" : "Check again"}
           </button>
         )}
         {!problem && allowance && <small>{allowance}</small>}
@@ -222,19 +231,10 @@ export function SearchSheet({
   );
   const set = (change: Partial<SearchDraft>) =>
     setDraft((now) => ({ ...now, ...change }));
-  const moveTo = (destination: string) =>
-    setDraft((now) => {
-      if (destination === now.destination) return now;
-      const place = placeForAirport(destination);
-      // A named hotel stays behind in the old city.
-      const hotel: HotelChoice = now.hotel === "named" ? "sample" : now.hotel;
-      return { ...now, destination, hotel, city: place ?? now.city };
-    });
+  const move = (change: { origin?: string; destination?: string }) =>
+    setDraft((now) => moveRoute(now, change, placeForAirport));
   const wanted = readDraft(draft, before, today);
-  const named =
-    before?.hotel?.token && before.destination === draft.destination
-      ? before.hotel.name
-      : null;
+  const kept = keptFrom(before, draft);
   const cabin = CABINS.find(([key]) => key === draft.cabin)?.[1] ?? draft.cabin;
   const text = (
     label: string,
@@ -268,7 +268,7 @@ export function SearchSheet({
               <AirportAutocomplete
                 id={id}
                 value={draft.origin}
-                onChange={(origin) => set({ origin })}
+                onChange={(origin) => move({ origin })}
                 searchLocations={api.locations.search}
                 placeholder="City or airport"
               />
@@ -280,7 +280,7 @@ export function SearchSheet({
                 id={id}
                 icon="arrival"
                 value={draft.destination}
-                onChange={moveTo}
+                onChange={(destination) => move({ destination })}
                 searchLocations={api.locations.search}
                 placeholder="City or airport"
               />
@@ -317,7 +317,7 @@ export function SearchSheet({
           label="Hotel"
           value={draft.hotel}
           options={[
-            ...(named ? [["named", named] as const] : []),
+            ...(kept.hotel ? [["named", kept.hotel] as const] : []),
             ["sample", "Sample up to 3 hotels"] as const,
             ["off", "Flights only"] as const,
           ]}
@@ -329,8 +329,36 @@ export function SearchSheet({
             {text("Rooms", "rooms", "number", { min: 1, max: 9 })}
           </div>
         )}
+        {draft.hotel === "sample" && kept.stars !== null && (
+          <Choice
+            label="Hotel stars"
+            value={draft.stars === null ? "any" : "kept"}
+            options={[
+              ["kept", `${kept.stars}★ or higher`],
+              ["any", "Any stars"],
+            ]}
+            onChange={(stars) =>
+              set({ stars: stars === "kept" ? kept.stars : null })
+            }
+          />
+        )}
         <details className={styles.prefs}>
-          <summary>Flight preferences · {cabin}</summary>
+          <summary>
+            Flight preferences · {prefsText(cabin, draft.airlines)}
+          </summary>
+          {kept.airlines.length > 0 && (
+            <Choice
+              label="Airlines"
+              value={draft.airlines.length > 0 ? "kept" : "any"}
+              options={[
+                ["kept", onlyAirlines(kept.airlines)],
+                ["any", "Any airline"],
+              ]}
+              onChange={(airlines) =>
+                set({ airlines: airlines === "kept" ? kept.airlines : [] })
+              }
+            />
+          )}
           <div className={styles.pair}>
             <Choice
               label="Cabin"
@@ -399,7 +427,7 @@ export function NearbySheet({
     : { search: { ...search, first_day: days.first, last_day: days.last } };
   const facts = [
     daySpan(start.depart, start.back),
-    tracked && `${formatPrice(tracked.total)} tracked`,
+    trackedText(tracked, new Date()),
     partyText(search.adults),
   ];
   return (

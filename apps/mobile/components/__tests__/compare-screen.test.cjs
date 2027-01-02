@@ -81,7 +81,7 @@ const comparison = (over = {}, weeks = [week(1, 1300), week(2, 1390)]) => ({
   comparisons: LEFT,
   ...over,
 });
-const START = { trip_id: 't1', name: 'Munich', depart: day(0), back: day(8), search: SEARCH, tracked: { total: '3670', nights: 7 } };
+const START = { trip_id: 't1', name: 'Munich', depart: day(0), back: day(8), search: SEARCH, tracked: { total: '3670', nights: 7, checked_at: new Date().toISOString() } };
 
 let calls;
 const size = RN.useWindowDimensions;
@@ -292,4 +292,37 @@ it('goes home while the feature is off', async () => {
   const page = await show();
   assert.equal(page.host('compare-screen').length, 0);
   assert.ok(router.pushed.includes('redirect /'));
+});
+
+it('opens a free repeat without starting anything, and reads the cost out', async () => {
+  const said = [];
+  const announce = RN.AccessibilityInfo.announceForAccessibility;
+  RN.AccessibilityInfo.announceForAccessibility = (words) => said.push(words);
+  const cost = api.comparisons.cost;
+  api.comparisons.cost = async (search) => ({ ...(await cost(search)), repeat: 'c1' });
+  api.comparisons.get = async (id) => {
+    calls.push(['get', id]);
+    return comparison();
+  };
+  const page = await show();
+  await page.tap('edit-search');
+  await costed();
+  assert.ok(said.some((words) => /^4 departures · /.test(words)), said.join('|'));
+  await page.tap('start-comparison');
+  assert.deepEqual(calls.filter(([name]) => name !== 'cost'), [['get', 'c1']]);
+  assert.ok(said.includes('Recent results. No comparison used.'));
+  RN.AccessibilityInfo.announceForAccessibility = announce;
+});
+
+it('asks again about a search that is refused for now', async () => {
+  const cost = api.comparisons.cost;
+  api.comparisons.cost = async (search) => ({ ...(await cost(search)), blocked: "You're already comparing dates." });
+  const page = await show();
+  await page.tap('edit-search');
+  await costed();
+  assert.match(page.text('compare-cost'), /already comparing dates.*Check again/);
+  api.comparisons.cost = cost;
+  await page.tap('retry-cost');
+  await wait(15);
+  assert.match(page.text('compare-cost'), /Uses 1 comparison/);
 });

@@ -9,13 +9,15 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import UnprocessableEntityError
+from app.core.constants import TripStatus
+from app.core.errors import ConflictError, UnprocessableEntityError
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.schemas.comparison import ComparisonCreate, NearbyStart, TrackedPrice
 from app.schemas.receipt import ReceiptSide
 from app.schemas.trip import FlightPrefs
+from app.services.accounts import as_utc
 from app.services.compare_dates import HORIZON_DAYS, MAX_NIGHTS, MIN_NIGHTS, calendar_today
 from app.services.compare_weeks import HotelWish
 from app.services.hotel_identity import property_token
@@ -35,6 +37,7 @@ async def nearby_start(session: AsyncSession, trip: Trip) -> NearbyStart:
 
     Raises:
         NotComparable: it is no round trip with flights still to buy.
+        ConflictError: it is paused, so its price is no longer kept up to date.
         UnprocessableEntityError: its length or dates are outside what can be compared.
     """
     shape = await ensure_trip_legs(session, trip)
@@ -49,6 +52,8 @@ async def nearby_start(session: AsyncSession, trip: Trip) -> NearbyStart:
     last = min(depart + AROUND, calendar_today() + timedelta(days=HORIZON_DAYS - nights))
     if depart < today or last < first:
         raise UnprocessableEntityError("These dates can't be compared any more." if depart < today else "Prices don't reach these dates yet.")
+    if trip.status != TripStatus.ACTIVE:
+        raise ConflictError("This trip is paused. Resume it to compare nearby dates.")
 
     newest = (
         await session.execute(
@@ -77,7 +82,7 @@ async def nearby_start(session: AsyncSession, trip: Trip) -> NearbyStart:
             flight_prefs=FlightPrefs() if flights is None else FlightPrefs.model_validate(flights, from_attributes=True),
             hotel=wish,
         ),
-        tracked=_tracked(sides, trip, rooms, wish),
+        tracked=_tracked(sides, trip, rooms, wish, newest),
     )
 
 
@@ -104,10 +109,10 @@ def _wish(prefs: TripHotelPrefs, trip: Trip) -> HotelWish:
 
 
 def _tracked(
-    sides: list[ReceiptSide], trip: Trip, prefs: TripHotelPrefs | None, wish: HotelWish | None
+    sides: list[ReceiptSide], trip: Trip, prefs: TripHotelPrefs | None, wish: HotelWish | None, newest: PriceSnapshot | None
 ) -> TrackedPrice | None:
     amounts = [side.amount for side in sides if side.state == "tracked" and side.amount is not None]
-    if len(amounts) != len(sides) or not amounts:
+    if newest is None or len(amounts) != len(sides) or not amounts:
         return None
     nights: int | None = 0
     if prefs is not None and wish is not None:
@@ -115,4 +120,4 @@ def _tracked(
         other_hotel = prefs.picked_hotel_key is not None and wish.token is None
         other_rooms = bool(prefs.preferred_room_types or prefs.preferred_views) or wish.adults_per_room != prefs.adults_per_room
         nights = None if other_hotel or other_rooms or check_out is None else (check_out - check_in).days
-    return TrackedPrice(total=sum(amounts, Decimal(0)), nights=nights)
+    return TrackedPrice(total=sum(amounts, Decimal(0)), nights=nights, checked_at=as_utc(newest.created_at))

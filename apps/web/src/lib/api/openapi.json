@@ -6232,12 +6232,18 @@
               }
             ],
             "title": "Nights"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
           }
         },
         "type": "object",
         "required": [
           "total",
-          "nights"
+          "nights",
+          "checked_at"
         ],
         "title": "TrackedPrice",
         "description": "What the trip costs now, before the user's own added costs."

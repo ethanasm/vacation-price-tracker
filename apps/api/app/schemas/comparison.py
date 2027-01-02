@@ -84,6 +84,8 @@ class TrackedPrice(BaseModel):
     #: Nights its hotel price covers, 0 for flights alone. A week with another number is not the same purchase.
     #: None when the comparison can't look for the trip's own hotel or rooms.
     nights: int | None
+    #: When it was found. Days old after failed checks, and then it says nothing about today's prices.
+    checked_at: datetime
 
 
 class NearbyStart(BaseModel):

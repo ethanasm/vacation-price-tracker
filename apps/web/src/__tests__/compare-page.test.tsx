@@ -11,6 +11,7 @@ import NearbyDatesPage from "@/app/trips/[tripId]/nearby/page";
 import BestWeekPage from "@/app/trips/compare/page";
 import { CompareGate } from "@/components/compare/compare-gate";
 import { POLL_MS } from "@/lib/compare";
+import { logClientEvent } from "@/lib/telemetry";
 
 const push = jest.fn();
 const notFound = jest.fn(() => {
@@ -150,7 +151,7 @@ const START = {
   depart: "2027-09-13",
   back: "2027-09-21",
   search: SEARCH,
-  tracked: { total: "3670", nights: 7 },
+  tracked: { total: "3670", nights: 7, checked_at: "2027-03-01T13:00:00Z" },
 };
 const COST = {
   days: 4,
@@ -296,6 +297,10 @@ describe("the Best Week Finder", () => {
     await open();
     await press("Track Sep 12–20");
     expect(screen.getByRole("alert")).toHaveTextContent("isn't here any more");
+    expect(logClientEvent).toHaveBeenCalledWith(
+      "compare.track.failed",
+      expect.objectContaining({ level: "warn", context: { status: 404 } }),
+    );
     expect(
       screen.getByRole("button", { name: "Track Sep 12–20" }),
     ).toBeEnabled();
@@ -355,6 +360,9 @@ describe("the Best Week Finder", () => {
     expect(
       screen.getByRole("button", { name: "Compare dates" }),
     ).toBeDisabled();
+    const asked = calls.cost.mock.calls.length;
+    await press("Check again");
+    await waitFor(() => expect(calls.cost).toHaveBeenCalledTimes(asked + 1));
     fireEvent.change(screen.getByLabelText("Nights away"), {
       target: { value: "2" },
     });
@@ -452,6 +460,38 @@ describe("the Best Week Finder", () => {
     expect(screen.getByText("September 2027")).toBeInTheDocument();
   });
 
+  it("shows a trip's airlines and stars, and lets go of them", async () => {
+    calls.newest.mockResolvedValue(
+      made({
+        search: {
+          ...SEARCH,
+          flight_prefs: { ...SEARCH.flight_prefs, airlines: ["UA"] },
+          hotel: { city: "Munich", rooms: 1, adults_per_room: 2, min_stars: 5 },
+        },
+      }),
+    );
+    await open();
+    await press("Edit search");
+    expect(
+      screen.getByText("Flight preferences · Economy · Only United"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Hotel stars")).toHaveDisplayValue(
+      "5★ or higher",
+    );
+    for (const label of ["Airlines", "Hotel stars"])
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: "any" },
+      });
+    await waitFor(() =>
+      expect(calls.cost).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          flight_prefs: expect.objectContaining({ airlines: [] }),
+          hotel: { city: "Munich", rooms: 1, adults_per_room: 2 },
+        }),
+      ),
+    );
+  });
+
   it("starts with the question when there is no comparison", async () => {
     calls.newest.mockResolvedValue(null);
     await open();
@@ -469,6 +509,10 @@ describe("the Best Week Finder", () => {
     await open();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Check your connection",
+    );
+    expect(logClientEvent).toHaveBeenCalledWith(
+      "compare.load.failed",
+      expect.objectContaining({ level: "warn" }),
     );
     await press("Try again");
     expect(card()).toHaveTextContent("Sep 12–20");
@@ -498,6 +542,31 @@ describe("while it runs", () => {
     const asked = calls.get.mock.calls.length;
     await wait(POLL_MS * 10);
     expect(calls.get).toHaveBeenCalledTimes(asked);
+  });
+
+  it("goes on asking when the same comparison is opened again during a question", async () => {
+    const going = made({ status: "running" }, [
+      week("2027-09-12", null, "checking"),
+    ]);
+    calls.newest.mockResolvedValue(going);
+    calls.cost.mockResolvedValue({ ...COST, repeat: "c1" });
+    let answer: (value: unknown) => void = () => {};
+    calls.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await open();
+    await wait(POLL_MS);
+    await press("Edit search");
+    await wait(300);
+    calls.get.mockResolvedValueOnce(going).mockResolvedValue(made());
+    await press("View recent results");
+    expect(calls.start).not.toHaveBeenCalled();
+    await act(async () => answer(made({}, [])));
+    expect(screen.getByTestId("week-card")).toHaveTextContent("Checking…");
+    await wait(POLL_MS * 2);
+    expect(card()).toHaveTextContent("Verified$3,240");
   });
 
   it("says so when its day ends while it is watched", async () => {

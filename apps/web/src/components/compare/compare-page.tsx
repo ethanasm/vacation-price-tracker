@@ -26,9 +26,9 @@ import {
   outcomeText,
   partyText,
   savingText,
+  trackedText,
   weekName,
 } from "@/lib/compare";
-import { formatPrice } from "@/lib/format";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
 import { daySpan } from "@/lib/trip-board";
 import { placeForAirport } from "@/lib/trip-suggestions";
@@ -235,7 +235,7 @@ export function ComparePage({
               day={day}
               search={comparison.search}
               running={running}
-              saving={savingText(day, nearby?.tracked ?? null)}
+              saving={savingText(day, nearby?.tracked ?? null, new Date())}
               savedTrip={
                 comparison.trips[day.depart] ??
                 (nearby && nearby.depart === day.depart ? nearby.trip_id : null)
@@ -315,9 +315,12 @@ export function ComparePage({
           </Link>
           {nearby && (
             <span>
-              {daySpan(nearby.depart, nearby.back)}
-              {nearby.tracked &&
-                ` · ${formatPrice(nearby.tracked.total)} tracked`}
+              {[
+                daySpan(nearby.depart, nearby.back),
+                trackedText(nearby.tracked, new Date()),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           )}
         </div>

@@ -2911,6 +2911,11 @@ export interface components {
             total: string;
             /** Nights */
             nights: number | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
         };
         /** TrackedWeek */
         TrackedWeek: {

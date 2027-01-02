@@ -87,20 +87,25 @@ export function useComparison(tripId: string | null): ComparisonState {
       const mine = turn.current;
       try {
         const next = await api.comparisons.get(running);
-        if (stopped || mine !== turn.current) return;
-        misses = 0;
-        setOffline(false);
-        setComparison(next);
-        if (next.status !== "running") return;
-      } catch (error) {
-        if (stopped || mine !== turn.current) return;
-        misses += 1;
-        if (error instanceof ApiError && error.status === 404) {
-          setComparison(null);
-          setFailed(problemText(error));
-          return;
+        if (stopped) return;
+        // An answer older than what is shown is dropped, but the asking goes on.
+        if (mine === turn.current) {
+          misses = 0;
+          setOffline(false);
+          setComparison(next);
+          if (next.status !== "running") return;
         }
-        if (misses > 1) setOffline(true);
+      } catch (error) {
+        if (stopped) return;
+        if (mine === turn.current) {
+          misses += 1;
+          if (error instanceof ApiError && error.status === 404) {
+            setComparison(null);
+            setFailed(problemText(error));
+            return;
+          }
+          if (misses > 1) setOffline(true);
+        }
       }
       timer = setTimeout(ask, POLL_MS * Math.min(misses + 1, 5));
     };

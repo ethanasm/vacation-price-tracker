@@ -3,6 +3,7 @@
  * calendar, the best options, what a comparison costs and the search form.
  * Pure. Port of apps/web/src/lib/compare.ts; keep the two in step.
  */
+import { AIRLINE_NAMES } from "./airlines";
 import type { components } from "./api/types";
 import type { LegOption } from "./leg-board";
 import { formatShortDate } from "./pair-verdict";
@@ -211,34 +212,57 @@ export function outcomeText(comparison: Comparison): string | null {
   return stopped ? "It ended early, so some dates weren't checked." : null;
 }
 
+/** A day and a half: one daily check and its retries may fail before a price counts as old. */
+const FRESH_MS = 36 * 3_600_000;
+
+const isOld = (tracked: { checked_at: string }, now: Date) =>
+  now.getTime() - Date.parse(tracked.checked_at) > FRESH_MS;
+
+/** "$3,670 tracked", or the day it was found when that is a while ago. */
+export function trackedText(
+  tracked: NearbyStart["tracked"],
+  now: Date,
+): string | null {
+  if (!tracked) return null;
+  const price = formatPrice(tracked.total);
+  if (!isOld(tracked, now)) return `${price} tracked`;
+  const found = new Date(tracked.checked_at);
+  const two = (value: number) => String(value).padStart(2, "0");
+  const day = `${found.getFullYear()}-${two(found.getMonth() + 1)}-${two(found.getDate())}`;
+  return `${price} on ${formatShortDate(day)}`;
+}
+
 export interface Saving {
   text: string;
-  higher: boolean;
+  tone: "less" | "more" | "same";
 }
 
 /**
  * A verified week against the trip's tracked price, when both pay for the same
- * number of hotel nights. Otherwise it says why the two can't be compared.
+ * number of hotel nights. Otherwise it says why the two can't be compared. An
+ * old tracked price is no measure of today's, so nothing is said against it.
  */
 export function savingText(
   day: DayView,
   tracked: NearbyStart["tracked"],
+  now: Date,
 ): Saving | null {
   if (day.state !== "verified" || day.total === null || !tracked) return null;
+  if (isOld(tracked, now)) return null;
   const nights = day.week?.hotel?.nights ?? 0;
   if (tracked.nights === null) return null;
   if (tracked.nights !== nights) {
     return {
       text: `${plural(nights, "hotel night")}. Your tracked price has ${tracked.nights}.`,
-      higher: false,
+      tone: "same",
     };
   }
   // The difference of the two prices as they are shown.
   const gap = Math.round(Number(tracked.total)) - Math.round(day.total);
-  if (gap === 0) return { text: "Same as your tracked price", higher: false };
+  if (gap === 0) return { text: "Same as your tracked price", tone: "same" };
   return {
     text: `${formatPrice(Math.abs(gap))} ${gap > 0 ? "less" : "more"} than your tracked price`,
-    higher: gap < 0,
+    tone: gap > 0 ? "less" : "more",
   };
 }
 
@@ -441,6 +465,10 @@ export interface SearchDraft {
   stops: string;
   basicFares: boolean;
   agencyFares: boolean;
+  /** Only these airlines, by code. Only a trip's own search brings any. */
+  airlines: string[];
+  /** The fewest hotel stars, from a trip's own search too. */
+  stars: number | null;
 }
 
 /** A month of departures starting in six weeks, for a first search. */
@@ -461,6 +489,8 @@ export function emptyDraft(today: string): SearchDraft {
     stops: "any",
     basicFares: false,
     agencyFares: false,
+    airlines: [],
+    stars: null,
   };
 }
 
@@ -483,10 +513,67 @@ export function draftOf(search: ComparisonSearch, today: string): SearchDraft {
     city: hotel?.city ?? "",
     rooms: String(hotel?.rooms ?? 1),
     cabin: flights?.cabin ?? "economy",
-    stops: flights?.stops_mode ?? "any",
+    // A limit of one stop is priced like any number of stops, so that is what it says.
+    stops: flights?.stops_mode === "nonstop" ? "nonstop" : "any",
     basicFares: flights?.include_basic_fares ?? false,
     agencyFares: flights?.include_agency_fares ?? false,
+    airlines: flights?.airlines ?? [],
+    stars: hotel?.min_stars ?? null,
   };
+}
+
+const sameAirport = (a: string, b: string) =>
+  a.trim().toUpperCase() === b.trim().toUpperCase();
+
+/**
+ * The form with another airport. What belonged to the old route stays behind:
+ * its airlines and stars, and the named hotel when the city is another one.
+ */
+export function moveRoute(
+  draft: SearchDraft,
+  change: { origin?: string; destination?: string },
+  placeOf: (airport: string) => string | null | undefined,
+): SearchDraft {
+  const next = { ...draft, ...change };
+  const sameCity = sameAirport(next.destination, draft.destination);
+  if (sameCity && sameAirport(next.origin, draft.origin)) return next;
+  const moved = { ...next, airlines: [], stars: null };
+  if (sameCity) return moved;
+  return {
+    ...moved,
+    hotel: draft.hotel === "named" ? "sample" : draft.hotel,
+    city: placeOf(next.destination) ?? draft.city,
+  };
+}
+
+/**
+ * What the search the form started from asked for and this route can still
+ * have: its named hotel, its airlines and its stars, each to keep or let go.
+ */
+export function keptFrom(
+  before: ComparisonSearch | null,
+  draft: SearchDraft,
+): { hotel: string | null; airlines: string[]; stars: number | null } {
+  if (!before || !sameAirport(before.destination, draft.destination))
+    return { hotel: null, airlines: [], stars: null };
+  const hotel = before.hotel?.token ? (before.hotel.name ?? null) : null;
+  if (!sameAirport(before.origin, draft.origin))
+    return { hotel, airlines: [], stars: null };
+  return {
+    hotel,
+    airlines: before.flight_prefs?.airlines ?? [],
+    stars: before.hotel?.min_stars ?? null,
+  };
+}
+
+/** "Only United, Lufthansa". */
+export function onlyAirlines(codes: string[]): string {
+  return `Only ${codes.map((code) => AIRLINE_NAMES[code] ?? code).join(", ")}`;
+}
+
+/** "Economy · Only United", what the folded flight preferences hold. */
+export function prefsText(cabin: string, airlines: string[]): string {
+  return airlines.length > 0 ? `${cabin} · ${onlyAirlines(airlines)}` : cabin;
 }
 
 /** The other way to give dates, keeping what still makes sense. */
@@ -530,8 +617,7 @@ export function windowProblem(
 
 /**
  * The search a filled-in form asks for, or what is wrong with it. `before` is
- * the search the form started from: it keeps the named hotel, the stars and the
- * airlines, which the form doesn't show.
+ * the search the form started from: it has the named hotel.
  */
 export function readDraft(
   draft: SearchDraft,
@@ -569,7 +655,7 @@ export function readDraft(
     else {
       const city = draft.city.trim();
       if (!city) return problem("Enter the hotel's city.");
-      const stars = before?.hotel?.min_stars;
+      const { stars } = draft;
       hotel = { city, ...sleeping, ...(stars ? { min_stars: stars } : {}) };
     }
   }
@@ -582,7 +668,7 @@ export function readDraft(
       nights,
       adults,
       flight_prefs: {
-        ...before?.flight_prefs,
+        airlines: draft.airlines,
         cabin: draft.cabin as Schemas["CabinClass"],
         stops_mode: draft.stops as Schemas["StopsMode"],
         include_basic_fares: draft.basicFares,

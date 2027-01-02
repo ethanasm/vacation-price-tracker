@@ -1,10 +1,17 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { T, type TProps } from '@/components/trip-detail/text';
 import type { LucideIcon } from '@/lib/icons';
 import { useTheme } from '@/lib/theme';
 
 type ButtonRef = React.Ref<React.ComponentRef<typeof View>>;
+
+/** Reads `words` out on iOS when they change. Android has live regions, which iOS ignores. */
+export function useSpoken(words: string | null): void {
+  React.useEffect(() => {
+    if (words && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(words);
+  }, [words]);
+}
 
 /** The yellow button, or the outlined one. */
 export function Action({

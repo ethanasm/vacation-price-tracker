@@ -18,14 +18,18 @@ import {
   fareLine,
   firstChoice,
   keepsText,
+  keptFrom,
+  moveRoute,
   type NearbyStart,
   offersNearby,
   outcomeText,
+  prefsText,
   readDraft,
   savingText,
   type Week,
   stayLine,
   switchDates,
+  trackedText,
   weekName,
   windowProblem,
 } from "../compare";
@@ -41,6 +45,8 @@ const expect = (got: unknown) => ({
 });
 
 const TODAY = "2027-03-01";
+const CHECKED = "2027-03-01T13:00:00Z";
+const NOW = new Date("2027-03-02T20:00:00Z");
 const SEARCH: Comparison["search"] = {
   origin: "SFO",
   destination: "MUC",
@@ -126,7 +132,7 @@ const START: NearbyStart = {
   depart: "2027-09-12",
   back: "2027-09-20",
   search: { ...SEARCH, first_day: "2027-09-05", last_day: "2027-09-19" },
-  tracked: { total: "3670.40", nights: 7 },
+  tracked: { total: "3670.40", nights: 7, checked_at: CHECKED },
 };
 
 describe("the days", () => {
@@ -208,27 +214,35 @@ describe("a week against the trip's price", () => {
     dayViews(comparison([week("2027-09-13", over)]))[2];
 
   it("says how much less or more the shown prices are", () => {
-    expect(savingText(verified(), START.tracked)).toEqual({
+    expect(savingText(verified(), START.tracked, NOW)).toEqual({
       text: "$430 less than your tracked price",
-      higher: false,
+      tone: "less",
     });
-    expect(savingText(verified({ total: "3700" }), START.tracked)).toEqual({
+    expect(savingText(verified({ total: "3700" }), START.tracked, NOW)).toEqual({
       text: "$30 more than your tracked price",
-      higher: true,
+      tone: "more",
     });
-    expect(savingText(verified({ total: "3670" }), START.tracked)?.text).toBe(
+    expect(savingText(verified({ total: "3670" }), START.tracked, NOW)?.text).toBe(
       "Same as your tracked price",
     );
   });
 
+  it("dates an old tracked price, and measures nothing against it", () => {
+    const later = new Date("2027-03-03T02:00:00Z");
+    expect(trackedText(START.tracked, NOW)).toBe("$3,670 tracked");
+    expect(trackedText(START.tracked, later)).toBe("$3,670 on Mar 1");
+    expect(trackedText(null, later)).toBeNull();
+    expect(savingText(verified(), START.tracked, later)).toBeNull();
+  });
+
   it("claims no saving when the hotel nights differ or aren't known", () => {
     expect(
-      savingText(verified({ hotel: { ...HOTEL, nights: 6 } }), START.tracked)
+      savingText(verified({ hotel: { ...HOTEL, nights: 6 } }), START.tracked, NOW)
         ?.text,
     ).toBe("6 hotel nights. Your tracked price has 7.");
-    expect(savingText(verified(), { total: "3670", nights: null })).toBeNull();
-    expect(savingText(verified(), null)).toBeNull();
-    expect(savingText(dayViews(comparison([]))[0], START.tracked)).toBeNull();
+    expect(savingText(verified(), { total: "3670", nights: null, checked_at: CHECKED }, NOW)).toBeNull();
+    expect(savingText(verified(), null, NOW)).toBeNull();
+    expect(savingText(dayViews(comparison([]))[0], START.tracked, NOW)).toBeNull();
   });
 });
 
@@ -430,6 +444,59 @@ describe("the search form", () => {
     expect(readDraft(draftOf(sample, TODAY), sample, TODAY)).toEqual({
       search: sample,
     });
+  });
+
+  it("shows a trip's airlines and stars, and leaves them with the old route", () => {
+    const before = {
+      ...SEARCH,
+      hotel: { city: "Munich", rooms: 1, adults_per_room: 2, min_stars: 4 },
+    };
+    const draft = draftOf(before, TODAY);
+    expect(keptFrom(before, draft)).toEqual({
+      hotel: null,
+      airlines: ["UA"],
+      stars: 4,
+    });
+    expect(prefsText("Economy", draft.airlines)).toBe("Economy · Only United");
+    expect(moveRoute(draft, { destination: "muc " }, () => null)).toEqual({
+      ...draft,
+      destination: "muc ",
+    });
+    const moved = moveRoute(draft, { destination: "CDG" }, () => "Paris");
+    expect(keptFrom(before, moved)).toEqual({
+      hotel: null,
+      airlines: [],
+      stars: null,
+    });
+    expect(readDraft(moved, before, TODAY)).toMatchObject({
+      search: {
+        flight_prefs: { airlines: [] },
+        hotel: { city: "Paris", rooms: 1, adults_per_room: 2 },
+      },
+    });
+    expect("min_stars" in (readDraft(moved, before, TODAY) as { search: { hotel: object } }).search.hotel).toBe(
+      false,
+    );
+    expect(moveRoute(draft, { origin: "JFK" }, () => null)).toMatchObject({
+      city: "Munich",
+      airlines: [],
+      stars: null,
+    });
+    const named = draftOf(SEARCH, TODAY);
+    expect(keptFrom(SEARCH, { ...named, origin: "JFK" }).hotel).toBe(
+      SEARCH.hotel?.name,
+    );
+    expect(moveRoute(named, { destination: "CDG" }, () => null).hotel).toBe(
+      "sample",
+    );
+  });
+
+  it("offers a limit of one stop as what it is priced like", () => {
+    const one = {
+      ...SEARCH,
+      flight_prefs: { ...SEARCH.flight_prefs, stops_mode: "1-stop" },
+    } as Comparison["search"];
+    expect(draftOf(one, TODAY).stops).toBe("any");
   });
 
   it("moves an old search past the days gone by", () => {

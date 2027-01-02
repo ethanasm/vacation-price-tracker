@@ -129,7 +129,7 @@
 }
 
 .stateGood,
-.saving {
+.saving.less {
   color: var(--wf-board-go);
 }
 
@@ -176,8 +176,12 @@
   margin: 14px 0;
 }
 
-.saving.higher {
+.saving.more {
   color: var(--wf-board-up);
+}
+
+.saving.same {
+  color: var(--wf-board-muted);
 }
 
 .sums {
@@ -238,7 +242,8 @@ button.border {
   font-weight: 740;
 }
 
-.yellow:disabled {
+.yellow:disabled,
+.yellow[aria-disabled="true"] {
   cursor: default;
   opacity: 0.6;
 }

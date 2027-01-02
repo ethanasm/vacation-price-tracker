@@ -1,6 +1,6 @@
 """What a comparison costs before it starts, and a tracked trip as the start of one."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -134,6 +134,9 @@ async def test_the_tracked_price_says_what_it_covers(api, test_session, monkeypa
         return {shown[0][0].id: sides}
 
     monkeypatch.setattr(nearby_dates, "trip_sides", priced)
+    assert _nearby(api, trip).json()["data"]["tracked"] is None  # Never checked.
+    test_session.add(PriceSnapshot(trip_id=trip.id, raw_data={}))
+    await test_session.commit()
     tracked = _nearby(api, trip).json()["data"]["tracked"]
     assert (Decimal(tracked["total"]), tracked["nights"]) == (3670 if trip.track_hotels else 1820, nights)
 
@@ -151,6 +154,8 @@ async def test_a_check_gives_the_tracked_price(api, test_session):  # noqa: F811
     start = _nearby(api, trip).json()["data"]
     assert start["search"]["hotel"] is None
     assert (Decimal(start["tracked"]["total"]), start["tracked"]["nights"]) == (Decimal("1820.50"), 0)
+    checked = datetime.fromisoformat(start["tracked"]["checked_at"])
+    assert checked.tzinfo is not None and datetime.now(UTC) - checked < timedelta(minutes=1)
 
 
 async def test_the_window_stays_inside_what_can_be_searched(api, test_session):  # noqa: F811
@@ -173,6 +178,14 @@ async def test_the_window_stays_inside_what_can_be_searched(api, test_session): 
 async def test_dates_outside_a_comparison_are_refused(api, test_session, trip, why):  # noqa: F811
     refused = _nearby(api, await _trip(test_session, api.user_id, **trip))
     assert (refused.status_code, why in refused.json()["detail"]) == (422, True)
+
+
+async def test_a_paused_trip_has_no_price_to_compare_with(api, test_session):  # noqa: F811
+    trip = await _trip(test_session, api.user_id)
+    trip.status = "paused"
+    await test_session.commit()
+    refused = _nearby(api, trip)
+    assert (refused.status_code, "Resume it" in refused.json()["detail"]) == (409, True)
 
 
 async def test_only_an_unbooked_round_trip_of_ones_own(api, test_session):  # noqa: F811

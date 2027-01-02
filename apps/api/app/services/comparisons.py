@@ -322,7 +322,8 @@ async def forget_old(session: AsyncSession) -> int:
     emptied = await session.execute(
         update(WeekComparison)
         .where(WeekComparison.search.is_not(None), WeekComparison.created_at <= now - OPEN)
-        .values(search=None, result=None, trips={}, status="done")
+        # The key too: it is made from the search, so a guessed one could be checked against it.
+        .values(search=None, result=None, trips={}, search_key="", status="done")
     )
     await session.execute(delete(WeekComparison).where(WeekComparison.created_at <= now - COUNTED))
     await session.commit()
