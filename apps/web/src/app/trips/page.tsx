@@ -26,6 +26,7 @@ import { useInsights } from "@/hooks/use-insights";
 import { INSIGHTS_COPY } from "@/lib/insights";
 import { TripsPage } from "@/components/journeys/trips-page";
 import { SignBand } from "@/components/shell/sign-band";
+import TripsLoading from "./loading";
 import styles from "./page.module.css";
 
 const REFRESH_POLL_INTERVAL = 2000; // Poll every 2 seconds
@@ -148,7 +149,7 @@ function FailedState({ onRetry }: Readonly<{ onRetry: () => void }>) {
 /** The trips list, in the design the `journeys_v2` switch asks for. */
 export default function TripsListPage() {
   const { journeysV2, ready } = useFeatures();
-  if (!ready) return null;
+  if (!ready) return <TripsLoading />;
   return journeysV2 ? <TripsPage /> : <DashboardPage />;
 }
 

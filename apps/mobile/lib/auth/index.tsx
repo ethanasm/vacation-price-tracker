@@ -43,8 +43,8 @@ export interface AuthContextValue {
   /** Whether this server lets App Review in with a username and password. */
   reviewAvailable: boolean;
   signInForReview: (username: string, password: string) => Promise<void>;
-  /** Whether the sign-in screen shows its redesign. */
-  journeysV2: boolean;
+  /** Whether the sign-in screen shows its redesign. Null until the server has said. */
+  journeysV2: boolean | null;
   clearError: () => void;
   signOut: () => Promise<void>;
   /** Signed out, but the phone couldn't erase the saved sign-in. Tried again each time the app opens. */
@@ -87,6 +87,9 @@ function googleMisconfiguration(): string | null {
   return null;
 }
 
+/** An answer about the sign-in screen this late isn't worth a blank one. */
+const OPTIONS_WAIT_MS = 6_000;
+
 export function AuthProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [user, setUser] = React.useState<SessionUser | null>(null);
   const [token, setToken] = React.useState<string | null>(null);
@@ -95,7 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const [error, setError] = React.useState<string | null>(null);
   const [appleAvailable, setAppleAvailable] = React.useState(false);
   const [reviewAvailable, setReviewAvailable] = React.useState(false);
-  const [journeysV2, setJourneysV2] = React.useState(false);
+  const [journeysV2, setJourneysV2] = React.useState<boolean | null>(null);
 
   // The session itself; `user` and `token` mirror it for rendering. A refresh
   // compares identity before and after its request, so one that outlasts a
@@ -239,10 +242,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       if (cancelled) return;
       setAppleAvailable(onPhone && options.apple);
       setReviewAvailable(options.review);
-      setJourneysV2(options.journeysV2);
+      // A late answer doesn't change the screen someone is on.
+      setJourneysV2((now) => now ?? options.journeysV2);
     })();
+    const timer = setTimeout(() => setJourneysV2((now) => now ?? true), OPTIONS_WAIT_MS);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, []);
 

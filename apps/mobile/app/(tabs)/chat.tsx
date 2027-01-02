@@ -15,7 +15,8 @@ export default function ChatScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const router = useRouter();
   const { by } = useBoardLayout();
-  const { journeysV2 } = useFeatures();
+  const { journeysV2: on, ready } = useFeatures();
+  const journeysV2 = on || !ready;
   return (
     <View style={[styles.fill, { backgroundColor: journeysV2 ? tokens.color.page : tokens.color.bg }]}>
       {journeysV2 ? (

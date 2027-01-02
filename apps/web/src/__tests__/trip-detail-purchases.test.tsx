@@ -6,6 +6,7 @@ import { Suspense } from "react";
 
 // The sign band draws the app header, which needs auth/theme providers these tests do not mount.
 // The assistant is allowed; ai-permission.test.tsx covers asking for it.
+jest.mock("@/components/ui/theme-toggle", () => ({ ThemeToggle: () => null }));
 jest.mock("@/context/AuthContext", () => ({
   useAuth: () => ({ user: { ai_sharing_allowed: true }, setAiSharing: jest.fn() }),
 }));

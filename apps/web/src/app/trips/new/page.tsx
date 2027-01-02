@@ -23,6 +23,7 @@ import { logClientEvent, errorMessage } from "../../../lib/telemetry";
 import { NewTripPage } from "../../../components/journeys/new-trip-page";
 import { PinpointsStart } from "../../../components/journeys/pinpoints-start";
 import { SignBand } from "../../../components/shell/sign-band";
+import NewTripLoading from "./loading";
 import styles from "./page.module.css";
 
 /**
@@ -36,7 +37,7 @@ function generateIdempotencyKey(): string {
 /** The form of a new trip, in the design the `journeys_v2` switch asks for. */
 export default function NewTripRoute() {
   const { journeysV2, ready } = useFeatures();
-  return ready ? <ChosenForm journeysV2={journeysV2} /> : null;
+  return ready ? <ChosenForm journeysV2={journeysV2} /> : <NewTripLoading />;
 }
 
 /** A switch that changes while someone is typing waits for the next visit. */

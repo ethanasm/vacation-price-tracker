@@ -83,6 +83,8 @@ import {
 import { TRIP_QUESTIONS } from '@/lib/trip-chat';
 import { FEATURES_KEY } from '@/lib/features';
 import { useAuth } from '@/lib/auth';
+import { PageWait } from '@/components/journeys/page-wait';
+import { Notice, Page, PageTitle } from '@/components/journeys/parts';
 import { useFeatures } from '@/components/use-features';
 import { LegRows } from '@/components/aurora/leg-rows';
 import { trackedSides, tripOffers } from '@/lib/offer-snapshot';
@@ -267,28 +269,20 @@ export default function TripDetailScreen(): React.JSX.Element {
     })();
   }, [id, tripData, api, afterPriceCheck]);
 
-  if (query.isLoading || signInLoading) {
-    return (
-      <TripStatusScreen onBack={() => router.back()}>
-        <View accessibilityLabel="Loading trip" style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
-          <Skeleton width="50%" />
-          <Skeleton width="80%" height={56} />
-          <Skeleton width="60%" />
-        </View>
-        <View style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
-          <Skeleton width="40%" height={28} />
-          <Skeleton width="90%" height={24} />
-        </View>
-        <View style={[styles.panel, styles.stack, { backgroundColor: c.surface }]}>
-          <Skeleton width="30%" height={22} />
-          <Skeleton width="100%" height={200} />
-        </View>
-      </TripStatusScreen>
-    );
-  }
+  if (query.isLoading || signInLoading || !features.ready) return <PageWait />;
 
   // A failed re-read keeps the trip already on screen.
   if (!query.data) {
+    if (features.tripDetailV2) {
+      return (
+        <Page testID="trip-failed">
+          <PageTitle>Couldn’t load this trip</PageTitle>
+          <Notice action={{ label: 'Try again', testID: 'retry-trip', onPress: () => void query.refetch() }}>
+            Check your connection and try again.
+          </Notice>
+        </Page>
+      );
+    }
     return (
       <TripStatusScreen onBack={() => router.back()}>
         <View style={[styles.panel, styles.emptyBox, { backgroundColor: c.surface }]}>
@@ -1432,7 +1426,7 @@ function ShowMore({ count, onPress }: { count: number; onPress: () => void }): R
   );
 }
 
-/** Loading and error: the band's top row over skeleton panels or the error panel. */
+/** The band's top row over the error panel. */
 function TripStatusScreen({ onBack, children }: { onBack: () => void; children: React.ReactNode }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const insets = useSafeAreaInsets();
@@ -1443,11 +1437,6 @@ function TripStatusScreen({ onBack, children }: { onBack: () => void; children: 
       <View style={[styles.stack, { padding: gutter }]}>{children}</View>
     </View>
   );
-}
-
-function Skeleton({ width, height = 16 }: { width: `${number}%`; height?: number }): React.JSX.Element {
-  const { tokens } = useTheme();
-  return <View style={{ width, height, borderRadius: 6, backgroundColor: tokens.color.soft }} />;
 }
 
 const styles = StyleSheet.create({

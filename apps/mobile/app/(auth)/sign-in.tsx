@@ -23,9 +23,11 @@ const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as con
 
 const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-deletion');
 
-export default function SignInRoute(): React.JSX.Element {
+export default function SignInRoute(): React.JSX.Element | null {
   const { journeysV2, signOutPending } = useAuth();
   const waiting = useWaitingRoute();
+  // The layout's yellow shows through.
+  if (journeysV2 === null) return null;
   if (!journeysV2) return <SignInScreen />;
   // An account that isn't fully gone from this phone comes before a route.
   return waiting && !signOutPending && !wasDeleted() ? <PinpointsWelcome waiting={waiting} /> : <WelcomeScreen />;

@@ -21,6 +21,7 @@ import type { TripSummary } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth';
 import { useLargeText } from '@/lib/layout/text-size';
 import { TripsHome } from '@/components/journeys/trips-screen';
+import { PageWait } from '@/components/journeys/page-wait';
 import { useFeatures } from '@/components/use-features';
 
 /** Grey placeholder card shown while the trip list loads. */
@@ -73,13 +74,14 @@ function EmptyPanel({
   );
 }
 
-/** Release 1's list (`journeys_v2`), or this one. Until the server says which, this one's loading rows. */
+/** Release 1's list (`journeys_v2`), or this one. Neither until the server says which. */
 export default function TripsScreen(): React.JSX.Element {
-  const { known, journeysV2 } = useFeatures();
-  return journeysV2 ? <TripsHome /> : <TripsList loading={!known} />;
+  const { ready, journeysV2 } = useFeatures();
+  if (!ready) return <PageWait title="Trips" home />;
+  return journeysV2 ? <TripsHome /> : <TripsList />;
 }
 
-function TripsList({ loading }: { loading: boolean }): React.JSX.Element {
+function TripsList(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const layout = tripsLayout(widthClass, useLargeText());
   const glass = useGlassEnabled();
@@ -201,7 +203,7 @@ function TripsList({ loading }: { loading: boolean }): React.JSX.Element {
 
   function renderBody(): React.JSX.Element {
     // Initial load: skeletons.
-    if (query.isPending || loading) {
+    if (query.isPending) {
       return (
         <View style={[styles.listContent, { paddingHorizontal: layout.gutter }]}>
           <SkeletonCard />

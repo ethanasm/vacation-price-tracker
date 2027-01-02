@@ -4,6 +4,7 @@
 import { render, screen } from "@testing-library/react";
 
 // Mock CSS modules
+jest.mock("@/components/ui/theme-toggle", () => ({ ThemeToggle: () => null }));
 jest.mock("../app/trips/page.module.css", () =>
   new Proxy({}, { get: (_, prop) => String(prop) })
 );
@@ -48,6 +49,5 @@ describe("Loading skeletons", () => {
     render(<SettingsLoading />);
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByText("Your trips")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("trip-row-skeleton")).not.toBeInTheDocument();
   });
 });

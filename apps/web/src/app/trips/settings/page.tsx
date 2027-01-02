@@ -19,6 +19,7 @@ import { usePlan } from "../../../hooks/use-plan";
 import { LegalLinks } from "../../../components/legal-links";
 import { AI_SHARING } from "../../../lib/ai-sharing";
 import { api } from "../../../lib/api";
+import SettingsLoading from "./loading";
 import { AdminUsersCard } from "../../../components/admin-users-card";
 
 export default function SettingsPage() {
@@ -47,7 +48,7 @@ export default function SettingsPage() {
     void refreshUser();
   };
   const shared = { plan, planFailed: failed, reloadPlan: reload, onWithdrawn };
-  if (!ready) return <LoadingSettings />;
+  if (!ready) return <SettingsLoading />;
   return journeysV2 ? <NewSettingsPage {...shared} /> : <OldSettingsPage {...shared} />;
 }
 

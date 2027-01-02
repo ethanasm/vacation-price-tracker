@@ -132,6 +132,8 @@ import { localToday } from "@/components/compare/search-sheet";
 import { offersNearby } from "@/lib/compare";
 import { SignBand } from "@/components/shell/sign-band";
 import menu from "@/components/shell/menu.module.css";
+import { BoardBand, BoardTabs } from "@/components/trip-detail/board-band";
+import boardStyles from "@/components/trip-detail/trip-detail.module.css";
 import TripDetailLoading from "./loading";
 import styles from "./page.module.css";
 
@@ -1177,10 +1179,31 @@ function FlightsPaused({ price, at }: Readonly<{ price: string | null; at: strin
 function ErrorState({
   error,
   onBack,
+  board,
 }: {
   error: string;
   onBack: () => void;
+  /** In the redesigned page. */
+  board: boolean;
 }) {
+  const body = error === "Trip not found" ? "It may have been deleted." : "Go back to your trips and try again.";
+  if (board) {
+    return (
+      <div className={boardStyles.page} data-scroll="page">
+        <BoardBand chat={null} />
+        <div className={boardStyles.shell}>
+          <h1 className={boardStyles.name}>{error}</h1>
+          <div className={boardStyles.notice} role="alert">
+            <span>{body}</span>
+            <button type="button" className={boardStyles.noticeButton} onClick={onBack}>
+              Back to trips
+            </button>
+          </div>
+        </div>
+        <BoardTabs chat={null} />
+      </div>
+    );
+  }
   return (
     <>
       {TRIP_BAND_FALLBACK}
@@ -1190,7 +1213,7 @@ function ErrorState({
             icon={AlertTriangle}
             tone="stop"
             title={error}
-            body={error === "Trip not found" ? "It may have been deleted." : "Go back to your trips and try again."}
+            body={body}
             action={
               <Button variant="outline" onClick={onBack}>
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to trips
@@ -1758,16 +1781,16 @@ export default function TripDetailPage({
   // rule (raw flags), shared with the trip list and mobile.
   const allBooked = nothingLeftToTrack(trip);
 
-  if (isLoading) {
+  if (isLoading || !features.ready) {
     return <TripDetailLoading />;
   }
 
   if (error) {
-    return <ErrorState error={error} onBack={handleBack} />;
+    return <ErrorState error={error} onBack={handleBack} board={features.tripDetailV2} />;
   }
 
   if (!trip) {
-    return <ErrorState error="Trip not found" onBack={handleBack} />;
+    return <ErrorState error="Trip not found" onBack={handleBack} board={features.tripDetailV2} />;
   }
 
   // Nights: the hotel's own stay when set, else the trip's dates.

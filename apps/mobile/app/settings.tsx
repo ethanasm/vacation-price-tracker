@@ -38,6 +38,7 @@ import { useAiSharing } from '@/components/use-ai-sharing';
 import { useDeleteAccount } from '@/components/use-delete-account';
 import { PushToggleRow } from '@/components/push-toggle-row';
 import { SettingsScreen } from '@/components/journeys/settings-screen';
+import { PageWait } from '@/components/journeys/page-wait';
 import { useFeatures } from '@/components/use-features';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
@@ -361,10 +362,8 @@ function DeleteAccountCard(): React.JSX.Element {
 }
 
 export default function SettingsRoute(): React.JSX.Element {
-  const { tokens } = useTheme();
-  const { journeysV2, known } = useFeatures();
-  // The old design would only flash by.
-  if (!known) return <View style={[styles.fill, { backgroundColor: tokens.color.bg }]} />;
+  const { journeysV2, ready } = useFeatures();
+  if (!ready) return <PageWait title="Settings" />;
   if (!journeysV2) return <OldSettingsScreen />;
   return (
     <SettingsScreen
