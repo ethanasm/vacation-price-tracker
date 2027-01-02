@@ -194,6 +194,18 @@ class TripNotFound(NotFoundError):
     detail = "Trip not found."
 
 
+class DraftNotFound(NotFoundError):
+    type = problem_type("draft-not-found")
+    detail = "This draft is gone. Start a new trip."
+
+
+class DraftExpired(AppError):
+    type = problem_type("draft-expired")
+    title = "Gone"
+    status_code = status.HTTP_410_GONE
+    detail = "This draft has expired. Your saved trips haven't changed."
+
+
 class DuplicateTripName(ConflictError):
     type = problem_type("duplicate-trip-name")
     detail = "Trip name already exists."

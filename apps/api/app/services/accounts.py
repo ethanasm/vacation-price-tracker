@@ -44,6 +44,7 @@ from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
 from app.models.user import User
 from app.services.check_plan import check_shapes, most_searches, plan_check
+from app.services.trip_drafts import NOT_A_DRAFT
 
 State = Literal["free", "new", "trial", "subscribed", "ended"]
 
@@ -256,7 +257,7 @@ async def checked_trips(session: AsyncSession, user_id: uuid.UUID) -> int:
 
 async def stored_trips(session: AsyncSession, user_id: uuid.UUID) -> int:
     """Every trip the account keeps, paused and past ones included."""
-    count = select(func.count()).select_from(Trip).where(Trip.user_id == user_id)
+    count = select(func.count()).select_from(Trip).where(Trip.user_id == user_id, NOT_A_DRAFT)
     return (await session.execute(count)).scalar_one()
 
 
@@ -387,8 +388,34 @@ async def hold_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, new: 
     SQLite, used in tests, has no row locks and ignores this.
     """
     async with session.begin_nested():
-        await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+        await hold_owner(session, user_id)
         await require_room_for_trip(session, user_id, new=new)
+
+
+async def hold_owner(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Make other changes to what the user tracks wait until the commit."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+
+
+async def hold_room_for_draft(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Refuse a trip to review that could not be kept. A plan with every trip in use can still review one.
+
+    Raises:
+        SubscriptionRequired: the account has no trial or subscription.
+        TripLimitExceeded: too many trips are kept.
+    """
+    await hold_owner(session, user_id)
+    account = await load_account(session, user_id)
+    if not account.may_check:
+        raise SubscriptionRequired()
+    _require_shelf(account, await stored_trips(session, user_id))
+
+
+def _require_shelf(account: Account, stored: int) -> None:
+    if account.plan is None and stored >= settings.max_trips_per_user:
+        raise TripLimitExceeded(f"Trip limit reached ({settings.max_trips_per_user}).")
+    if account.plan is not None and stored >= plans.STORED_TRIPS:
+        raise TripLimitExceeded(f"You can keep up to {plans.STORED_TRIPS} trips. Delete one to add another.")
 
 
 async def require_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, new: bool) -> None:
@@ -401,13 +428,10 @@ async def require_room_for_trip(session: AsyncSession, user_id: uuid.UUID, *, ne
     account = await load_account(session, user_id)
     if not account.may_check:
         raise SubscriptionRequired()
-    stored = await stored_trips(session, user_id)
+    if new:
+        _require_shelf(account, await stored_trips(session, user_id))
     if account.plan is None:
-        if new and stored >= settings.max_trips_per_user:
-            raise TripLimitExceeded(f"Trip limit reached ({settings.max_trips_per_user}).")
         return
-    if new and stored >= plans.STORED_TRIPS:
-        raise TripLimitExceeded(f"You can keep up to {plans.STORED_TRIPS} trips. Delete one to add another.")
     if await checked_trips(session, user_id) < account.plan.trips:
         return
     if account.state == "trial":

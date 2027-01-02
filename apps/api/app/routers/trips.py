@@ -1,6 +1,7 @@
 import logging
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -45,6 +46,7 @@ from app.models.notification_outbox import NotificationOutbox
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
+from app.models.trip_draft import TripDraft
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_leg import TripLeg
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
@@ -122,6 +124,7 @@ from app.services.temporal import (
     trip_workflow_ids,
 )
 from app.services.ticket_fares import FARE_SETTINGS
+from app.services.trip_drafts import NOT_A_DRAFT
 from app.services.trip_legs import (
     LegSpec,
     LegSync,
@@ -460,7 +463,7 @@ async def list_trips(
     """List trips for the current user with latest snapshot prices."""
     user_id = uuid.UUID(current_user.id)
 
-    count_stmt = select(func.count()).select_from(Trip).where(Trip.user_id == user_id)
+    count_stmt = select(func.count()).select_from(Trip).where(Trip.user_id == user_id, NOT_A_DRAFT)
     if status_filter:
         count_stmt = count_stmt.where(Trip.status == status_filter)
     total = (await db.execute(count_stmt)).scalar_one()
@@ -483,7 +486,7 @@ async def list_trips(
             (latest_snapshot.trip_id == Trip.id)
             & (latest_snapshot.created_at == latest_snapshot_at.c.latest_created_at),
         )
-        .where(Trip.user_id == user_id)
+        .where(Trip.user_id == user_id, NOT_A_DRAFT)
         .order_by(Trip.created_at.desc())
         .offset((page - 1) * limit)
         .limit(limit)
@@ -557,38 +560,9 @@ async def add_trip(
     if existing.first():
         raise DuplicateTripName()
 
-    trip = Trip(
-        user_id=user_id,
-        name=payload.name,
-        origin_airport=payload.origin_airport,
-        destination_code=payload.destination_code,
-        is_round_trip=payload.is_round_trip,
-        depart_date=payload.depart_date,
-        return_date=payload.return_date,
-        adults=payload.adults,
-        track_flights=payload.track_flights,
-        track_hotels=payload.track_hotels,
-    )
-    db.add(trip)
-    await db.flush()
-
-    flight_prefs = None
-    if payload.track_flights and payload.flight_prefs:
-        flight_prefs = TripFlightPrefs(trip_id=trip.id, **payload.flight_prefs.model_dump())
-        db.add(flight_prefs)
-
-    hotel_prefs = None
-    if payload.track_hotels and payload.hotel_prefs:
-        hotel_prefs = TripHotelPrefs(trip_id=trip.id, **payload.hotel_prefs.model_dump())
-        db.add(hotel_prefs)
-
+    trip, flight_prefs, hotel_prefs, shape = await add_trip_rows(db, user_id, payload, specs)
     notification_rule = NotificationRule(trip_id=trip.id, **payload.notification_prefs.model_dump())
     db.add(notification_rule)
-    if specs is not None:
-        write_summary_columns(trip, specs)
-        shape = (await sync_legs(db, trip, specs)).shape
-    else:
-        shape = await ensure_trip_legs(db, trip)
     if before_save is not None:
         before_save(trip, shape, hotel_prefs)
 
@@ -615,6 +589,43 @@ async def add_trip(
     detail = _build_trip_detail(trip, None, flight_prefs, hotel_prefs, notification_rule, legs=shape.legs)
     await add_receipts(db, user_id, [(trip, None, detail)], datetime.now(UTC))
     return detail
+
+
+async def add_trip_rows(
+    db: AsyncSession, user_id: uuid.UUID, payload: TripCreate, specs: list[LegSpec] | None
+) -> tuple[Trip, TripFlightPrefs | None, TripHotelPrefs | None, TripShape]:
+    """Put a trip, its settings and its flights in the session. It gets no alert, and nothing is committed."""
+    trip = Trip(
+        user_id=user_id,
+        name=payload.name,
+        origin_airport=payload.origin_airport,
+        destination_code=payload.destination_code,
+        is_round_trip=payload.is_round_trip,
+        depart_date=payload.depart_date,
+        return_date=payload.return_date,
+        adults=payload.adults,
+        track_flights=payload.track_flights,
+        track_hotels=payload.track_hotels,
+    )
+    db.add(trip)
+    await db.flush()
+
+    flight_prefs = None
+    if payload.track_flights and payload.flight_prefs:
+        flight_prefs = TripFlightPrefs(trip_id=trip.id, **payload.flight_prefs.model_dump())
+        db.add(flight_prefs)
+
+    hotel_prefs = None
+    if payload.track_hotels and payload.hotel_prefs:
+        hotel_prefs = TripHotelPrefs(trip_id=trip.id, **payload.hotel_prefs.model_dump())
+        db.add(hotel_prefs)
+
+    if specs is not None:
+        write_summary_columns(trip, specs)
+        shape = (await sync_legs(db, trip, specs)).shape
+    else:
+        shape = await ensure_trip_legs(db, trip)
+    return trip, flight_prefs, hotel_prefs, shape
 
 
 async def _fare_settings(db: AsyncSession, trip_id: uuid.UUID) -> tuple[bool, ...]:
@@ -828,32 +839,25 @@ async def _apply_search_change(
     return legs_synced, cleared_kinds
 
 
-@router.patch("/v1/trips/{trip_id}", response_model=APIResponse[TripDetail])
-async def update_trip(
-    trip_id: uuid.UUID,
-    payload: TripUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: UserResponse = Depends(get_current_user),
-):
-    """Update an existing trip's details, preferences, and notifications."""
-    user_id = uuid.UUID(current_user.id)
-    result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_id))
-    trip = result.scalars().first()
-    if not trip:
-        raise TripNotFound()
+@dataclass(frozen=True)
+class TripEdit:
+    """An edit that is in the session and not committed yet."""
 
-    if payload.name is not None and payload.name != trip.name:
-        existing = await db.execute(
-            select(Trip.id).where(Trip.user_id == user_id, Trip.name == payload.name)
-        )
-        if existing.first():
-            raise DuplicateTripName()
+    flight_prefs: TripFlightPrefs | None
+    hotel_prefs: TripHotelPrefs | None
+    notification: NotificationRule | None
+    legs: LegSync
+    cleared_kinds: list[OfferKind]
+    #: It asks for other flights, fares or hotels than before.
+    needs_recheck: bool
 
+
+async def apply_edit(db: AsyncSession, trip: Trip, payload: TripUpdate) -> TripEdit:
+    """Copy an edit onto the trip. What it leaves as it was keeps its picks. The caller commits."""
     await _refuse_tracking_a_bought_side(db, trip.id, payload)
     specs = _leg_specs(payload.legs)
     await _refuse_multi_city_when_off(db, specs)
 
-    room = await capacity.measure(db, user_id)
     flight_fields_before = _flight_search_fields(trip)
     hotel_prefs_before = (
         await db.execute(select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip.id))
@@ -873,10 +877,42 @@ async def update_trip(
     legs_synced, cleared_kinds = await _apply_search_change(
         db, trip, hotel_prefs_row, flight_fields_before, hotel_city_before, specs
     )
-    changed_positions = legs_synced.changed_positions
     refared = trip.track_flights and await _fare_settings(db, trip.id) != fare_settings_before
     rehotel = await _hotel_search_changed(db, trip, hotel_prefs_row, hotel_search_before)
-    needs_recheck = await _apply_recheck_changes(db, trip, changed_positions, refared, rehotel)
+    needs_recheck = await _apply_recheck_changes(db, trip, legs_synced.changed_positions, refared, rehotel)
+    return TripEdit(flight_prefs_row, hotel_prefs_row, notification_row, legs_synced, cleared_kinds, needs_recheck)
+
+
+async def _refuse_draft(db: AsyncSession, trip_id: uuid.UUID) -> None:
+    """A draft is edited and tracked by its own routes, so that no trip is saved half-way."""
+    if await db.get(TripDraft, trip_id) is not None:
+        raise TripNotFound()
+
+
+@router.patch("/v1/trips/{trip_id}", response_model=APIResponse[TripDetail])
+async def update_trip(
+    trip_id: uuid.UUID,
+    payload: TripUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Update an existing trip's details, preferences, and notifications."""
+    user_id = uuid.UUID(current_user.id)
+    result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_id))
+    trip = result.scalars().first()
+    if not trip:
+        raise TripNotFound()
+    await _refuse_draft(db, trip.id)
+
+    if payload.name is not None and payload.name != trip.name:
+        existing = await db.execute(
+            select(Trip.id).where(Trip.user_id == user_id, Trip.name == payload.name)
+        )
+        if existing.first():
+            raise DuplicateTripName()
+
+    room = await capacity.measure(db, user_id)
+    edit = await apply_edit(db, trip, payload)
 
     try:
         await room.check()
@@ -886,12 +922,12 @@ async def update_trip(
         raise ConflictError("Trip could not be updated.") from exc
 
     await db.refresh(trip)
-    if needs_recheck and trip.status in accounts.CHECKED and await accounts.may_start_check(db, trip.user_id):
+    if edit.needs_recheck and trip.status in accounts.CHECKED and await accounts.may_start_check(db, trip.user_id):
         await _start_check_quietly(trip.id)
-    if cleared_kinds:
+    if edit.cleared_kinds:
         logger.info(
             "Cleared removed offers after a trip search change",
-            extra={"event": "trips.excluded_offers.cleared", "trip_id": str(trip.id), "kinds": cleared_kinds},
+            extra={"event": "trips.excluded_offers.cleared", "trip_id": str(trip.id), "kinds": edit.cleared_kinds},
         )
 
     snapshot = await _get_latest_snapshot(db, trip.id)
@@ -900,14 +936,14 @@ async def update_trip(
     detail = _build_trip_detail(
         trip,
         snapshot,
-        flight_prefs_row,
-        hotel_prefs_row,
-        notification_row,
+        edit.flight_prefs,
+        edit.hotel_prefs,
+        edit.notification,
         exclusions=exclusions_from_rows(
-            excluded_rows, purchase_rows, hotel_prefs_row if trip.track_hotels else None
+            excluded_rows, purchase_rows, edit.hotel_prefs if trip.track_hotels else None
         ),
         excluded_offers=_excluded_offers(excluded_rows),
-        legs=legs_synced.shape.legs,
+        legs=edit.legs.shape.legs,
     )
     if detail.alert is not None:
         detail.alert_blocked = await alert_blocked_reason(db, trip.user_id)
@@ -1120,6 +1156,9 @@ async def trip_detail_response(
         excluded_offers=_excluded_offers(excluded_rows),
         legs=shape.legs,
     )
+    draft = await db.get(TripDraft, trip_id)
+    if draft is not None:
+        detail.name = draft.name
     if detail.alert is not None:
         detail.alert_blocked = await alert_blocked_reason(db, trip.user_id)
     await _add_cancellation(db, detail, trip.user_id, purchase_rows)
@@ -1195,12 +1234,13 @@ async def delete_all_trips(
     trips = result.scalars().all()
 
     running = await trip_workflow_ids(db, [trip.id for trip in trips])
+    drafts = set((await db.execute(select(TripDraft.trip_id).where(TripDraft.user_id == user_id))).scalars())
     for trip in trips:
         await db.delete(trip)
 
     await db.commit()
     await cancel_workflows(running)
-    return APIResponse(data=BulkDeleteResponse(deleted_count=len(trips)))
+    return APIResponse(data=BulkDeleteResponse(deleted_count=len({trip.id for trip in trips} - drafts)))
 
 
 @router.patch("/v1/trips/{trip_id}/status", response_model=APIResponse[TripResponse])
@@ -1216,6 +1256,8 @@ async def update_trip_status(
     trip = result.scalars().first()
     if not trip:
         raise TripNotFound()
+
+    await _refuse_draft(db, trip.id)
 
     room = None
     if payload.status == TripStatus.ACTIVE and trip.status not in accounts.CHECKED:
@@ -1555,6 +1597,7 @@ async def mark_bought(
     marked as bought.
     """
     trip = await _owned_trip(db, trip_id, current_user)
+    await _refuse_draft(db, trip.id)
     trip_uuid = trip.id  # held as a plain value: a rollback expires `trip`
 
     if await _find_purchase(db, trip_uuid, payload.kind) is not None:

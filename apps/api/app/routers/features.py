@@ -24,6 +24,7 @@ class FeaturesResponse(BaseModel):
     trip_receipt: bool
     compare_weeks: bool
     trip_detail_v2: bool
+    journeys_v2: bool
 
 
 @router.get("", response_model=FeaturesResponse)

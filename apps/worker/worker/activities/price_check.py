@@ -31,6 +31,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
+from app.models.trip_draft import TripDraft
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
@@ -843,10 +844,13 @@ async def _save_snapshot(payload: SaveSnapshotInput) -> str | None:
     async with AsyncSessionLocal() as session:
         # Check for recent snapshots to prevent duplicates
         cutoff = datetime.now(UTC) - timedelta(seconds=SNAPSHOT_DEDUP_WINDOW_SECONDS)
+        asked_again = select(TripDraft.searched_at).where(TripDraft.trip_id == trip_uuid).scalar_subquery()
         existing_result = await session.execute(
             select(PriceSnapshot)
             .where(PriceSnapshot.trip_id == trip_uuid)
             .where(PriceSnapshot.created_at >= cutoff)
+            # A trip under review that was asked about again since then waits for its own answer.
+            .where(PriceSnapshot.created_at > func.coalesce(asked_again, cutoff))
             .order_by(PriceSnapshot.created_at.desc())
             .limit(1)
         )

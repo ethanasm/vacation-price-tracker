@@ -11,6 +11,7 @@ from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotLegOffers, SnapshotTicketFares, SnapshotTicketPrice
 from app.models.subscription import Subscription, UsedTrial
 from app.models.trip import Trip
+from app.models.trip_draft import TripDraft
 from app.models.trip_excluded_offer import TripExcludedOffer
 from app.models.trip_extra_costs import TripExtraCosts
 from app.models.trip_leg import TripLeg, TripTicket
@@ -35,6 +36,7 @@ __all__ = [
     "SnapshotTicketPrice",
     "Subscription",
     "Trip",
+    "TripDraft",
     "TripExcludedOffer",
     "TripExtraCosts",
     "TripFlightPrefs",

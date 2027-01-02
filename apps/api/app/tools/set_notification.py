@@ -12,6 +12,7 @@ from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
 from app.schemas.mcp import ToolResult
 from app.services.purchases import rearm_if_changed
+from app.services.trip_drafts import NOT_A_DRAFT
 from app.tools.base import BaseTool
 
 
@@ -70,7 +71,7 @@ class SetNotificationTool(BaseTool):
         user_uuid = uuid.UUID(user_id)
 
         # Verify trip ownership
-        result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid))
+        result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid, NOT_A_DRAFT))
         trip = result.scalars().first()
         if not trip:
             return self.error("Trip not found")

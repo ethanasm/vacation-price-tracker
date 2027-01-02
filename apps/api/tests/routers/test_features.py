@@ -52,7 +52,7 @@ async def test_features_visible_to_a_non_admin(client_with_csrf, test_session, m
 
     response = client_with_csrf.get("/v1/features")
     assert response.status_code == 200
-    assert response.json() == {"multi_city_trips": True, "hotel_cancellation_reminders": False, "trip_receipt": False, "trip_detail_v2": False, "compare_weeks": False}
+    assert response.json() == {"multi_city_trips": True, "hotel_cancellation_reminders": False, "trip_receipt": False, "trip_detail_v2": False, "compare_weeks": False, "journeys_v2": False}
 
 
 @pytest.mark.asyncio
@@ -61,7 +61,7 @@ async def test_features_follow_the_flag(client_with_csrf, test_session):
     _authorize(client_with_csrf, user)
     await set_feature_flag(test_session, FeatureFlags.MULTI_CITY_TRIPS, False)
 
-    assert client_with_csrf.get("/v1/features").json() == {"multi_city_trips": False, "hotel_cancellation_reminders": False, "trip_receipt": False, "trip_detail_v2": False, "compare_weeks": False}
+    assert client_with_csrf.get("/v1/features").json() == {"multi_city_trips": False, "hotel_cancellation_reminders": False, "trip_receipt": False, "trip_detail_v2": False, "compare_weeks": False, "journeys_v2": False}
 
 
 @pytest.mark.asyncio

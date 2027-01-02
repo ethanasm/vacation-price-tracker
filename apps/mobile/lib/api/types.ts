@@ -725,6 +725,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trip-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Draft
+         * @description The trip being reviewed, for a page opened again or on another device.
+         */
+        get: operations["get_draft_v1_trip_drafts_get"];
+        put?: never;
+        /**
+         * Create Draft
+         * @description Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.
+         */
+        post: operations["create_draft_v1_trip_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trip-drafts/{trip_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Draft
+         * @description Save the form again. What it leaves as it was keeps its picks, and an unchanged form asks for no prices.
+         */
+        put: operations["edit_draft_v1_trip_drafts__trip_id__put"];
+        post?: never;
+        /**
+         * Discard Draft
+         * @description Forget the draft. Saved trips stay as they are.
+         */
+        delete: operations["discard_draft_v1_trip_drafts__trip_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trip-drafts/{trip_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Again
+         * @description Ask for the draft's prices again after a check that failed or found none.
+         */
+        post: operations["check_again_v1_trip_drafts__trip_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trip-drafts/{trip_id}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Track Draft
+         * @description Track the draft as a trip, pausing another one in the same step when asked. Asking twice makes one trip.
+         *
+         *     The draft is checked first and everything is saved at once, so a refusal (it expired, or there is still no
+         *     room) leaves the other trip tracked.
+         */
+        post: operations["track_draft_v1_trip_drafts__trip_id__track_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/insights": {
         parameters: {
             query?: never;
@@ -1139,6 +1230,22 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[DraftOut] */
+        APIResponse_DraftOut_: {
+            data: components["schemas"]["DraftOut"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** APIResponse[DraftTracked] */
+        APIResponse_DraftTracked_: {
+            data: components["schemas"]["DraftTracked"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[ExcludedOffer] */
         APIResponse_ExcludedOffer_: {
             data: components["schemas"]["ExcludedOffer"];
@@ -1238,6 +1345,14 @@ export interface components {
         /** APIResponse[Union[ComparisonOut, NoneType]] */
         APIResponse_Union_ComparisonOut__NoneType__: {
             data: components["schemas"]["ComparisonOut"] | null;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** APIResponse[Union[DraftOut, NoneType]] */
+        APIResponse_Union_DraftOut__NoneType__: {
+            data: components["schemas"]["DraftOut"] | null;
             /** Meta */
             meta?: {
                 [key: string]: unknown;
@@ -1712,6 +1827,154 @@ export interface components {
             expo_push_token: string;
             /** Platform */
             platform: string;
+        };
+        /**
+         * DraftCreate
+         * @description A trip to price before tracking it.
+         */
+        DraftCreate: {
+            /**
+             * Name
+             * @description Trip name (must be unique per user)
+             */
+            name: string;
+            /**
+             * Origin Airport
+             * @description Origin airport IATA code (e.g., 'SFO')
+             */
+            origin_airport: string;
+            /**
+             * Destination Code
+             * @description Destination airport IATA code (e.g., 'MCO')
+             */
+            destination_code: string;
+            /**
+             * Is Round Trip
+             * @description Whether this is a round trip
+             * @default true
+             */
+            is_round_trip: boolean;
+            /**
+             * Depart Date
+             * Format: date
+             * @description Departure date
+             */
+            depart_date: string;
+            /**
+             * Return Date
+             * @description Return date (omit or null for one-way trips)
+             */
+            return_date?: string | null;
+            /**
+             * Adults
+             * @description Number of adult travelers
+             * @default 1
+             */
+            adults: number;
+            /**
+             * Track Flights
+             * @description Track flight prices for this trip
+             * @default true
+             */
+            track_flights: boolean;
+            /**
+             * Track Hotels
+             * @description Track hotel prices for this trip
+             * @default true
+             */
+            track_hotels: boolean;
+            /** @description Flight preferences (optional) */
+            flight_prefs?: components["schemas"]["FlightPrefs"] | null;
+            /** @description Hotel preferences (required when track_hotels is True) */
+            hotel_prefs?: components["schemas"]["HotelPrefs"] | null;
+            /** @description Notification settings (required) */
+            notification_prefs: components["schemas"]["NotificationPrefs-Input"];
+            /**
+             * Legs
+             * @description The trip's flights in order, 1 to 6. Omit for a round trip or one-way given by the fields above.
+             */
+            legs?: components["schemas"]["LegIn"][] | null;
+            /**
+             * Source
+             * @default vpt
+             * @enum {string}
+             */
+            source: "vpt" | "pinpoints" | "pinpoints_ios";
+            /**
+             * Expires At
+             * @description When a draft from Pinpoints ends, counted from its arrival. Never later than the server's own limit.
+             */
+            expires_at?: string | null;
+        };
+        /**
+         * DraftOut
+         * @description The trip being reviewed. Its flights, hotels and prices are at ``/v1/trips/{trip_id}``.
+         */
+        DraftOut: {
+            /**
+             * Trip Id
+             * Format: uuid
+             */
+            trip_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "vpt" | "pinpoints" | "pinpoints_ios";
+            /** Origin Airport */
+            origin_airport: string;
+            /** Destination Code */
+            destination_code: string;
+            /**
+             * Depart Date
+             * Format: date
+             */
+            depart_date: string;
+            /** Return Date */
+            return_date: string | null;
+            /** Track Flights */
+            track_flights: boolean;
+            /** Track Hotels */
+            track_hotels: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Check
+             * @description Where the price check for the trip as it is now stands. ``not_started``: today's searches are used up, so its first prices come with the daily check once it is tracked.
+             * @enum {string}
+             */
+            check: "running" | "done" | "failed" | "not_started";
+        };
+        /** DraftTrack */
+        DraftTrack: {
+            /**
+             * Pause Trip Id
+             * @description A trip to pause in the same step, to make room. Nothing changes unless both work.
+             */
+            pause_trip_id?: string | null;
+        };
+        /** DraftTracked */
+        DraftTracked: {
+            /**
+             * Trip Id
+             * Format: uuid
+             */
+            trip_id: string;
+            /** Name */
+            name: string;
+            /** Created */
+            created: boolean;
+            paused?: components["schemas"]["PausedTrip"] | null;
         };
         /**
          * ElicitationSubmissionRequest
@@ -2430,6 +2693,16 @@ export interface components {
              * @default true
              */
             email_enabled: boolean;
+        };
+        /** PausedTrip */
+        PausedTrip: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * PickedHotel
@@ -4597,6 +4870,189 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIResponse_TrackedWeek_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_draft_v1_trip_drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_Union_DraftOut__NoneType__"];
+                };
+            };
+        };
+    };
+    create_draft_v1_trip_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_DraftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_draft_v1_trip_drafts__trip_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_DraftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_draft_v1_trip_drafts__trip_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_again_v1_trip_drafts__trip_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_DraftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    track_draft_v1_trip_drafts__trip_id__track_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftTrack"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_DraftTracked_"];
                 };
             };
             /** @description Validation Error */

@@ -34,6 +34,7 @@ class FeatureFlags:
     COMPARE_WEEKS = "compare_weeks"
     TRIP_RECEIPT = "trip_receipt"
     TRIP_DETAIL_V2 = "trip_detail_v2"
+    JOURNEYS_V2 = "journeys_v2"
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,11 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
         "The redesigned trip page on the website and in the app. Off shows the old one.",
         False,
     ),
+    FeatureFlagSpec(
+        FeatureFlags.JOURNEYS_V2,
+        "The redesigned trips list, new trip, price review, plan and settings screens. Off shows the old ones.",
+        False,
+    ),
 )
 
 # Flags every signed-in client may read (``GET /v1/features``). The rest stay
@@ -114,6 +120,7 @@ CLIENT_VISIBLE_FLAGS: tuple[str, ...] = (
     FeatureFlags.TRIP_RECEIPT,
     FeatureFlags.TRIP_DETAIL_V2,
     FeatureFlags.COMPARE_WEEKS,
+    FeatureFlags.JOURNEYS_V2,
 )
 
 # Flags that change which flight prices a trip is compared against. Flipping one
