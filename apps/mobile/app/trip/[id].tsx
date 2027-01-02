@@ -29,6 +29,7 @@ import { MAX_TEXT_SCALE, useLargeText } from '@/lib/layout/text-size';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
+import { TripBoard } from '@/components/trip-detail/trip-board';
 import { Button } from '@/components/aurora/button';
 import { Pictogram } from '@/components/aurora/pictogram';
 import { StatusChip } from '@/components/aurora/status-chip';
@@ -1092,7 +1093,7 @@ function TripDetailBody({
 
   // No check has priced anything: one panel instead of empty prices, chart and lists.
   const awaitingFirstPrice = noPriceYet(trip, history);
-  const content = awaitingFirstPrice ? (
+  const firstCheck = awaitingFirstPrice ? (
     <FirstCheckPanel
       trip={trip}
       history={history}
@@ -1101,6 +1102,74 @@ function TripDetailBody({
       lastCheckAt={lastCheckAt}
       onRetry={onRefresh}
     />
+  ) : null;
+
+  // The redesigned page, behind `trip_detail_v2`. It prices by ticket, so a trip the old
+  // combinations list still serves, or one with flights paused, keeps the page below.
+  if (features.tripDetailV2 && !flightsPaused && (onTicketPath || !trackFlights)) {
+    const records = purchases.map((purchase) => (
+      <PurchaseRecord
+        key={purchase.id}
+        purchase={purchase}
+        onUndo={() => undoPurchase.mutate(purchase)}
+        undoing={undoPurchase.isPending}
+      />
+    ));
+    return (
+      <>
+        {markSheet}
+        <TripBoard
+          trip={rowsTrip}
+          sides={{ trackFlights: trackFlights && !nothingLeft, trackHotels: trackHotels && !nothingLeft }}
+          prices={{ total: heroTotal, flight: trackFlights ? ticketFlightPrice : null, hotel: selectedHotel ? hotelPrice : null }}
+          old={lastPicksPrice}
+          checking={checking}
+          flightHistory={chartHistory}
+          history={history}
+          hotels={hotels}
+          hotel={selectedHotel}
+          pickedHotel={pickedHotel}
+          hotelNote={hotelNote}
+          nights={nights}
+          target={alertPrice(trip, chartViews[0], { trackFlights, trackHotels })}
+          busyLegId={busyLegId}
+          busy={{ hotel: hotelPick.isPending, refresh: isRefreshing, remove: removeOffer.isPending }}
+          splitNote={splitNote}
+          records={
+            <>
+              {records}
+              {purchaseNoticeLine}
+              {removedNotice ? removedNoticeLine : null}
+            </>
+          }
+          instead={
+            nothingLeft ? (
+              <View style={styles.stack}>
+                {pickPanel}
+                {records}
+                {purchaseNoticeLine}
+              </View>
+            ) : (
+              firstCheck
+            )
+          }
+          canBook={canBook}
+          onPick={(legId, key) => legChange.mutate({ legId, key })}
+          onGrouping={(legId, separate) => legChange.mutate({ legId, separate })}
+          onPickHotel={(pick) => hotelPick.mutate(pick)}
+          onRemoveHotel={(offerKey) => removeOffer.mutate({ kind: 'hotel', offerKey })}
+          onSaveAlert={saveAlert}
+          onRefresh={onRefresh}
+          dialogOpen={bookKind !== null || markRequest !== null}
+          onBook={setBookKind}
+          onMarkBought={(kind) => openMark(kind)}
+        />
+      </>
+    );
+  }
+
+  const content = firstCheck ? (
+    firstCheck
   ) : layout.offersColumn ? (
     <View style={[styles.row, styles.gap, styles.start]}>
       <View style={styles.flex}>{leadPanels}</View>

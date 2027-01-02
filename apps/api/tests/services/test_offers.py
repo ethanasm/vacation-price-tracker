@@ -3,6 +3,7 @@
 import copy
 from decimal import Decimal
 
+import pytest
 from app.schemas.trip import FlightItinerary, FlightOffer, FlightSegment, HotelOffer
 from app.services import offers as offers_module
 from app.services.offers import (
@@ -367,3 +368,18 @@ def test_unnamed_hotel_has_no_key():
         ("   ", None),
         ("Kona Inn", "h1:kona inn"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "score", "breakfast"),
+    [
+        ({"review_rating": 4.7258, "amenities": ["Pool", "Free breakfast"]}, 4.7, "included"),
+        ({"review_rating": 4, "amenities": ["Breakfast ($)"]}, 4.0, "extra"),
+        ({"review_rating": 4, "amenities": ["Breakfast"]}, 4.0, None),
+        ({"review_rating": True, "amenities": ["Pool"]}, None, None),
+        ({"review_rating": 9.1, "amenities": None}, None, None),
+    ],
+)
+def test_hotel_offer_says_only_what_the_hotel_lists(raw, score, breakfast):
+    offer = offers_module._parse_hotel_offer({"id": "h", "name": "Hof", "price": "100", **raw}, 0)
+    assert (offer.review_rating, offer.breakfast) == (score, breakfast)

@@ -33,6 +33,7 @@ const StyleSheet = {
     return styles;
   },
   hairlineWidth: 1,
+  absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   flatten(s) {
     if (!s) return undefined;
     if (Array.isArray(s)) return Object.assign({}, ...s.filter(Boolean));
@@ -74,6 +75,8 @@ const UIManager = {
 // Screen-reader announcements land here so a test can assert on them.
 const AccessibilityInfo = {
   announcements: [],
+  isReduceMotionEnabled: () => Promise.resolve(true),
+  sendAccessibilityEvent() {},
   announceForAccessibility(message) {
     AccessibilityInfo.announcements.push(message);
   },
@@ -116,6 +119,9 @@ class AnimatedValue {
   }
   setValue(value) {
     this.value = value;
+  }
+  interpolate({ outputRange }) {
+    return outputRange[outputRange.length - 1];
   }
 }
 const Animated = {

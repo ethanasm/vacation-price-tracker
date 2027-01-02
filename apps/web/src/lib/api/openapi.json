@@ -3566,6 +3566,34 @@
             ],
             "title": "Rating"
           },
+          "review_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Rating",
+            "description": "Guests' score out of 5; `rating` is the hotel's stars"
+          },
+          "breakfast": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "included",
+                  "extra"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breakfast",
+            "description": "What the hotel says about breakfast; null when it says nothing"
+          },
           "address": {
             "anyOf": [
               {

@@ -1,0 +1,390 @@
+/** The redesigned trip page (`trip_detail_v2`): the board, the itinerary, the lists and the sheets. */
+/* eslint-disable no-undef */
+require('./_setup-rn-mocks.cjs');
+
+const Module = require('module');
+const path = require('path');
+const EXPO_ROUTER_STUB = require.resolve('./_expo-router-stub.cjs');
+const prevResolve = Module._resolveFilename;
+Module._resolveFilename = function patched(request, ...rest) {
+  if (request === 'expo-router' || request === 'expo-status-bar') return EXPO_ROUTER_STUB;
+  return prevResolve.call(this, request, ...rest);
+};
+const api = {};
+const PROVIDER = path.resolve(__dirname, '../../lib/api/provider.tsx');
+require.cache[PROVIDER] = { id: PROVIDER, filename: PROVIDER, loaded: true, exports: { useApiClient: () => api } };
+
+const { it, beforeEach, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const React = require('react');
+const TestRenderer = require('react-test-renderer');
+const RN = require('react-native');
+const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
+const router = require('./_expo-router-stub.cjs');
+router.StatusBar = function StatusBar() {
+  return null;
+};
+const { ThemeProvider } = require('../../lib/theme/index.tsx');
+const { TripBoard } = require('../trip-detail/trip-board.tsx');
+
+const option = (number, price, departs, arrives, from, to, more = {}) => ({
+  key: number,
+  label: number.replace(/(\D+)/, '$1 '),
+  price: String(price),
+  price_kind: 'from',
+  departure_time: departs,
+  arrival_time: arrives,
+  duration_minutes: 655,
+  stops: 0,
+  stop_airports: [],
+  carriers: [number.slice(0, 2) === 'UA' ? 'United' : 'Lufthansa'],
+  priced: null,
+  fare_price: null,
+  segments: [
+    { carrier_code: number.slice(0, 2), flight_number: number, departure_airport: from, arrival_airport: to, departure_time: departs, arrival_time: arrives, duration_minutes: 655 },
+  ],
+  ...more,
+});
+const AT = '2027-07-15T13:00:00Z';
+const leg = (id, position, origin, destination, date, key, label, options) => ({
+  id,
+  position,
+  origin,
+  destination,
+  depart_date: date,
+  ticket_id: 't1',
+  picked_key: key,
+  picked_label: label,
+  board: { created_at: AT, stale: false, assumes_label: null, options },
+});
+const trip = (over = {}, ticket = {}) => ({
+  id: 'trip1',
+  name: 'Munich',
+  origin_airport: 'SFO',
+  destination_code: 'MUC',
+  depart_date: '2027-09-18',
+  return_date: '2027-09-26',
+  status: 'active',
+  track_flights: true,
+  track_hotels: true,
+  adults: 2,
+  is_round_trip: true,
+  last_refreshed: AT,
+  purchases: [],
+  alert: { threshold_type: 'trip_total', threshold_value: '3600' },
+  notification_prefs: { threshold_type: 'trip_total', threshold_value: '3600', notify_without_threshold: false, email_enabled: true },
+  flight_prefs: { airlines: [], stops_mode: 'any', max_stops: null, cabin: 'economy' },
+  hotel_prefs: { rooms: 1, adults_per_room: 2, city: 'Munich', check_in: '2027-09-19', check_out: '2027-09-26' },
+  picked_hotel: { key: 'hof', name: 'Bayerischer Hof' },
+  legs: [
+    leg('l1', 0, 'SFO', 'MUC', '2027-09-18', 'UA194', 'UA 194', [
+      option('LH459', 1720, '2027-09-18T15:10:00', '2027-09-19T11:15:00', 'SFO', 'MUC'),
+      option('UA194', 1820, '2027-09-18T16:35:00', '2027-09-19T12:30:00', 'SFO', 'MUC'),
+    ]),
+    leg('l2', 1, 'MUC', 'SFO', '2027-09-26', 'UA195', 'UA 195', [
+      option('UA195', 1820, '2027-09-26T11:55:00', '2027-09-26T14:55:00', 'MUC', 'SFO'),
+    ]),
+  ],
+  tickets: [
+    { id: 't1', position: 0, kind: 'round_trip', leg_ids: ['l1', 'l2'], price: '1820', cheapest_price: '1640', basis: 'picked', provider: 'searchapi', priced_at: AT, status: 'ok', fare: null, ...ticket },
+  ],
+  ...over,
+});
+const hotel = (id, name, price, more = {}) => ({ id, stable_key: id, name, price: String(price), rating: 5, review_rating: 4.7, breakfast: 'included', address: 'Altstadt', ...more });
+const hotels = [hotel('motel', 'Motel One', 1420, { rating: 4, review_rating: 4.1, breakfast: 'extra' }), hotel('hof', 'Bayerischer Hof', 1850)];
+const check = (day, flight, stay) => ({
+  id: day,
+  created_at: `${day}T13:00:00Z`,
+  flight_price: String(flight),
+  hotel_price: String(stay),
+  total_price: String(flight + stay),
+  provider: 'searchapi',
+  flight_offers: [],
+  hotel_offers: [],
+});
+const history = [check('2027-07-15', 1820, 1850), check('2027-07-12', 1860, 1750), check('2027-07-01', 1500, 1650)];
+
+let calls;
+const note = (name) => (...args) => void calls.push([name, ...args]);
+const props = (over = {}) => ({
+  trip: trip(),
+  sides: { trackFlights: true, trackHotels: true },
+  prices: { total: 3670, flight: 1820, hotel: 1850 },
+  old: false,
+  checking: false,
+  flightHistory: history,
+  history,
+  hotels,
+  hotel: hotels[1],
+  pickedHotel: { key: 'hof', name: 'Bayerischer Hof' },
+  hotelNote: null,
+  nights: 7,
+  target: 3600,
+  busyLegId: null,
+  busy: { hotel: false, refresh: false, remove: false },
+  splitNote: null,
+  records: null,
+  instead: null,
+  canBook: () => true,
+  dialogOpen: false,
+  onPick: note('pick'),
+  onGrouping: note('grouping'),
+  onPickHotel: note('pickHotel'),
+  onRemoveHotel: note('removeHotel'),
+  onSaveAlert: async (prefs) => {
+    calls.push(['alert', prefs]);
+    return true;
+  },
+  onRefresh: note('refresh'),
+  onBook: note('book'),
+  onMarkBought: note('bought'),
+  ...over,
+});
+
+const size = RN.useWindowDimensions;
+const shown = [];
+beforeEach(() => {
+  calls = [];
+  router.pushed.length = 0;
+  Object.assign(api, {
+    updateTrip: async (...args) => void calls.push(['rename', ...args]),
+    updateTripStatus: async (...args) => void calls.push(['status', ...args]),
+    deleteTrip: async (...args) => void calls.push(['delete', ...args]),
+  });
+});
+afterEach(() => {
+  RN.useWindowDimensions = size;
+  for (const { tree, client } of shown.splice(0)) {
+    TestRenderer.act(() => tree.unmount());
+    client.clear();
+  }
+});
+
+const wait = (ms) => TestRenderer.act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+async function show(over = {}, [width, height] = [390, 844]) {
+  RN.useWindowDimensions = () => ({ width, height, scale: 2, fontScale: 1 });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { gcTime: 0 } } });
+  const page = (p) =>
+    React.createElement(QueryClientProvider, { client }, React.createElement(ThemeProvider, null, React.createElement(TripBoard, p)));
+  let tree;
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(page(props(over)), {
+      createNodeMock: () => ({ measureInWindow: () => {}, measureLayout: () => {}, scrollTo: () => {} }),
+    });
+  });
+  shown.push({ tree, client });
+  const host = (id) => tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
+  const words = (node) => (typeof node === 'string' ? node : (node.children ?? []).map(words).join(' '));
+  const label = (name) =>
+    tree.root.findAll((n) => n.type === 'rn-pressable' && typeof n.props.accessibilityLabel === 'string' && name.test(n.props.accessibilityLabel));
+  const says = (name) => tree.root.findAll((n) => n.type === 'rn-pressable' && name.test(words(n)));
+  const press = (node) => TestRenderer.act(async () => void node.props.onPress());
+  return {
+    host,
+    label,
+    press,
+    says,
+    update: (p) => TestRenderer.act(async () => tree.update(page(props(p)))),
+    text: (id) => words(host(id)[0]).replace(/\s+/g, ' '),
+    tap: (id) => press(host(id)[0]),
+    type: (id, value) => TestRenderer.act(async () => host(id)[0].props.onChangeText(value)),
+  };
+}
+
+it('shows the tracked total, its change, the low and the alert', async () => {
+  const page = await show();
+  const board = page.text('price-board');
+  assert.match(page.text('trip-total').replace(/ /g, ''), /\$3,670/);
+  assert.match(board, /\$60 since Jul 12/);
+  assert.match(board, /30-day low \$3,150/);
+  assert.match(board, /\$70 above \$3,600 target/);
+});
+
+it('says why there is no total, and that a last price is being checked', async () => {
+  const gone = await show({ trip: trip({}, { status: 'pick_not_found', price: null }), prices: { total: null, flight: null, hotel: 1850 } });
+  assert.match(gone.text('price-board'), /No total Choose an available option for a total\./);
+  const failed = await show({ trip: trip({}, { status: 'failed', price: null }), prices: { total: null, flight: null, hotel: 1850 } });
+  assert.match(failed.text('price-board'), /returns when this fare can be checked/);
+  const old = await show({ old: true });
+  assert.match(old.text('price-board'), /Checking the ticket price/);
+  const spoken = old.host('price-board')[0].find((n) => n.type === 'rn-view' && /^Tracked price/.test(n.props.accessibilityLabel));
+  assert.match(spoken.props.accessibilityLabel, /Checking/);
+  assert.doesNotMatch(spoken.props.accessibilityLabel, /3,670/);
+});
+
+it('tells a VoiceOver reader the new total', async () => {
+  const page = await show();
+  RN.AccessibilityInfo.announcements.length = 0;
+  await page.update({ prices: { total: 3570, flight: 1720, hotel: 1850 } });
+  assert.deepEqual(RN.AccessibilityInfo.announcements, ['Trip price $3,570']);
+});
+
+it('picks another flight from the list, and holds "Track cheapest" while it is filtered', async () => {
+  const page = await show();
+  await page.press(page.label(/^Compare 2/)[0]);
+  assert.match(page.text('compare-picker'), /SFO → MUC · Sat Sep 18/);
+  await page.type('picker-search', 'zzz');
+  assert.match(page.text('compare-picker'), /No flights match your filters/);
+  assert.equal(page.host('track-cheapest')[0].props.accessibilityState.disabled, true);
+  await page.tap('clear-all-filters');
+  assert.equal(page.host('picker-search')[0].props.value, '');
+  await page.type('picker-search', 'LH');
+  assert.match(page.text('narrowed'), /1 of 2 shown/);
+  await page.tap('option-LH459');
+  assert.deepEqual(calls, [['pick', 'l1', 'LH459']]);
+  assert.equal(page.host('compare-picker').length, 0);
+});
+
+it('sorts the list and goes back to the cheapest', async () => {
+  const page = await show();
+  await page.press(page.label(/^Compare 2/)[0]);
+  await page.tap('picker-sort');
+  const radios = page.host('compare-picker')[0].findAll((n) => n.type === 'rn-pressable' && n.props.accessibilityRole === 'radio');
+  assert.ok(radios.length > 1);
+  const second = radios[1].props.accessibilityLabel;
+  await page.press(radios[1]);
+  assert.match(page.host('picker-sort')[0].props.accessibilityLabel, new RegExp(second));
+  await page.tap('track-cheapest');
+  assert.deepEqual(calls, [['pick', 'l1', null]]);
+});
+
+it('closes the list on Back without changing the pick', async () => {
+  const page = await show();
+  await page.press(page.label(/^Compare 2/)[0]);
+  await page.tap('picker-back');
+  assert.equal(page.host('compare-picker').length, 0);
+  assert.deepEqual(calls, []);
+});
+
+it('picks another hotel', async () => {
+  const page = await show({}, [1194, 834]);
+  await page.press(page.label(/^Compare 2/).at(-1));
+  assert.match(page.text('compare-picker'), /Munich hotels · 7 nights/);
+  await page.tap('option-motel');
+  assert.equal(calls[0][0], 'pickHotel');
+  assert.equal(calls[0][1].key, 'motel');
+});
+
+it('saves a typed price alert, and keeps it while prices change', async () => {
+  const page = await show();
+  await page.tap('open-alert');
+  await page.type('alert-price', '3550');
+  await page.update({ prices: { total: 3570, flight: 1720, hotel: 1850 } });
+  assert.equal(page.host('alert-price')[0].props.value, '3550');
+  await page.tap('alert-save');
+  assert.equal(calls[0][0], 'alert');
+  assert.equal(String(calls[0][1].threshold_value), '3550');
+});
+
+it('adds up the breakdown', async () => {
+  const page = await show();
+  await page.tap('open-bill');
+  const sheet = page.text('trip-sheet');
+  assert.match(sheet, /Round-trip flights \$1,820/);
+  assert.match(sheet, /Hotel · 7 nights \$1,850/);
+  assert.match(sheet, /Tracked price \$3,670/);
+});
+
+it('reads each day of the price history by adjusting the slider', async () => {
+  const page = await show();
+  await page.tap('open-history');
+  assert.match(page.text('reading'), /\$3,670/);
+  const slider = page.host('history-slider')[0];
+  await TestRenderer.act(async () => slider.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+  assert.match(page.text('reading'), /\$3,610/);
+});
+
+it('renames, pauses and deletes from the menu', async () => {
+  const page = await show();
+  await page.tap('open-more');
+  await page.press(page.says(/^Rename trip/)[0]);
+  await page.type('rename-input', 'Bavaria');
+  await page.tap('rename-save');
+  await wait(20);
+  await page.tap('open-more');
+  await page.press(page.says(/^Pause tracking/)[0]);
+  await wait(20);
+  await page.tap('open-more');
+  await page.press(page.says(/^Delete trip/)[0]);
+  assert.deepEqual(calls.map(([name]) => name), ['rename', 'status'], 'asks before deleting');
+  await page.tap('delete-trip');
+  await wait(20);
+  assert.deepEqual(calls.map((call) => call.slice(0, 3)), [['rename', 'trip1', { name: 'Bavaria' }], ['status', 'trip1', 'paused'], ['delete', 'trip1']]);
+});
+
+it('opens what the menu leads to once the menu has gone', async () => {
+  const page = await show();
+  await page.tap('open-more');
+  await page.press(page.says(/^I bought these flights/)[0]);
+  assert.deepEqual(calls, []);
+  await wait(520);
+  assert.deepEqual(calls, [['bought', 'flight']]);
+});
+
+it('puts Trips and Chat in a bar on a phone and in the band on an iPad', async () => {
+  const phone = await show();
+  assert.equal(phone.host('board-trips').length, 0);
+  await phone.tap('board-tab-chat');
+  assert.deepEqual(router.pushed, ['/trip/trip1/chat']);
+  const pad = await show({}, [834, 1194]);
+  assert.equal(pad.host('board-tab-chat').length, 0);
+  assert.equal(pad.host('board-trips').length, 1);
+});
+
+it('shows a side that is not tracked nowhere', async () => {
+  const page = await show({ sides: { trackFlights: true, trackHotels: false }, prices: { total: 1820, flight: 1820, hotel: null }, hotel: null, hotels: [], pickedHotel: null });
+  assert.match(page.text('price-board'), /TRACKED · FLIGHTS \$/);
+  assert.doesNotMatch(page.text('itinerary'), /Hotel/);
+});
+
+it('names the flight the price is for, not one listed from less', async () => {
+  const free = trip();
+  free.legs[0] = leg('l1', 0, 'SFO', 'MUC', '2027-09-18', null, null, [
+    option('LH459', 1700, '2027-09-18T15:10:00', '2027-09-19T11:15:00', 'SFO', 'MUC'),
+    option('UA194', 1820, '2027-09-18T16:35:00', '2027-09-19T12:30:00', 'SFO', 'MUC', { priced: true }),
+  ]);
+  const page = await show({ trip: free });
+  await page.press(page.label(/^Compare 2/)[0]);
+  assert.match(page.text('picker-saved'), /Tracking the cheapest: .*UA 194/);
+});
+
+it('says nothing is watched once the trip is over', async () => {
+  const page = await show({ trip: trip({ status: 'expired' }) });
+  assert.match(page.text('price-board'), /ENDED · FLIGHTS \+ HOTEL/);
+  assert.match(page.text('price-board'), /Alert ended/);
+  await page.tap('open-schedule-foot');
+  assert.match(page.text('trip-sheet'), /dates have passed/);
+  assert.equal(page.host('refresh-prices').length, 0);
+});
+
+it('keeps a row open when the iPad turns', async () => {
+  const page = await show({}, [834, 1194]);
+  await page.press(page.host('row-l1')[0]);
+  assert.equal(page.host('details-l1').length, 1);
+  RN.useWindowDimensions = () => ({ width: 1194, height: 834, scale: 2, fontScale: 1 });
+  await page.update({});
+  assert.equal(page.host('details-l1').length, 1);
+});
+
+it('sends a VoiceOver reader back to the menu button after booking', async () => {
+  const sent = [];
+  const { sendAccessibilityEvent } = RN.AccessibilityInfo;
+  RN.AccessibilityInfo.sendAccessibilityEvent = (_node, event) => sent.push(event);
+  const page = await show({ dialogOpen: true });
+  await page.update({ dialogOpen: false });
+  await wait(520);
+  assert.deepEqual(sent, ['focus']);
+  RN.AccessibilityInfo.sendAccessibilityEvent = sendAccessibilityEvent;
+});
+
+it('turns the iPhone clock light over the dark band, and back when the page goes', async () => {
+  const scheme = RN.useColorScheme;
+  RN.useColorScheme = () => 'dark';
+  await show();
+  assert.equal(router.options.statusBarStyle, 'light');
+  RN.useColorScheme = scheme;
+  const [{ tree }] = shown;
+  TestRenderer.act(() => tree.unmount());
+  assert.equal(router.options.statusBarStyle, 'dark');
+  shown.length = 0;
+});

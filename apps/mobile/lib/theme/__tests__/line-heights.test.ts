@@ -36,7 +36,7 @@ function badLines(source: string): string[] {
   return [...source.matchAll(/\blineHeight:\s*([^,}\n]+)/g)].flatMap((match) => {
     const value = match[1].trim();
     const size = objectAround(source, match.index).match(/\bfontSize:\s*([^,}\n]+)/)?.[1].trim();
-    const sizedFor = value.match(/^displayLineHeight\((.+)\)$/)?.[1];
+    const sizedFor = value.match(/^(?:Math\.max\()?displayLineHeight\((.+)\)$/)?.[1];
     if (sizedFor !== undefined && sizedFor === size) return [];
     const lines = numbers(constants.get(value) ?? value);
     const sizes = numbers(size);
@@ -53,6 +53,7 @@ it('finds a short line, and one it cannot compare', () => {
   assert.deepEqual(badLines('const LINE = 16;\na: { fontSize: 12, lineHeight: LINE }'), []);
   assert.deepEqual(badLines('a: { fontSize: size, lineHeight: displayLineHeight(size) }'), []);
   assert.deepEqual(badLines('a: { fontSize: size, lineHeight: displayLineHeight(12) }').length, 1);
+  assert.deepEqual(badLines('a: { fontSize: size, lineHeight: Math.max(displayLineHeight(size), size * 2) }'), []);
 });
 
 it('gives every text style a line its letters fit in', () => {

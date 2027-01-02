@@ -707,6 +707,10 @@ class HotelOffer(BaseModel):
     name: str
     price: Decimal
     rating: int | None = None
+    review_rating: float | None = Field(default=None, description="Guests' score out of 5; `rating` is the hotel's stars")
+    breakfast: Literal["included", "extra"] | None = Field(
+        default=None, description="What the hotel says about breakfast; null when it says nothing"
+    )
     address: str | None = None
     description: str | None = None
     # Identity of this hotel across refreshes (app.services.offers.hotel_offer_key).

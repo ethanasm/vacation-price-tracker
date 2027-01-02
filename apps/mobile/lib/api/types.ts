@@ -1751,6 +1751,16 @@ export interface components {
             price: string;
             /** Rating */
             rating?: number | null;
+            /**
+             * Review Rating
+             * @description Guests' score out of 5; `rating` is the hotel's stars
+             */
+            review_rating?: number | null;
+            /**
+             * Breakfast
+             * @description What the hotel says about breakfast; null when it says nothing
+             */
+            breakfast?: ("included" | "extra") | null;
             /** Address */
             address?: string | null;
             /** Description */

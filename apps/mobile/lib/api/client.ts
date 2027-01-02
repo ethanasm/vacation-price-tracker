@@ -9,6 +9,7 @@
  */
 import type { components } from './types';
 import { logClientEvent } from '../telemetry';
+import type { FeaturesResponse } from '../features';
 import type { Plan } from '../plan';
 import { ApiError, AuthError, NetworkError } from './errors';
 
@@ -111,7 +112,7 @@ export interface ApiClient {
   /** Read again from the stores what this account has paid for: after a purchase or a restore. */
   refreshBilling(): Promise<void>;
   updatePreferences(prefs: UserPreferencesUpdate): Promise<UserPreferencesResponse>;
-  getFeatures(): Promise<{ multi_city_trips: boolean }>;
+  getFeatures(): Promise<FeaturesResponse>;
   /** Save the hotel the trip is priced by (an offer's stable_key), or null to track the cheapest. */
   pickHotel(tripId: string, key: string | null): Promise<TripDetailResponse>;
   pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse>;
@@ -490,7 +491,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     },
 
     async getFeatures() {
-      return requestJson<{ multi_city_trips: boolean }>('/v1/features', {
+      return requestJson<FeaturesResponse>('/v1/features', {
         method: 'GET',
         headers: buildHeaders(),
       });

@@ -23,6 +23,15 @@ apps/web/src/
 └── __tests__/           # Jest tests (components, hooks, lib, integration)
 ```
 
+## Trip page, two versions
+
+`trip_detail_v2` (off) swaps the trip page for the approved redesign.
+`app/trips/[tripId]/page.tsx` keeps the data and the saving for both and returns
+`components/trip-detail/trip-board.tsx` when the flag is on. What it shows is worked
+out in `lib/trip-board.ts`, which the app copies (`apps/mobile/lib/trip-board.ts`):
+change both. `BoardBand`, `BoardTabs`, `Flaps` and `Sheet` are for other pages in the
+same design. Delete the old page's components once the flag is on for good.
+
 ## Nx targets
 
 | Command | What it does |

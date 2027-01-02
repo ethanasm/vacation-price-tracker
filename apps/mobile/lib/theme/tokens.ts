@@ -50,7 +50,47 @@ interface Palette {
   onPrimary: string;
   /** Overlay backdrop behind dialogs and sheets. */
   scrim: string;
+  /** The redesigned trip page (Trip Detail v1), and what it draws on. */
+  page: string;
+  /** Its header band, which goes dark with the scheme. */
+  band: string;
+  bandInk: string;
+  bandTile: string;
+  bandTileInk: string;
+  /** Opened rows, search fields, the space behind option cards. */
+  surfaceAlt: string;
+  /** Behind go text and hold text. */
+  goBg: string;
+  holdBg: string;
+  /** Notices, and the saved pick above a comparison. */
+  signTint: string;
+  /** Behind its sheets. */
+  veil: string;
+  /** The price board, the same in both schemes. */
+  board: string;
+  boardTop: string;
+  boardFlap: string;
+  boardFlapLow: string;
+  boardInk: string;
+  boardMuted: string;
+  boardLine: string;
+  boardSign: string;
+  boardUp: string;
+  boardGo: string;
 }
+
+const BOARD = {
+  board: '#191B20',
+  boardTop: '#22252B',
+  boardFlap: '#424750',
+  boardFlapLow: '#343841',
+  boardInk: '#FFFFFF',
+  boardMuted: '#C5C8CF',
+  boardLine: '#3E4045',
+  boardSign: '#FFD327',
+  boardUp: '#FFBC94',
+  boardGo: '#7FE0B4',
+};
 
 const LIGHT: Palette = {
   sign: '#FFCE00',
@@ -73,6 +113,17 @@ const LIGHT: Palette = {
   onPrimary: '#FFCE00',
   // wf.css's --scrim: light, since the 2px ink border already sets a card apart.
   scrim: 'rgba(17,19,22,0.15)',
+  page: '#FFFFFF',
+  band: '#FFCE00',
+  bandInk: '#1B1D21',
+  bandTile: '#1B1D21',
+  bandTileInk: '#FFCE00',
+  surfaceAlt: '#F6F7F9',
+  goBg: '#E3F5ED',
+  holdBg: '#FCECE4',
+  signTint: '#FFF8D6',
+  veil: 'rgba(18,23,34,0.5)',
+  ...BOARD,
 };
 
 const DARK: Palette = {
@@ -97,6 +148,17 @@ const DARK: Palette = {
   onPrimary: '#1B1D21',
   // wf.css's dark --scrim.
   scrim: 'rgba(0,0,0,0.2)',
+  page: '#111316',
+  band: '#181B20',
+  bandInk: '#F4F5F6',
+  bandTile: '#FFCE00',
+  bandTileInk: '#1B1D21',
+  surfaceAlt: '#252930',
+  goBg: '#112D23',
+  holdBg: '#341C13',
+  signTint: '#2D2812',
+  veil: 'rgba(0,0,0,0.68)',
+  ...BOARD,
 };
 
 /** Overpass weights the app loads (lib/fonts.ts). Nothing lighter than 500. */
@@ -193,6 +255,26 @@ function buildTokens(p: Palette) {
       primary: p.primary,
       onPrimary: p.onPrimary,
       scrim: p.scrim,
+      page: p.page,
+      band: p.band,
+      bandInk: p.bandInk,
+      bandTile: p.bandTile,
+      bandTileInk: p.bandTileInk,
+      surfaceAlt: p.surfaceAlt,
+      goBg: p.goBg,
+      holdBg: p.holdBg,
+      signTint: p.signTint,
+      veil: p.veil,
+      board: p.board,
+      boardTop: p.boardTop,
+      boardFlap: p.boardFlap,
+      boardFlapLow: p.boardFlapLow,
+      boardInk: p.boardInk,
+      boardMuted: p.boardMuted,
+      boardLine: p.boardLine,
+      boardSign: p.boardSign,
+      boardUp: p.boardUp,
+      boardGo: p.boardGo,
     }),
     radius: RADIUS,
     space: SPACE,
