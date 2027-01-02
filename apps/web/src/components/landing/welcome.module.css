@@ -186,5 +186,3 @@
     font-size: clamp(3.2rem, 5.75vw, 5.3rem);
   }
 }
-
-/* One long page, so it lets the window scroll (see app/page.module.css). */

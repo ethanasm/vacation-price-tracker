@@ -188,7 +188,21 @@ describe('the plan page', () => {
     await screen.tap('purchase-status');
     assert.equal(named('restore').length, 1);
     assert.equal(named('buy').length, 1);
-    assert.match(screen.all(), /No purchases found/);
+    assert.match(screen.all(), /still nothing from Apple/);
+    assert.doesNotMatch(screen.all(), /No purchases found/);
+    assert.ok(!screen.host('subscribe-buy'));
+    me = ME;
+    await screen.tap('purchase-status');
+    assert.ok(!screen.sheet());
+  });
+
+  it('says a purchase went through before the server has heard of it', async () => {
+    const screen = await page();
+    await screen.tap('subscribe-buy');
+    await pause(60);
+    assert.match(screen.all(), /Your purchase went through/);
+    assert.match(screen.all(), /Don’t buy it again/);
+    assert.ok(!screen.host('subscribe-buy'));
   });
 
   it('says so when Apple stops or refuses a purchase', async () => {
@@ -218,6 +232,7 @@ describe('the plan page', () => {
     await pause(700);
     await screen.tap('leave-continue');
     assert.equal(named('signOut').length, 1);
+    assert.equal(named('discard').length, 0, 'a locked account can’t reach its drafts');
   });
 
   it('points a failed payment to the store that took it, without a link to the website’s', async () => {
@@ -312,6 +327,21 @@ describe('settings', () => {
     assert.deepEqual(named('save'), [['save', { email_notifications_enabled: false }]]);
     assert.deepEqual(named('push'), [['push', true], ['push', true]]);
     assert.match(screen.all(), /Preferences saved/);
+  });
+
+  it('has no push toggle on Android', async () => {
+    const at = require.resolve('../journeys/settings-screen.tsx');
+    const ios = require.cache[at];
+    delete require.cache[at];
+    RN.Platform.OS = 'android';
+    const { SettingsScreen: OnAndroid } = require('../journeys/settings-screen.tsx');
+    RN.Platform.OS = 'ios';
+    require.cache[at] = ios;
+    me = { ...ME, push_notifications_enabled: true };
+    const screen = await show(h(OnAndroid, { admin: () => null, developer: null }));
+    assert.doesNotMatch(screen.all(), /Push/);
+    await screen.tap('settings-notices');
+    assert.ok(!screen.host('settings-push-toggle'));
   });
 
   it('says when the notifications weren’t saved', async () => {

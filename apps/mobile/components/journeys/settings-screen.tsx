@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -44,6 +44,9 @@ const TITLES: Record<Open, string> = {
   ...RESTORE_TITLES,
 };
 
+/** Android has no push yet. */
+const HAS_PUSH = Platform.OS === 'ios';
+
 const openUrl = (url: string): void => void Linking.openURL(url).catch(() => say('Couldn’t open the page'));
 const openPage = (page: Parameters<typeof legalUrl>[1]) => () => openUrl(legalUrl(WEB_URL, page));
 
@@ -63,6 +66,7 @@ export function SettingsScreen({
   const { shape } = useBoardLayout();
   const { focus, returnTo } = useFocusTargets();
   const look = useLook();
+  const remove = useDeleteAccount();
   const ai = useAiSharing();
   const { restore: restoring } = useUnlock();
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.getMe() });
@@ -70,11 +74,14 @@ export function SettingsScreen({
   const plan = planQuery.data ?? null;
   const user = me.data;
   const locked = user?.locked === true;
+  const push = usePush(user ? user.push_notifications_enabled !== false : false);
 
   // The sheet's name outlives its closing, so its words stay while it fades.
   const [sheet, setSheet] = React.useState<{ kind: Open; open: boolean }>({ kind: 'plan', open: false });
   const show = (kind: Open) => setSheet({ kind, open: true });
   const close = () => {
+    // Once the account is being deleted there is no way back.
+    if (remove.isPending) return;
     setSheet((was) => ({ ...was, open: false }));
     returnTo(sheet.kind);
   };
@@ -104,7 +111,7 @@ export function SettingsScreen({
   );
   const back = () => (router.canGoBack() ? router.back() : router.replace(locked ? '/subscribe' : '/'));
   const channels = user
-    ? [user.email_notifications_enabled && 'Email', user.push_notifications_enabled !== false && 'Push'].filter(Boolean)
+    ? [user.email_notifications_enabled && 'Email', HAS_PUSH && push.on && 'Push'].filter(Boolean)
     : [];
   const nothingHeld = plan !== null && plan.subscriptions.length === 0 && !plan.payment_failed;
 
@@ -175,13 +182,13 @@ export function SettingsScreen({
           </View>
         ) : null}
         {sheet.kind === 'pinpoints' ? <Pinpoints /> : null}
-        {sheet.kind === 'switch' || sheet.kind === 'leave' ? <Leave onClose={close} /> : null}
-        {sheet.kind === 'notices' && user ? <Notices user={user} onClose={close} /> : null}
+        {sheet.kind === 'switch' || sheet.kind === 'leave' ? <Leave locked={locked} onClose={close} /> : null}
+        {sheet.kind === 'notices' && user ? <Notices user={user} push={push} onClose={close} /> : null}
         {sheet.kind === 'theme' ? <Looks look={look} /> : null}
         {sheet.kind === 'ai' ? (
           <AiConsent allowed={ai.allowed === true} saving={ai.saving} onAnswer={ai.answer} onClose={close} />
         ) : null}
-        {sheet.kind === 'delete' ? <Delete plan={plan} planFailed={planQuery.isError} onClose={close} /> : null}
+        {sheet.kind === 'delete' ? <Delete remove={remove} plan={plan} planFailed={planQuery.isError} onClose={close} /> : null}
         {sheet.kind === 'failed' || sheet.kind === 'none' || sheet.kind === 'unpaid' ? (
           <RestoreResult
             problem={sheet.kind}
@@ -275,10 +282,17 @@ function Pinpoints(): React.JSX.Element {
   );
 }
 
-function Notices({ user, onClose }: { user: CurrentUser; onClose: () => void }): React.JSX.Element {
+function Notices({
+  user,
+  push,
+  onClose,
+}: {
+  user: CurrentUser;
+  push: ReturnType<typeof usePush>;
+  onClose: () => void;
+}): React.JSX.Element {
   const api = useApiClient();
   const queryClient = useQueryClient();
-  const push = usePush(user.push_notifications_enabled !== false);
   const [email, setEmail] = React.useState(user.email_notifications_enabled);
   // Untouched, it follows what the phone allows.
   const [wanted, setWanted] = React.useState<boolean | null>(null);
@@ -305,14 +319,16 @@ function Notices({ user, onClose }: { user: CurrentUser; onClose: () => void }):
   return (
     <View>
       <Toggle label="Email" value={email} disabled={save.isPending} onChange={setEmail} testID="settings-email-toggle" />
-      <Toggle
-        label="Push notifications"
-        hint="On this phone"
-        value={wanted ?? push.on}
-        disabled={save.isPending || push.busy}
-        onChange={setWanted}
-        testID="settings-push-toggle"
-      />
+      {HAS_PUSH ? (
+        <Toggle
+          label="Push notifications"
+          hint="On this phone"
+          value={wanted ?? push.on}
+          disabled={save.isPending || push.busy}
+          onChange={setWanted}
+          testID="settings-push-toggle"
+        />
+      ) : null}
       <Note>These apply to the price alerts of every trip. Each trip has its own price target.</Note>
       {wrong ? (
         <T size={15} weight={700} c="stop" accessibilityLiveRegion="polite" style={styles.wrong}>
@@ -349,9 +365,18 @@ function Looks({ look }: { look: Look }): React.JSX.Element {
   );
 }
 
-function Delete({ plan, planFailed, onClose }: { plan: Plan | null; planFailed: boolean; onClose: () => void }): React.JSX.Element {
+function Delete({
+  remove,
+  plan,
+  planFailed,
+  onClose,
+}: {
+  remove: ReturnType<typeof useDeleteAccount>;
+  plan: Plan | null;
+  planFailed: boolean;
+  onClose: () => void;
+}): React.JSX.Element {
   const [typed, setTyped] = React.useState('');
-  const remove = useDeleteAccount();
   const note = deletionNote(plan, planFailed);
   return (
     <View>

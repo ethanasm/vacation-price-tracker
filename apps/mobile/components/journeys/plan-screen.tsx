@@ -4,7 +4,7 @@ import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Action, Hint, TextLink } from '@/components/compare/parts';
-import { MODAL_CLOSE_MS } from '@/components/trip-detail/focus';
+import { MODAL_CLOSE_MS, useFocusTargets, type FocusTarget } from '@/components/trip-detail/focus';
 import { Note, Save, Sheet } from '@/components/trip-detail/sheets';
 import { T } from '@/components/trip-detail/text';
 import { useApiClient } from '@/lib/api/provider';
@@ -24,13 +24,23 @@ import { say } from './toast';
 
 const OVERLAP = 'Already paying for Pinpoints Pro? Manage it in Pinpoints Settings to avoid overlapping payments.';
 
-type Open = 'switch' | 'pending' | 'declined' | RestoreProblem;
+/** A purchase Apple still has to approve, and one it took that the server hasn't heard of. */
+type Waiting = 'pending' | 'bought';
+type Open = 'switch' | Waiting | 'declined' | RestoreProblem;
 const TITLES: Record<Open, string> = {
   switch: LEAVE_TITLES.switch,
   pending: 'Purchase pending',
+  bought: 'Your purchase went through',
   declined: 'Purchase didn’t finish',
   ...RESTORE_TITLES,
 };
+
+const WAITING: Record<Waiting, string> = {
+  pending: 'Apple hasn’t confirmed the purchase yet. Check its status before buying again.',
+  bought: 'We haven’t heard about it from Apple yet. Don’t buy it again. Check its status in a minute.',
+};
+/** What to return a screen reader to, by sheet. */
+const OPENERS: Partial<Record<Open, string>> = { switch: 'switch', failed: 'restore', none: 'restore', unpaid: 'restore' };
 
 const openUrl = (url: string): void => void Linking.openURL(url).catch(() => say('Couldn’t open the page'));
 
@@ -43,16 +53,27 @@ export function PlanScreen(): React.JSX.Element {
   const now = useFreshPlanOnReturn();
   const plan = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
   const unlocking = useUnlock();
+  const { focus, returnTo } = useFocusTargets();
 
   // The sheet's name outlives its closing, so its words stay while it fades.
   const [sheet, setSheet] = React.useState<{ kind: Open; open: boolean }>({ kind: 'switch', open: false });
   const show = (kind: Open) => setSheet({ kind, open: true });
-  const close = () => setSheet((was) => ({ ...was, open: false }));
+  const close = () => {
+    setSheet((was) => ({ ...was, open: false }));
+    returnTo(OPENERS[sheet.kind] ?? 'buy');
+  };
+  // Until this screen goes, a purchase Apple may have taken can't be made twice.
+  const [waiting, setWaiting] = React.useState<Waiting | null>(null);
+  const wait = (kind: Waiting) => {
+    setWaiting(kind);
+    show(kind);
+  };
 
   const restore = useMutation({
     mutationFn: unlocking.restore,
     onSuccess: (found) => {
-      if (found) close();
+      if (found) setSheet((was) => ({ ...was, open: false }));
+      else if (waiting) show(waiting);
       else show(plan.data?.payment_failed ? 'unpaid' : 'none');
     },
     onError: () => show('failed'),
@@ -65,6 +86,7 @@ export function PlanScreen(): React.JSX.Element {
 
   const restoring = plan.data?.checkout_open ? (
     <Action
+      ref={focus('restore')}
       quiet
       testID="subscribe-restore"
       label={restore.isPending ? 'Checking…' : store ? 'Restore purchase' : 'Check again'}
@@ -119,9 +141,12 @@ export function PlanScreen(): React.JSX.Element {
           item={item.data}
           restoring={restoring}
           onBought={async () => {
-            if (!(await unlocking.afterBuying())) show('pending');
+            if (!(await unlocking.afterBuying())) wait('bought');
           }}
-          onPending={() => show('pending')}
+          onPending={() => wait('pending')}
+          waiting={waiting !== null}
+          onCheck={() => waiting && show(waiting)}
+          focus={focus}
           onFailed={() => show('declined')}
         />
       );
@@ -151,7 +176,7 @@ export function PlanScreen(): React.JSX.Element {
         <View style={[styles.box, { borderColor: c.soft, backgroundColor: c.surface }]}>
           {box}
           <View style={styles.center}>
-            <TextLink size={16} label="Use another account" testID="subscribe-sign-out" onPress={() => show('switch')} />
+            <TextLink ref={focus('switch')} size={16} label="Use another account" testID="subscribe-sign-out" onPress={() => show('switch')} />
           </View>
         </View>
         <Hint>{`Signed in as ${user?.email ?? ''}`}</Hint>
@@ -165,10 +190,13 @@ export function PlanScreen(): React.JSX.Element {
         </View>
       </View>
       <Sheet title={TITLES[sheet.kind]} open={sheet.open} onClose={close}>
-        {sheet.kind === 'switch' ? <Leave onClose={close} /> : null}
-        {sheet.kind === 'pending' ? (
+        {sheet.kind === 'switch' ? <Leave locked onClose={close} /> : null}
+        {sheet.kind === 'pending' || sheet.kind === 'bought' ? (
           <View style={styles.choices}>
-            <Note>Apple hasn’t confirmed the purchase yet. Check its status before buying again.</Note>
+            <Note>{WAITING[sheet.kind]}</Note>
+            {restore.isSuccess && !restore.data && !restore.isPending ? (
+              <Note>We checked, and there is still nothing from Apple. Don’t buy it again. Look again later.</Note>
+            ) : null}
             <Save
               label={restore.isPending ? 'Checking…' : 'Check status'}
               testID="purchase-status"
@@ -191,7 +219,7 @@ export function PlanScreen(): React.JSX.Element {
             busy={restore.isPending}
             onRetry={() => restore.mutate()}
             onSwitch={() => {
-              close();
+              setSheet((was) => ({ ...was, open: false }));
               setTimeout(() => show('switch'), MODAL_CLOSE_MS);
             }}
             onClose={close}
@@ -210,6 +238,9 @@ function Buy({
   onBought,
   onPending,
   onFailed,
+  waiting,
+  onCheck,
+  focus,
 }: {
   plan: Plan;
   now: number;
@@ -218,6 +249,10 @@ function Buy({
   onBought: () => Promise<void>;
   onPending: () => void;
   onFailed: () => void;
+  /** Something was bought here that isn't known yet. */
+  waiting: boolean;
+  onCheck: () => void;
+  focus: FocusTarget;
 }): React.JSX.Element {
   const c = useTheme().tokens.color;
   const text = planOffer(plan, now, { price: item.price, trialDays: item.trialDays, apple: true });
@@ -256,13 +291,18 @@ function Buy({
           {OVERLAP}
         </T>
       </View>
-      <Action
-        testID="subscribe-buy"
-        label={buy.isPending ? 'Waiting for Apple…' : text.button}
-        disabled={buy.isPending}
-        icon={buy.isPending ? undefined : ChevronRight}
-        onPress={() => buy.mutate()}
-      />
+      {waiting && !buy.isPending ? (
+        <Action ref={focus('buy')} testID="subscribe-check" label="Check purchase status" onPress={onCheck} />
+      ) : (
+        <Action
+          ref={focus('buy')}
+          testID="subscribe-buy"
+          label={buy.isPending ? 'Waiting for Apple…' : text.button}
+          disabled={buy.isPending}
+          icon={buy.isPending ? undefined : ChevronRight}
+          onPress={() => buy.mutate()}
+        />
+      )}
       {buy.data === 'cancelled' ? (
         <T size={15} weight={700} line={1.4}>
           {ENDED}

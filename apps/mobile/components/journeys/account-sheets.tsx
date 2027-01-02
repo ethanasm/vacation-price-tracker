@@ -4,26 +4,26 @@ import { Action } from '@/components/compare/parts';
 import { usePushRegistration } from '@/components/push-registration';
 import { Note, Save } from '@/components/trip-detail/sheets';
 import { useApiClient } from '@/lib/api/provider';
+import { clearDraft } from '@/lib/clear-draft';
+import { store } from '@/lib/store';
 
 export const LEAVE_TITLES = { switch: 'Change accounts?', leave: 'Sign out?' } as const;
 
 /** Asks before signing out, to leave or to use another account. Web twin: leave-sheet.tsx. */
-export function Leave({ onClose }: { onClose: () => void }): React.JSX.Element {
+export function Leave({ locked, onClose }: { locked: boolean; onClose: () => void }): React.JSX.Element {
   const api = useApiClient();
   const { signOut } = usePushRegistration();
   const [leaving, setLeaving] = React.useState(false);
   const leave = async () => {
     setLeaving(true);
-    // Best effort: a draft nobody finishes ends by itself. The form on this phone goes with the session.
-    const draft = await api.drafts.current().catch(() => null);
-    if (draft) await api.drafts.discard(draft.trip_id).catch(() => undefined);
+    // A locked account can't reach its drafts. The form on this phone goes with the session.
+    if (!locked) await clearDraft(api.drafts);
     await signOut();
   };
   return (
     <View>
       <Note>
-        Any unfinished draft will be cleared. Saved trips stay with this account, and this phone stops getting its
-        alerts.
+        {`${locked ? 'Anything you started filling in here' : 'Any unfinished draft'} will be cleared. Saved trips stay with this account, and this phone stops getting its alerts.`}
       </Note>
       <View style={styles.choices}>
         <Save label={leaving ? 'Signing out…' : 'Continue'} testID="leave-continue" disabled={leaving} onPress={() => void leave()} />
@@ -41,7 +41,9 @@ export const RESTORE_TITLES: Record<RestoreProblem, string> = {
   unpaid: 'Payment not through yet',
 };
 const RESTORE_WORDS: Record<RestoreProblem, string> = {
-  failed: 'Check that you’re signed into the Apple Account used to subscribe. A restore never starts a new purchase.',
+  failed: store
+    ? 'Check that you’re signed into the Apple Account used to subscribe. A restore never starts a new purchase.'
+    : 'The store didn’t answer. Try again in a moment. Checking never starts a new purchase.',
   none: 'Try the account used for the original purchase or contact support.',
   unpaid: 'Your last payment still hasn’t gone through. Fix it where you subscribed, then check again.',
 };

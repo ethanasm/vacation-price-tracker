@@ -309,7 +309,7 @@ export function planOffer(plan: Plan, now: number, opts: OfferOptions = {}): Pla
       : "Get price alerts for your flights and hotels.",
     price,
     about: trial
-      ? `${trialDays} days free with one active trip. Then ${price} per month for up to ${trips(plan.subscriber_trips)}.`
+      ? `${trialDays} days free with one active trip. Then ${price} per month for up to ${trips(plan.subscriber_trips)}, ${cancelBy(opts.apple === true)}.`
       : `Up to ${trips(plan.subscriber_trips)}. Your saved trips and history stay here.`,
     due: [
       ...(trial
@@ -326,6 +326,7 @@ export function planOffer(plan: Plan, now: number, opts: OfferOptions = {}): Pla
     hint: opts.apple
       ? "Payment through your Apple Account. Renews monthly unless canceled in Apple Account Settings at least 24 hours before renewal."
       : `Payment through Stripe Link, ${tax}. Your statement may show LINK.COM*. Renews monthly until canceled in Settings. Access ends at the end of the paid period without a grace period.`,
-    button: trial ? `Start ${trialDays}-day free trial` : `Subscribe for ${price}/month`,
+    // The price stays on the button: a trial may not stand out more than what follows it (see `offer`).
+    button: trial ? `Start free trial, then ${price} a month` : `Subscribe for ${price}/month`,
   };
 }

@@ -103,7 +103,7 @@ describe("the plan page", () => {
   it("opens the payment page", async () => {
     spy.checkout.mockResolvedValue("https://pay.example");
     await open();
-    await press(/Start 14-day free trial/);
+    await press(/Start free trial, then \$4.99 a month/);
     expect(redirectTo).toHaveBeenCalledWith("https://pay.example");
     expect(button("Opening the payment page…")).toHaveAttribute("aria-disabled", "true");
     await press("Opening the payment page…");
@@ -164,8 +164,11 @@ describe("the plan page", () => {
     await pressIn("Stay signed in");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await press("Use another account");
+    expect(screen.getByRole("dialog")).toHaveTextContent(/Anything you started filling in here will be cleared/);
     await pressIn("Continue");
     expect(mockAuth.logout).toHaveBeenCalledTimes(1);
+    // A locked account can't reach its drafts.
+    expect(spy.current).not.toHaveBeenCalled();
   });
 });
 
@@ -195,6 +198,17 @@ describe("settings", () => {
     const { container } = render(<SettingsRoute />);
     await act(async () => undefined);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps the way back while the design to show isn't known", async () => {
+    mockFeatures.ready = false;
+    try {
+      await open();
+    } finally {
+      mockFeatures.ready = true;
+    }
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Trips/ })).toBeInTheDocument();
   });
 
   it("opens for an account with no plan, with the way back to the offer", async () => {

@@ -89,8 +89,8 @@ purpose: only the app is reviewed.
   asks the server to read RevenueCat (`POST /v1/billing/refresh`).
 - `components/thank-you.tsx` thanks when a locked account opens while the app runs, wherever it
   was paid, but not when only a failed payment was fixed (`lib/thanks.ts`).
-- RevenueCat learns who someone is only on the subscribe screen, so free accounts
-  never reach it. The privacy page says so.
+- RevenueCat learns who someone is only on the subscribe screen and on **Restore purchase** in
+  the new settings, which free accounts don't have, so they never reach it. The privacy page says so.
 - Apple's rules: a web subscription is named without a link, and no screen links to the
   website's payment page.
 

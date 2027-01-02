@@ -47,8 +47,21 @@ export default function SettingsPage() {
     void refreshUser();
   };
   const shared = { plan, planFailed: failed, reloadPlan: reload, onWithdrawn };
-  if (!ready) return null;
+  if (!ready) return <LoadingSettings />;
   return journeysV2 ? <NewSettingsPage {...shared} /> : <OldSettingsPage {...shared} />;
+}
+
+function LoadingSettings() {
+  return (
+    <>
+      <SignBand title="Settings" back={{ href: "/trips", label: "Trips" }} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[40rem] px-4 py-6 text-[var(--wf-muted)] medium:px-6">
+          Loading…
+        </div>
+      </div>
+    </>
+  );
 }
 
 function OldSettingsPage({ plan, planFailed, reloadPlan, onWithdrawn }: Readonly<SettingsProps>) {
@@ -58,16 +71,7 @@ function OldSettingsPage({ plan, planFailed, reloadPlan, onWithdrawn }: Readonly
 
   // Middleware redirects unauthenticated users; show a shell while auth loads.
   if (isLoading || !user) {
-    return (
-      <>
-        <SignBand title="Settings" back={{ href: "/trips", label: "Trips" }} />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[40rem] px-4 py-6 text-[var(--wf-muted)] medium:px-6">
-            Loading…
-          </div>
-        </div>
-      </>
-    );
+    return <LoadingSettings />;
   }
 
   const handleToggleEmail = async (next: boolean) => {
