@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type PointerEvent,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -68,10 +69,46 @@ export function Sheet({
               <X size={21} aria-hidden="true" />
             </Dialog.Close>
           </div>
-          <div className={styles.sheetBody}>{children}</div>
+          <SheetBody>{children}</SheetBody>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/**
+ * An error that appears above the buttons pushes them down, off a small screen. So the button
+ * in use is scrolled back into view: the focused one, or the last one pressed, because Safari
+ * doesn't focus a button that is tapped. Focus itself never moves.
+ */
+function SheetBody({ children }: Readonly<{ children: ReactNode }>) {
+  const body = useRef<HTMLDivElement>(null);
+  const pressed = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const element = body.current;
+    if (!element) return;
+    const isAlert = (node: Node) =>
+      node instanceof Element && (node.matches('[role="alert"]') || node.querySelector('[role="alert"]') !== null);
+    const observer = new MutationObserver((changes) => {
+      if (!changes.some(({ addedNodes }) => Array.from(addedNodes).some(isAlert))) return;
+      const focused = document.activeElement;
+      const nowhere = focused === document.body || focused?.matches('[role="dialog"]');
+      const inUse = nowhere ? pressed.current : focused;
+      if (inUse instanceof HTMLButtonElement && element.contains(inUse)) inUse.scrollIntoView({ block: "nearest" });
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={body}
+      className={styles.sheetBody}
+      onClickCapture={(event) => {
+        pressed.current = (event.target as Element).closest("button");
+      }}
+    >
+      {children}
+    </div>
   );
 }
 

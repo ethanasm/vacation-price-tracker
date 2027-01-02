@@ -81,7 +81,8 @@ export function readRoute(query: URLSearchParams, placeOf: PlaceOf): PinpointsRo
   const airline = query.get("airline") ?? "";
   if (/^[A-Z0-9]{2}$/.test(airline)) route.airline = airline;
   const alliance = query.get("alliance") ?? "";
-  if (Object.hasOwn(ALLIANCES, alliance)) route.alliance = alliance;
+  // One or the other. The airline filters prices and the alliance only hints, so a link with both keeps the airline.
+  if (!route.airline && Object.hasOwn(ALLIANCES, alliance)) route.alliance = alliance;
   const month = query.get("month") ?? "";
   if (/^(0[1-9]|1[0-2])$/.test(month)) route.month = Number(month);
   for (const field of Object.keys(TEXTS) as (keyof typeof TEXTS)[]) {

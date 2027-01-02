@@ -100,3 +100,19 @@ it('reads back only what it stored', () => {
   for (const text of [null, 'no', '{}', '{"route":{"source":"x"},"until":1}', '{"route":{},"until":"1"}'])
     assert.equal(readWaiting(text, placeForAirport), null);
 });
+
+it('keeps only the airline when a link also names an alliance, in the preview, the form and a kept route', () => {
+  const both = read('from=pinpoints_ios&origin=BOS&dest=DEN&nonstop=1&month=04&airline=UA&alliance=STAR_ALLIANCE');
+  const united = read('from=pinpoints_ios&origin=BOS&dest=DEN&nonstop=1&month=04&airline=UA');
+  assert.deepEqual(both, united);
+  if (!both) throw new Error('no route');
+  const kept = { ...arrived(both, 0), route: { ...both, alliance: 'STAR_ALLIANCE' } };
+  assert.deepEqual(readWaiting(JSON.stringify(kept), placeForAirport)?.route, united);
+  const said = previewOf(both, TODAY, placeForAirport, () => 'United');
+  assert.ok(said.carried.includes('United flights'));
+  assert.ok(!said.confirm.includes('No airline filter'));
+  assert.deepEqual(formFromRoute(both, TODAY, placeForAirport).airlines, ['UA']);
+  // An airline that isn't one leaves the hint alone.
+  assert.equal(route('origin=BOS&airline=united&alliance=SKYTEAM').alliance, 'SKYTEAM');
+  assert.deepEqual(fill('origin=BOS&airline=united&alliance=SKYTEAM').airlines, []);
+});
