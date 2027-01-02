@@ -27,6 +27,7 @@ import {
   centsShown,
   flapEms,
   quote,
+  targetLabel,
   nearestDot,
   noPriceNote,
   priceMove,
@@ -140,6 +141,20 @@ describe('history by day', () => {
 
 describe('chartShape', () => {
   const box = { width: 100, height: 50 };
+
+  it('puts the target’s label at the end the price line leaves free', () => {
+    const box = { width: 342, height: 123 };
+    const falling = chartShape([{ day: '2027-07-01', label: '', value: 100 }, { day: '2027-07-02', label: '', value: 97 }, { day: '2027-07-03', label: '', value: 92 }, { day: '2027-07-04', label: '', value: 80 }, { day: '2027-07-05', label: '', value: 60 }], 95, box);
+    const rising = chartShape([{ day: '2027-07-01', label: '', value: 60 }, { day: '2027-07-02', label: '', value: 80 }, { day: '2027-07-03', label: '', value: 92 }, { day: '2027-07-04', label: '', value: 97 }, { day: '2027-07-05', label: '', value: 100 }], 95, box);
+    const label = (shape: typeof falling) => targetLabel(shape, box);
+    assert.equal(label(falling)?.anchor, 'end');
+    assert.equal(label(rising)?.anchor, 'start');
+    for (const shape of [falling, rising]) {
+      const y = label(shape)?.y ?? 0;
+      assert.equal(y > 12 && y < box.height, true);
+    }
+    assert.equal(targetLabel(chartShape([{ day: '2027-07-01', label: '', value: 60 }, { day: '2027-07-02', label: '', value: 80 }], null, box), box), null);
+  });
 
   it('spaces days by their distance and draws a target near the line', () => {
     const shape = chartShape([point('2027-07-01', 100), point('2027-07-02', 110), point('2027-07-11', 120)], 125, box);

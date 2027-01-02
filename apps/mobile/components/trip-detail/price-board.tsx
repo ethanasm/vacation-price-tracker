@@ -13,6 +13,7 @@ import {
   type PriceMove,
   type PricePoint,
   quote,
+  targetLabel,
   type Tracking,
   TRACKING_WORD,
 } from '@/lib/trip-board';
@@ -135,6 +136,7 @@ function Trend({ points, target, gap }: { points: PricePoint[]; target: number |
     setDay(next);
   };
   const shape = chartShape(points, target, SPARK);
+  const label = targetLabel(shape, SPARK);
   const low = lowestOf(points);
   const lowDot = low ? shape.dots[points.indexOf(low)] : null;
   const last = points.length - 1;
@@ -181,31 +183,32 @@ function Trend({ points, target, gap }: { points: PricePoint[]; target: number |
               <Line key={x} x1={x} x2={x} y1={0} y2={SPARK.height} stroke={c.boardLine} strokeWidth={0.8} />
             ))}
             {shape.targetY !== null ? (
-              <>
-                <Line
-                  x1={7}
-                  x2={335}
-                  y1={shape.targetY}
-                  y2={shape.targetY}
-                  stroke={c.boardMuted}
-                  strokeWidth={1.2}
-                  strokeDasharray="4 5"
-                />
-                <SvgText
-                  x={7}
-                  y={shape.targetY < 24 ? shape.targetY + 17 : shape.targetY - 8}
-                  fill={c.boardInk}
-                  fontSize={13}
-                  fontFamily={tokens.font[600]}
-                >
-                  {`Target ${formatMoney(target ?? 0)}`}
-                </SvgText>
-              </>
+              <Line
+                x1={7}
+                x2={335}
+                y1={shape.targetY}
+                y2={shape.targetY}
+                stroke={c.boardMuted}
+                strokeWidth={1.2}
+                strokeDasharray="4 5"
+              />
             ) : null}
             {found !== -1 ? (
               <Line x1={dot.x} x2={dot.x} y1={0} y2={SPARK.height} stroke={c.boardMuted} strokeWidth={1} />
             ) : null}
             <Path d={shape.line} fill="none" stroke={c.sign} strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" />
+            {label ? (
+              <SvgText
+                x={label.x}
+                y={label.y}
+                textAnchor={label.anchor}
+                fill={c.boardInk}
+                fontSize={13}
+                fontFamily={tokens.font[600]}
+              >
+                {`Target ${formatMoney(target ?? 0)}`}
+              </SvgText>
+            ) : null}
             {lowDot ? (
               <Circle cx={lowDot.x} cy={lowDot.y} r={4.5} fill={c.board} stroke={c.sign} strokeWidth={2.5} />
             ) : null}

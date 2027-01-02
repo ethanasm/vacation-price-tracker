@@ -20,6 +20,7 @@ import {
   type PriceMove,
   type PricePoint,
   quote,
+  targetLabel,
   type Tracking,
   TRACKING_WORD,
 } from "@/lib/trip-board";
@@ -89,6 +90,7 @@ function Trend({
     setDay(next);
   };
   const shape = chartShape(points, target, SPARK);
+  const label = targetLabel(shape, SPARK);
   const low = lowestOf(points);
   const lowDot = low ? shape.dots[points.indexOf(low)] : null;
   const last = points.length - 1;
@@ -148,22 +150,13 @@ function Trend({
           />
           <Wash d={shape.area} />
           {shape.targetY !== null && (
-            <>
-              <line
-                className={styles.sparkTarget}
-                x1="7"
-                x2="335"
-                y1={shape.targetY}
-                y2={shape.targetY}
-              />
-              <text
-                className={styles.sparkLabel}
-                x="7"
-                y={shape.targetY < 24 ? shape.targetY + 17 : shape.targetY - 8}
-              >
-                Target {formatMoney(target ?? 0)}
-              </text>
-            </>
+            <line
+              className={styles.sparkTarget}
+              x1="7"
+              x2="335"
+              y1={shape.targetY}
+              y2={shape.targetY}
+            />
           )}
           {found !== -1 && (
             <line
@@ -175,6 +168,16 @@ function Trend({
             />
           )}
           <path className={styles.sparkLine} d={shape.line} />
+          {label && (
+            <text
+              className={styles.sparkLabel}
+              x={label.x}
+              y={label.y}
+              textAnchor={label.anchor}
+            >
+              Target {formatMoney(target ?? 0)}
+            </text>
+          )}
           {lowDot && (
             <circle
               className={styles.sparkLow}
