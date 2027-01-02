@@ -30,6 +30,8 @@ export interface NotificationSectionProps {
   errors: TripFormErrors;
   onThresholdTypeChange: (value: string) => void;
   onThresholdValueChange: (value: string) => void;
+  /** Left the price field: from then on its error shows. */
+  onThresholdValueBlur?: () => void;
   onEmailEnabledChange: (value: boolean) => void;
 }
 
@@ -50,6 +52,7 @@ export function NotificationSection({
   errors,
   onThresholdTypeChange,
   onThresholdValueChange,
+  onThresholdValueBlur,
   onEmailEnabledChange,
 }: NotificationSectionProps) {
   const id = useId();
@@ -105,11 +108,13 @@ export function NotificationSection({
                     placeholder="Any drop"
                     value={thresholdValue}
                     onChange={(e) => onThresholdValueChange(e.target.value)}
-                    aria-describedby={`${id}-hint`}
+                    onBlur={onThresholdValueBlur}
+                    aria-invalid={errors.thresholdValue ? true : undefined}
+                    aria-describedby={errors.thresholdValue ? `${id}-error ${id}-hint` : `${id}-hint`}
                   />
                 </div>
                 {errors.thresholdValue && (
-                  <span className={shared.fieldError} data-field-error>{errors.thresholdValue}</span>
+                  <span id={`${id}-error`} className={shared.fieldError} data-field-error>{errors.thresholdValue}</span>
                 )}
                 <span id={`${id}-hint`} className={shared.fieldHint}>
                   Leave blank to hear about any drop.

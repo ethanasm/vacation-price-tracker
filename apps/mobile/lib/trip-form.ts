@@ -7,7 +7,7 @@
  * departure. Lives in lib/ so the rules sit under the coverage gate.
  */
 import { AIRLINE_NOT_FOUND, airlineCode } from './airlines';
-import { readPrice } from './typed-price';
+import { alertPriceProblem, alertPriceToSave } from './alert-line';
 
 export const MAX_DATE_DAYS_OUT = 359;
 
@@ -405,9 +405,8 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
     }
   }
   // Blank is any drop. Text that isn't a price would be saved as any drop too, without a word.
-  if (values.alert?.enabled && values.alert.price.trim() && readPrice(values.alert.price) === null) {
-    errors.alertPrice = 'Enter a price above $0, or leave it blank';
-  }
+  const alertProblem = values.alert?.enabled ? alertPriceProblem(values.alert.price) : undefined;
+  if (alertProblem) errors.alertPrice = alertProblem;
   return errors;
 }
 
@@ -539,14 +538,17 @@ export function untrackedAlertNote(type: AlertType, trackFlights: boolean, track
   return null;
 }
 
-/** The alert card as the API's `notification_prefs`. A price is kept while the alert is off. */
-export function alertPayload(alert: AlertForm): {
+/**
+ * The alert card as the API's `notification_prefs`. A price is kept while the alert is off.
+ * `saved` is the price the trip has now.
+ */
+export function alertPayload(alert: AlertForm, saved = ''): {
   threshold_type: AlertType;
   threshold_value: number;
   notify_without_threshold: boolean;
   email_enabled: boolean;
 } {
-  const price = readPrice(alert.price) ?? 0;
+  const price = alertPriceToSave(alert.price, saved);
   const hasPrice = price > 0;
   return {
     threshold_type: alert.type,

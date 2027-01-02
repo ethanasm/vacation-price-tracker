@@ -187,6 +187,7 @@ export default function CreateTripPage() {
             errors={errors}
             onThresholdTypeChange={setters.setThresholdType}
             onThresholdValueChange={setters.setThresholdValue}
+            onThresholdValueBlur={setters.blurThresholdValue}
             onEmailEnabledChange={setters.setEmailEnabled}
           />
 

@@ -960,6 +960,32 @@ describe("useTripForm alerts", () => {
     ).toMatchObject({ threshold_value: 3000, notify_without_threshold: false, email_enabled: false });
     expect(prefs((s) => s.setThresholdValue("185,25"))).toMatchObject({ threshold_value: 185.25 });
   });
+
+  it("keeps the saved price when the alert is off and the field holds no price", () => {
+    const { result } = renderHook(() => useTripForm());
+    act(() => result.current.seedForm({
+      ...result.current.formData,
+      departDate: new Date(2027, 5, 1),
+      returnDate: new Date(2027, 5, 8),
+      notificationPrefs: { thresholdType: "trip_total", thresholdValue: "1500", emailEnabled: false },
+    }));
+    const saved = (typed: string) => {
+      act(() => result.current.setters.setThresholdValue(typed));
+      return result.current.getPayload().notification_prefs.threshold_value;
+    };
+    expect(saved("12.")).toBe(1500);
+    expect(saved("")).toBe(0);
+  });
+
+  it("shows a price error only once the field is left", () => {
+    const { result } = renderHook(() => useTripForm());
+    act(() => result.current.setters.setThresholdValue("185."));
+    expect(result.current.errors.thresholdValue).toBeUndefined();
+    act(() => result.current.setters.blurThresholdValue());
+    expect(result.current.errors.thresholdValue).toBe("Enter a price above $0, or leave it blank");
+    act(() => result.current.setters.setThresholdValue("185.25"));
+    expect(result.current.errors.thresholdValue).toBeUndefined();
+  });
 });
 
 describe("useTripForm rooms", () => {

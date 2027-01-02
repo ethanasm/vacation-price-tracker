@@ -186,7 +186,7 @@ export function buildTripUpdate(trip: TripDetail, form: TripEditForm): TripUpdat
     adults,
     track_flights: form.flightEnabled,
     track_hotels: form.hotelEnabled,
-    notification_prefs: alertPayload(form.alert),
+    notification_prefs: alertPayload(form.alert, seedAlert(trip).price),
   };
   if (form.flightEnabled) {
     const existing = trip.flight_prefs;

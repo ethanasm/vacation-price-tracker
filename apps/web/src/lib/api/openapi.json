@@ -5001,6 +5001,7 @@
             "anyOf": [
               {
                 "type": "number",
+                "maximum": 99999999.99,
                 "minimum": 0.0
               },
               {

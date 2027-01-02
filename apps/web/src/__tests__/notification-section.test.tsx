@@ -99,6 +99,9 @@ describe("NotificationSection", () => {
     expect(
       screen.getByText(tripFormErrorsFixture.thresholdValue as string)
     ).toBeInTheDocument();
+    const field = screen.getByPlaceholderText("Any drop");
+    expect(field).toBeInvalid();
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(tripFormErrorsFixture.thresholdValue as string));
   });
 
   it("updates the threshold value", () => {

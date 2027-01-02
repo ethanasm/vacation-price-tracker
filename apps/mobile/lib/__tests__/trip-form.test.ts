@@ -645,6 +645,9 @@ test('alertPayload: any drop, a price, and a price kept while off', () => {
   assert.deepEqual(alertPayload({ ...on, price: '0' }).notify_without_threshold, true);
   assert.equal(alertPayload({ ...on, price: '185,25' }).threshold_value, 185.25);
   assert.equal(alertPayload({ ...on, price: '1,850' }).threshold_value, 1850);
+  // Off, with something in the field that isn't a price: the saved one stays.
+  assert.equal(alertPayload({ ...on, enabled: false, price: '12.' }, '1500').threshold_value, 1500);
+  assert.equal(alertPayload({ ...on, enabled: false, price: '' }, '1500').threshold_value, 0);
   assert.deepEqual(alertPayload({ enabled: false, type: 'hotel_total', price: '640.5' }), { threshold_type: 'hotel_total', threshold_value: 640.5, notify_without_threshold: false, email_enabled: false });
 });
 
@@ -685,6 +688,7 @@ test('an alert price that is not a price stops the form, unless the alert is off
   };
   for (const fine of ['', '0', '2500', '185,25', '1,850']) assert.equal(error(fine), undefined, fine);
   assert.equal(error('1.850,25'), 'Enter a price above $0, or leave it blank');
+  assert.equal(error('100000000'), 'Enter a price up to $99,999,999');
   assert.equal(error('12.', false), undefined);
 });
 
