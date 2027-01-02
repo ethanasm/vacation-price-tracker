@@ -33,7 +33,12 @@ function generateIdempotencyKey(): string {
 /** The form of a new trip, in the design the `journeys_v2` switch asks for. */
 export default function NewTripRoute() {
   const { journeysV2, ready } = useFeatures();
-  if (!ready) return null;
+  return ready ? <ChosenForm journeysV2={journeysV2} /> : null;
+}
+
+/** A switch that changes while someone is typing waits for the next visit. */
+function ChosenForm(now: Readonly<{ journeysV2: boolean }>) {
+  const [{ journeysV2 }] = useState(now);
   if (!journeysV2) return <CreateTripPage />;
   return (
     <Suspense fallback={null}>

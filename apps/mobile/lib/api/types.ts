@@ -391,7 +391,7 @@ export interface paths {
         head?: never;
         /**
          * Update Trip Status
-         * @description Pause or resume trip tracking.
+         * @description Pause or resume trip tracking. ``meta.paused_trip_id`` names the trip that is paused in its place.
          */
         patch: operations["update_trip_status_v1_trips__trip_id__status_patch"];
         trace?: never;
@@ -741,6 +741,8 @@ export interface paths {
         /**
          * Create Draft
          * @description Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.
+         *
+         *     One that ended and went to the same places is opened again instead, with its picks.
          */
         post: operations["create_draft_v1_trip_drafts_post"];
         delete?: never;
@@ -789,6 +791,26 @@ export interface paths {
          * @description Ask for the draft's prices again after a check that failed or found none.
          */
         post: operations["check_again_v1_trip_drafts__trip_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trip-drafts/{trip_id}/use-cheapest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Cheapest
+         * @description Take the cheapest in place of every pick that an edit let go.
+         */
+        post: operations["use_cheapest_v1_trip_drafts__trip_id__use_cheapest_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1956,6 +1978,11 @@ export interface components {
              * @enum {string}
              */
             check: "running" | "done" | "failed" | "not_started";
+            /**
+             * Dropped Picks
+             * @description Picks an edit let go. Name them: the trip can't be tracked until each has an answer.
+             */
+            dropped_picks?: components["schemas"]["DroppedPick"][];
         };
         /** DraftTrack */
         DraftTrack: {
@@ -1977,6 +2004,19 @@ export interface components {
             /** Created */
             created: boolean;
             paused?: components["schemas"]["PausedTrip"] | null;
+        };
+        /**
+         * DroppedPick
+         * @description A flight or hotel that was picked and that an edit let go.
+         */
+        DroppedPick: {
+            /**
+             * Leg Id
+             * @description The flight it was picked for. None for the hotel.
+             */
+            leg_id: string | null;
+            /** Label */
+            label: string;
         };
         /**
          * ElicitationSubmissionRequest
@@ -5008,6 +5048,37 @@ export interface operations {
         };
     };
     check_again_v1_trip_drafts__trip_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_DraftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_cheapest_v1_trip_drafts__trip_id__use_cheapest_post: {
         parameters: {
             query?: never;
             header?: never;

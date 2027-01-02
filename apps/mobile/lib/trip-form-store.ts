@@ -3,7 +3,7 @@
  * someone signs out. Only the account that wrote it gets it back. Never sent anywhere.
  * Twin of apps/web/src/lib/trip-form-store.ts; the storage is handed in.
  */
-import { type NewTrip, type PicksBefore, readForm } from './new-trip';
+import { type NewTrip, readForm } from './new-trip';
 
 export interface TextStorage {
   read(key: string): Promise<string | null>;
@@ -18,14 +18,10 @@ export interface SavedForm {
 }
 
 const FORM = 'vpt.new-trip';
-const PICKS = 'vpt.picks-before-edit';
 
 export interface TripFormStore {
   savedForm(userId: string, today: string): Promise<SavedForm | null>;
   saveForm(userId: string, saved: SavedForm | null): Promise<void>;
-  /** What was picked before an edit, so Review prices can name what the edit let go. */
-  picksBefore(userId: string, tripId: string): Promise<PicksBefore | null>;
-  savePicksBefore(userId: string, tripId: string, picks: PicksBefore | null): Promise<void>;
   forget(): Promise<void>;
 }
 
@@ -55,17 +51,6 @@ export function createTripFormStore(storage: TextStorage): TripFormStore {
       return form && { form, draftId: typeof saved?.draftId === 'string' ? saved.draftId : null };
     },
     saveForm: (userId, saved) => write(FORM, saved && { user: userId, ...saved }),
-    async picksBefore(userId, tripId) {
-      const saved = await read(PICKS, userId);
-      if (saved?.tripId !== tripId || !Array.isArray(saved.flights)) return null;
-      return {
-        flights: saved.flights.filter((label): label is string => typeof label === 'string'),
-        hotel: typeof saved.hotel === 'string' ? saved.hotel : null,
-      };
-    },
-    savePicksBefore: (userId, tripId, picks) => write(PICKS, picks && { user: userId, tripId, ...picks }),
-    async forget() {
-      await Promise.all([write(FORM, null), write(PICKS, null)]);
-    },
+    forget: () => write(FORM, null),
   };
 }

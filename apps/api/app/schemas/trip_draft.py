@@ -19,6 +19,13 @@ class DraftCreate(TripCreate):
     )
 
 
+class DroppedPick(BaseModel):
+    """A flight or hotel that was picked and that an edit let go."""
+
+    leg_id: uuid.UUID | None = Field(description="The flight it was picked for. None for the hotel.")
+    label: str
+
+
 class DraftOut(BaseModel):
     """The trip being reviewed. Its flights, hotels and prices are at ``/v1/trips/{trip_id}``."""
 
@@ -38,6 +45,10 @@ class DraftOut(BaseModel):
             "Where the price check for the trip as it is now stands. ``not_started``: today's searches are used up, "
             "so its first prices come with the daily check once it is tracked."
         )
+    )
+    dropped_picks: list[DroppedPick] = Field(
+        default_factory=list,
+        description="Picks an edit let go. Name them: the trip can't be tracked until each has an answer.",
     )
 
 

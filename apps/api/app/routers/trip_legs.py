@@ -34,7 +34,7 @@ from app.routers.auth import UserResponse, get_current_user
 from app.routers.trips import clear_alert_marker, trip_detail_response
 from app.schemas.base import APIResponse
 from app.schemas.trip import LegGroupingUpdate, LegPickUpdate, TripDetailResponse
-from app.services import capacity
+from app.services import capacity, trip_drafts
 from app.services.accounts import may_start_check
 from app.services.leg_boards import label_from_key
 from app.services.temporal import trigger_price_check_workflow
@@ -125,6 +125,7 @@ async def pick_flight(
     if leg is None:
         raise TripNotFound()
     now = datetime.now(UTC)
+    await trip_drafts.answer(db, trip.id, leg.position)
     if payload.key is None:
         leg.picked_key = None
         leg.picked_label = None

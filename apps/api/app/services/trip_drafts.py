@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +20,10 @@ from app.core.constants import TripStatus
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_draft import TripDraft
+from app.models.trip_leg import TripLeg
+from app.models.trip_prefs import TripHotelPrefs
 from app.services.temporal import price_check_running
+from app.services.trip_legs import load_live
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +86,63 @@ async def check_state(session: AsyncSession, draft: TripDraft, now: datetime) ->
         return "done"
     patience = _STARTING if running is False else _LONGEST_CHECK
     return "running" if now - aware(draft.searched_at) <= patience else "failed"
+
+
+@dataclass(frozen=True)
+class Picks:
+    """What is picked for a trip now."""
+
+    legs: list[TripLeg]
+    #: Key and name.
+    hotel: tuple[str, str] | None
+    #: ``(position, key, label)`` of each picked flight.
+    flights: list[tuple[int, str, str]]
+
+
+async def picks_of(session: AsyncSession, trip: Trip) -> Picks:
+    shape = (await load_live(session, [trip.id])).get(trip.id) if trip.track_flights else None
+    legs = shape.legs if shape is not None else []
+    prefs = select(TripHotelPrefs).where(TripHotelPrefs.trip_id == trip.id)
+    stay = (await session.execute(prefs)).scalars().first() if trip.track_hotels else None
+    hotel = (stay.picked_hotel_key, stay.picked_hotel_name or "Your hotel") if stay and stay.picked_hotel_key else None
+    flights = [(leg.position, leg.picked_key, leg.picked_label or leg.picked_key) for leg in legs if leg.picked_key]
+    return Picks(legs, hotel, flights)
+
+
+def note_dropped(draft: TripDraft, before: Picks, after: Picks) -> None:
+    """Remember the picks that an edit let go, beside the earlier ones nobody answered for."""
+    kept = [key for _, key, _ in after.flights]
+    lost: list[dict[str, Any]] = []
+    for position, key, label in before.flights:
+        if key in kept:
+            kept.remove(key)
+        else:
+            lost.append({"position": position, "label": label})
+    if before.hotel and not after.hotel:
+        lost.append({"position": None, "label": before.hotel[1]})
+    again = {each["position"] for each in lost}
+    draft.dropped_picks = [each for each in draft.dropped_picks or [] if each["position"] not in again] + lost
+
+
+def undecided(draft: TripDraft, trip: Trip, now: Picks) -> list[tuple[TripLeg | None, str]]:
+    """The dropped picks that nothing was chosen in place of: the flight (None for the hotel) and the label."""
+    legs = {leg.position: leg for leg in now.legs}
+    found: list[tuple[TripLeg | None, str]] = []
+    for each in draft.dropped_picks or []:
+        leg = legs.get(each["position"])
+        if each["position"] is None:
+            if trip.track_hotels and now.hotel is None:
+                found.append((None, each["label"]))
+        elif leg is not None and leg.picked_key is None:
+            found.append((leg, each["label"]))
+    return found
+
+
+async def answer(session: AsyncSession, trip_id: uuid.UUID, *positions: int | None) -> None:
+    """The traveler chose for these flights (None for the hotel), the cheapest included. No commit."""
+    draft = await session.get(TripDraft, trip_id)
+    if draft is not None and draft.dropped_picks:
+        draft.dropped_picks = [each for each in draft.dropped_picks if each["position"] not in positions]
 
 
 async def drop_prices(session: AsyncSession, trip_id: uuid.UUID) -> None:

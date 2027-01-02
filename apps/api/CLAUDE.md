@@ -623,9 +623,13 @@ pick and hotel-pick routes work on it and its picks are on the server for every 
   hours old or never came. Picks go only when what they were
   picked from changes: a flight's route or day, or the hotel's city. Other travelers, cabins or airlines drop the
   old prices and keep the picks; one that is not sold any more reads `pick_not_found`, and the app asks.
+- **A pick an edit let go is named until someone answers for it**, on every device (`trip_drafts.dropped_picks`).
+  Picking that flight or hotel answers for that one, `POST /{id}/use-cheapest` for all, and `track` is refused (409)
+  until then.
+- A draft that ended and goes to the same places is opened again by `POST /v1/trip-drafts`, picks included.
 - **`POST /{id}/track` checks the draft first and saves everything at once.** With `pause_trip_id` it pauses that trip
   in the same commit, so an expired draft or a refusal leaves it tracked. Asking twice makes one trip. `PATCH /v1/trips/{id}/status` takes
-  `pause_trip_id` too, for resuming a trip in another's place.
+  `pause_trip_id` too, for resuming a trip in another's place, and says in `meta.paused_trip_id` whether it was paused.
 - **A draft sends no alert**: its alert settings wait in the draft row, because a trip with a rule sends it.
 - One draft per user. It lasts a day, or 30 minutes from arrival when it came from Pinpoints. The daily run deletes old ones.
 

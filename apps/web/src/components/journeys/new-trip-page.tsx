@@ -42,8 +42,6 @@ import {
   MAX_FLIGHTS,
   moveDeparture,
   type NewTrip,
-  type PicksBefore,
-  picksOf,
   recap,
   removeFlight,
   switchKind,
@@ -58,7 +56,6 @@ import { errorMessage, logClientEvent } from "@/lib/telemetry";
 import {
   saveForm,
   savedForm,
-  savePicksBefore,
 } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import styles from "./journeys.module.css";
@@ -82,7 +79,6 @@ const STOPS = [
 interface Opened {
   form: NewTrip;
   draft: TripDraft | null;
-  picks: PicksBefore | null;
 }
 
 type Start =
@@ -126,21 +122,19 @@ export function NewTripPage({
             kind: "open",
             form: kept?.form ?? emptyTrip(today),
             draft: null,
-            picks: null,
           });
           return;
         }
         const { trip } = (await api.trips.getDetails(draft.trip_id)).data;
         settle({
           kind: "open",
-          form: kept && edits ? kept.form : formOf(trip, today),
+          form: kept && edits ? kept.form : formOf(trip, today, placeForAirport, draft.name),
           draft,
-          picks: picksOf(trip),
         });
       } catch (error) {
         // A form kept here doesn't need the server to be filled in.
         if (kept && mode === "continue" && !kept.draftId)
-          settle({ kind: "open", form: kept.form, draft: null, picks: null });
+          settle({ kind: "open", form: kept.form, draft: null });
         else settle({ kind: "failed", why: problemText(error) });
       }
     })();
@@ -174,7 +168,6 @@ export function NewTripPage({
             kind: "open",
             form: emptyTrip(localToday()),
             draft: null,
-            picks: null,
           })
         }
       />
@@ -223,7 +216,6 @@ function ContinueAsk({
       }
     }
     saveForm(userId, null);
-    savePicksBefore(userId, "", null);
     onNew();
   };
   return (
@@ -331,7 +323,7 @@ function Builder({
   const today = localToday();
   const latest = addDays(today, HORIZON_DAYS);
   const [form, setForm] = useState(opened.form);
-  const { draft, picks } = opened;
+  const { draft } = opened;
   const [shown, setShown] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sheet, setSheet] = useState<"leave" | { failed: string } | null>(null);
@@ -371,20 +363,19 @@ function Builder({
     setSending(true);
     try {
       const payload = tripPayload(trip, placeForAirport);
-      let id = draft?.trip_id;
+      let saved = false;
       if (draft) {
         try {
           await api.drafts.update(draft.trip_id, payload);
+          saved = true;
         } catch (error) {
           // It ended while it was being edited. What is on screen is enough to start again.
           const over =
             error instanceof ApiError && [404, 410].includes(error.status);
           if (!over) throw error;
-          id = undefined;
         }
       }
-      if (!id) id = (await api.drafts.create({ ...payload, source: "vpt" })).trip_id;
-      savePicksBefore(userId, id, picks);
+      if (!saved) await api.drafts.create({ ...payload, source: "vpt" });
       saveForm(userId, null);
       router.push("/trips/review");
     } catch (error) {
@@ -758,6 +749,7 @@ function Builder({
             {!window && (
               <button
                 type="submit"
+                id="see-prices"
                 className={`${compare.yellow} ${compare.fill} ${styles.see}`}
                 aria-disabled={sending || undefined}
               >
@@ -823,7 +815,7 @@ function Builder({
       {sheet !== null && typeof sheet === "object" && (
         <Sheet
           title="Prices unavailable"
-          opener="leave-form"
+          opener="see-prices"
           onClose={() => setSheet(null)}
         >
           <p role="alert">{sheet.failed}</p>

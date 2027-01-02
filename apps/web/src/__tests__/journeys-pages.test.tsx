@@ -38,7 +38,7 @@ jest.mock("@/lib/api", () => {
     ...actual,
     api: {
       ...actual.api,
-      drafts: group("current", "create", "update", "check", "discard", "track"),
+      drafts: group("current", "create", "update", "check", "discard", "track", "useCheapest"),
       trips: group("list", "getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "refresh", "refreshAll", "getRefreshStatus"),
       comparisons: group("newest", "cost", "start"),
       insights: group("get"),
@@ -55,7 +55,7 @@ import ReviewPricesPage from "@/app/trips/review/page";
 import { ApiError, api } from "@/lib/api";
 import { addDays } from "@/lib/compare";
 import { emptyTrip, type NewTrip, REVIEW_POLL_MS } from "@/lib/new-trip";
-import { forgetForms, picksBefore, savedForm, saveForm, savePicksBefore } from "@/lib/trip-form-store";
+import { forgetForms, savedForm, saveForm } from "@/lib/trip-form-store";
 
 type Mocks = Record<string, jest.Mock>;
 const drafts = api.drafts as unknown as Mocks;
@@ -275,7 +275,6 @@ describe("New trip", () => {
     drafts.create.mockResolvedValue(draft({ trip_id: "d2" }));
     await press("Try again", sheet());
     expect(drafts.create).toHaveBeenCalled();
-    expect(picksBefore("u1", "d2")?.hotel).toBe("Platzl Hotel");
     expect(mockRouter.push).toHaveBeenCalledWith("/trips/review");
   });
 
@@ -360,13 +359,46 @@ describe("Review prices", () => {
     expect(sheet()).toHaveTextContent("Your trial includes one active trip.");
     expect(sheet()).not.toHaveTextContent("Oslo");
     expect(trips.updateStatus).not.toHaveBeenCalled();
-    drafts.track.mockRejectedValueOnce(problem(500, "Down"));
+    drafts.track.mockRejectedValueOnce(problem(400, "No"));
     await press(/Lisbon/, sheet());
     expect(sheet()).toHaveTextContent("Lisbon is still tracked.");
+    // No answer at all: it may have been saved.
+    drafts.track.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await press(/Lisbon/, sheet());
+    expect(sheet()).toHaveTextContent("We don't know if Lisbon was paused.");
     drafts.track.mockResolvedValueOnce({ trip_id: "d1", name: "Munich", created: true, paused: { id: "t1", name: "Lisbon" } });
     await press(/Lisbon/, sheet());
     expect(drafts.track).toHaveBeenLastCalledWith("d1", "t1");
     expect(toast.success).toHaveBeenCalledWith("Tracking Munich. Lisbon is paused.");
+  });
+
+  it("looks again after a save without an answer, and stays put while one is under way", async () => {
+    await review();
+    trips.list.mockResolvedValue({ data: [listed()] });
+    let fail: (error: Error) => void = () => {};
+    drafts.track
+      .mockRejectedValueOnce(problem(400, "Full", { pausingHelps: true }))
+      .mockReturnValueOnce(new Promise((_, reject) => {
+        fail = reject;
+      }));
+    await press("Track Munich");
+    await press(/Lisbon/, sheet());
+    await press("Keep my trips", sheet());
+    await act(async () => fail(new TypeError("Failed to fetch")));
+    drafts.current.mockResolvedValue(null);
+    await press("Keep my trips", sheet());
+    expect(screen.getByText("No trip to review")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was saved or paused/)).not.toBeInTheDocument();
+  });
+
+  it("doesn't claim anything about the other trip when the draft is simply gone", async () => {
+    await review();
+    trips.list.mockResolvedValue({ data: [listed()] });
+    drafts.track.mockRejectedValueOnce(problem(400, "Full", { pausingHelps: true })).mockRejectedValueOnce(problem(404));
+    await press("Track Munich");
+    await press(/Lisbon/, sheet());
+    expect(screen.getByText("No trip to review")).toBeInTheDocument();
+    expect(toast.info).not.toHaveBeenCalled();
   });
 
   it("says that the review ended while deciding, and starts again with the same trip", async () => {
@@ -431,14 +463,26 @@ describe("Review prices", () => {
     expect(trips.pickFlight).toHaveBeenCalledWith("d1", "l1", null);
   });
 
-  it("names what an edit let go before anything takes its place", async () => {
-    savePicksBefore("u1", "d1", { flights: ["LH459"], hotel: "Platzl Hotel" });
-    await review();
+  it("names what an edit let go until each has its answer", async () => {
+    const lost = [{ leg_id: "l1", label: "LH459" }, { leg_id: null, label: "Platzl Hotel" }];
+    await review({ dropped_picks: lost });
     expect(screen.getByRole("alert")).toHaveTextContent("LH459 and Platzl Hotel don't fit your changes.");
     expect(screen.getByRole("button", { name: "Track Munich" })).toHaveAttribute("aria-disabled", "true");
+    // Choosing a flight answers for that flight only.
+    await press(/Compare 2 ?, MUC|Compare 2 ?, SFO/);
+    trips.pickFlight.mockResolvedValue(detail());
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("compare-picker")).getAllByRole("button", { name: /LH 459/ })[0]);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Platzl Hotel doesn't fit your changes.");
+    drafts.useCheapest.mockRejectedValueOnce(problem(500, "Down"));
+    drafts.current.mockResolvedValue(draft({ dropped_picks: lost.slice(1) }));
+    await press("Use the cheapest");
+    expect(toast.error).toHaveBeenCalled();
+    drafts.useCheapest.mockResolvedValue(draft());
     await press("Use the cheapest");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(picksBefore("u1", "d1")).toBeNull();
+    expect(screen.getByRole("button", { name: "Track Munich" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("offers to check in on the day the flight lands", async () => {
@@ -603,14 +647,23 @@ describe("the trips list", () => {
     await menu(/Resume tracking/);
     expect(toast.error).toHaveBeenCalled();
     await press("Close", sheet());
-    trips.updateStatus.mockRejectedValueOnce(problem(400, "Full", { pausingHelps: true })).mockRejectedValueOnce(problem(500, "Down"));
+    trips.updateStatus.mockRejectedValueOnce(problem(400, "Full", { pausingHelps: true })).mockRejectedValueOnce(problem(400, "No")).mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await menu(/Resume tracking/);
     await press(/Oslo/, sheet());
     expect(sheet()).toHaveTextContent("Oslo is still tracked.");
-    trips.updateStatus.mockResolvedValueOnce(undefined);
+    await press(/Oslo/, sheet());
+    expect(sheet()).toHaveTextContent("We don't know if Oslo was paused.");
+    trips.updateStatus.mockResolvedValueOnce(true);
     await press(/Oslo/, sheet());
     expect(trips.updateStatus).toHaveBeenLastCalledWith("t1", "active", "t2");
     expect(toast.success).toHaveBeenLastCalledWith("Tracking Lisbon. Oslo is paused.");
+    // Lisbon was tracked already, so the server left Oslo alone.
+    cleanup();
+    await open(listed({ status: "paused" }), listed({ id: "t2", name: "Oslo" }));
+    trips.updateStatus.mockRejectedValueOnce(problem(400, "Full", { pausingHelps: true })).mockResolvedValueOnce(false);
+    await menu(/Resume tracking/);
+    await press(/Oslo/, sheet());
+    expect(toast.success).toHaveBeenLastCalledWith("Tracking Lisbon");
   });
 
   it("renames, deletes, breaks down the price and compares nearby dates", async () => {

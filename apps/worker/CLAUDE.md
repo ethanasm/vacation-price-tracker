@@ -100,6 +100,8 @@ that. Refreshing by hand works at any time. Exempt accounts stay daily. Nothing 
 Before the flag goes on, change what still assumes a price each day:
 - the 26-hour "Stale" label (web `trip-row.tsx`, mobile `aurora.ts`), `STALE` (36 hours) and the 14 priced
   days a verdict needs (`services/insights.py`), and `KNOWN_FARE_AGE` (26 hours, `services/leg_boards.py`);
+- the redesigned trips list: `FRESH_MS` (36 hours) and its "the day before's check" wording (`lib/trips-list.ts`,
+  web and mobile);
 - text that promises daily checks: the landing page, the trips page, the support page, `first-check.ts`,
   `plan.ts`, `core/spend.py` and the assistant's resume message.
 

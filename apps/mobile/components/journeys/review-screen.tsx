@@ -22,13 +22,11 @@ import { withHotelPick } from '@/lib/hotel-pick';
 import { BedDouble, Calendar, Pencil, Plane } from '@/lib/icons';
 import { withPick } from '@/lib/leg-board';
 import {
-  droppedPicks,
   droppedText,
   expiryText,
   formOf,
   type LostPick,
-  type PicksBefore,
-  picksOf,
+  pauseProblem,
   tripPayload,
 } from '@/lib/new-trip';
 import { formatShortDate } from '@/lib/pair-verdict';
@@ -46,7 +44,7 @@ import { useDraft } from './use-draft';
 
 const TRACK = 'track-trip';
 
-type Asked = { name: 'full' } | { name: 'unsaved'; why: string };
+type Asked = { name: 'full'; why: string } | { name: 'unsaved'; why: string };
 type Comparing = { side: 'flight'; legId: string; opener: string } | { side: 'hotel'; opener: string };
 
 /**
@@ -72,7 +70,6 @@ export function ReviewScreen(): React.JSX.Element {
   const [busy, setBusy] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [wrong, setWrong] = React.useState<string | null>(null);
-  const [before, setBefore] = React.useState<PicksBefore | null>(null);
   const tripId = draft?.trip_id ?? null;
 
   // Opened, or come back to after an edit.
@@ -81,30 +78,11 @@ export function ReviewScreen(): React.JSX.Element {
       void reload();
     }, [reload]),
   );
-  useFocusEffect(
-    React.useCallback(() => {
-      if (!userId || !tripId) return;
-      let here = true;
-      void formStore.picksBefore(userId, tripId).then((picks) => here && setBefore(picks));
-      return () => {
-        here = false;
-      };
-    }, [userId, tripId]),
-  );
-
   const review = detail && readReview(detail);
   const trip = detail?.trip;
-  const ended = ready && !failed && !draft && detail !== null;
-  const gone = ready && !failed && !draft && detail === null;
-  const dropped = trip && before ? droppedPicks(before, picksOf(trip)) : null;
-  const decided = (kind?: 'flight' | 'hotel') => {
-    const left =
-      before && kind
-        ? { flights: kind === 'flight' ? [] : before.flights, hotel: kind === 'hotel' ? null : before.hotel }
-        : null;
-    setBefore(left);
-    if (userId && tripId) void formStore.savePicksBefore(userId, tripId, left);
-  };
+  const ended = ready && !failed && !draft && act.expired && detail !== null;
+  const gone = ready && !failed && !draft && !ended;
+  const dropped = draft?.dropped_picks ?? [];
 
   /** Makes a change, and says what went wrong with it on the page. */
   const run = async (what: string, save: () => Promise<string | null>): Promise<boolean> => {
@@ -117,39 +95,47 @@ export function ReviewScreen(): React.JSX.Element {
   };
   const pickFlight = async (legId: string, key: string | null) => {
     if (!tripId) return;
-    const done = await run(legId, () =>
+    await run(legId, () =>
       act.change(
         () => api.pickFlight(tripId, legId, key),
         (now) => ({ ...now, trip: withPick(now.trip, legId, key) }),
+        legId,
       ),
     );
-    if (done) decided('flight');
   };
   const pickHotel = async (hotel: HotelOffer | null) => {
     if (!tripId || (hotel && !hotel.stable_key)) return;
     const pick = hotel?.stable_key ? { key: hotel.stable_key, name: hotel.name } : null;
-    const done = await run('hotel', () =>
+    await run('hotel', () =>
       act.change(
         () => api.pickHotel(tripId, pick?.key ?? null),
         (now) => withHotelPick(now, pick),
+        null,
       ),
     );
-    if (done) decided('hotel');
   };
   const group = (legId: string, separate: boolean) => {
     if (tripId) void run(legId, () => act.change(() => api.setLegGrouping(tripId, legId, separate)));
   };
   const takeCheapest = (lost: LostPick) =>
     lost.kind === 'hotel' ? pickHotel(null) : pickFlight(lost.legId as string, null);
+  const formNow = (now: NonNullable<typeof trip>) => formOf(now, todayIso(), placeFor, draft?.name);
   const checkInOn = (day: string) => {
-    if (trip) void run('hotel', () => act.revise(tripPayload({ ...formOf(trip, todayIso()), checkIn: day }, placeFor)));
+    if (trip) void run('hotel', () => act.revise(tripPayload({ ...formNow(trip), checkIn: day }, placeFor)));
   };
+  const useCheapest = () => void run('check', act.useCheapest);
   const recheck = () => void run('check', act.recheck);
 
   const closeSheet = (then?: () => void) => {
     setSheet((was) => was && { ...was, open: false });
     returnTo(TRACK);
     if (then) setTimeout(then, MODAL_CLOSE_MS);
+  };
+  /** A save without an answer may have gone through: look again. */
+  const closeAfterSave = () => {
+    if (saving) return;
+    closeSheet();
+    void reload();
   };
   /** Resolves to what went wrong. Nothing is paused unless this trip is tracked with it. */
   const track = async (pause: TripSummary | null): Promise<string | null> => {
@@ -173,27 +159,26 @@ export function ReviewScreen(): React.JSX.Element {
         level: 'warn',
         context: { status: error instanceof ApiError ? error.status : undefined },
       });
-      if (error instanceof ApiError && [404, 410].includes(error.status)) {
-        if (pause) {
-          closeSheet();
-          say(`${pause.name} is still tracked.`);
-        }
-        // Tracked from another device, or past its end.
-        act.end();
+      const code = error instanceof ApiError ? error.status : null;
+      if (code === 404 || code === 410) {
+        if (pause) closeSheet();
+        // Past its end, nothing was saved. Without a draft, another device may have tracked it and paused a trip.
+        if (pause && code === 410) say(`${pause.name} is still tracked.`);
+        act.end(code === 410);
         return null;
       }
       if (error instanceof ApiError && error.pausingHelps && !pause) {
-        setSheet({ asked: { name: 'full' }, open: true });
+        setSheet({ asked: { name: 'full', why: problemText(error) }, open: true });
         return null;
       }
-      if (pause) return `${problemText(error)} ${pause.name} is still tracked.`;
+      if (pause) return pauseProblem(problemText(error), pause.name, code);
       setSheet({ asked: { name: 'unsaved', why: problemText(error) }, open: true });
       return null;
     }
   };
   const again = async () => {
     if (!trip || !userId) return;
-    await formStore.saveForm(userId, { form: formOf(trip, todayIso()), draftId: null });
+    await formStore.saveForm(userId, { form: formNow(trip), draftId: null });
     router.replace('/trip/new?continue=1');
   };
 
@@ -222,7 +207,7 @@ export function ReviewScreen(): React.JSX.Element {
         <T size={16.8} line={1.45} c="muted" style={styles.centered}>
           {ended
             ? 'Prices are held for review for a limited time. Nothing was saved or paused. Your dates and settings can be used again.'
-            : 'It was saved, discarded or ended. Your trips are as you left them.'}
+            : 'It was saved, discarded or ended. Your trips list shows what is tracked.'}
         </T>
         <Action
           testID="check-again"
@@ -234,7 +219,7 @@ export function ReviewScreen(): React.JSX.Element {
     );
   else if (draft && trip && review) {
     const { lost, landsAfterCheckIn: lands } = review;
-    const settled = !running && !broken && lost.length === 0 && !dropped;
+    const settled = !running && !act.loading && !broken && lost.length === 0 && dropped.length === 0;
     const note = me?.email_notifications_enabled
       ? 'We’ll email you about price drops.'
       : me?.push_notifications_enabled
@@ -343,9 +328,11 @@ export function ReviewScreen(): React.JSX.Element {
             Your trip is saved as a draft.
           </Notice>
         ) : null}
-        {dropped ? (
-          <Notice action={{ label: 'Use the cheapest', testID: 'accept-dropped', onPress: () => decided() }}>
-            {droppedText(dropped)}
+        {dropped.length > 0 ? (
+          <Notice
+            action={{ label: 'Use the cheapest', testID: 'accept-dropped', disabled: busy !== null, onPress: useCheapest }}
+          >
+            {droppedText(dropped.map(({ label }) => label))}
           </Notice>
         ) : null}
         {running
@@ -464,9 +451,9 @@ export function ReviewScreen(): React.JSX.Element {
       <Sheet
         title={asked?.name === 'unsaved' ? 'Couldn’t save' : 'Active trip limit'}
         open={sheet?.open === true}
-        onClose={() => closeSheet()}
+        onClose={closeAfterSave}
       >
-        {asked?.name === 'full' ? <Capacity onPause={track} onClose={() => closeSheet()} /> : null}
+        {asked?.name === 'full' ? <Capacity why={asked.why} onPause={track} onClose={closeAfterSave} /> : null}
         {asked?.name === 'unsaved' ? (
           <>
             <T size={15} weight={700} c="stop" accessibilityLiveRegion="polite" style={styles.wrong}>

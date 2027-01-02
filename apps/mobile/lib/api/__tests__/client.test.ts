@@ -188,10 +188,9 @@ test('updateTripStatus PATCHes {status} to the status endpoint', async () => {
       return jsonResponse({ data: { id: 't1', status: 'paused' } });
     },
   });
-  const trip = await client.updateTripStatus('t1', 'paused');
+  assert.equal(await client.updateTripStatus('t1', 'paused'), false);
   assert.equal(seenUrl, 'https://api.test/v1/trips/t1/status');
   assert.deepEqual(JSON.parse(seenBody), { status: 'paused' });
-  assert.equal(trip.status, 'paused');
 });
 
 test('deleteTrip issues DELETE and tolerates a 204 empty body', async () => {
@@ -1141,7 +1140,7 @@ test('drafts are read, checked, tracked and dropped, and a pause travels in the 
       seen.push(`${init?.method} ${path}${body}`);
       if (init?.method === 'DELETE') return new Response(null, { status: 204 });
       if (path.endsWith('/d2/track')) return jsonResponse({ title: 'Gone', detail: 'It ended.' }, 410);
-      return jsonResponse({ data: { trip_id: 'd1' } });
+      return jsonResponse({ data: { trip_id: 'd1' }, meta: { paused_trip_id: 't1' } });
     },
   });
   const trip = { name: 'Munich' } as Parameters<typeof client.drafts.create>[0];
@@ -1151,9 +1150,10 @@ test('drafts are read, checked, tracked and dropped, and a pause travels in the 
   await client.drafts.check('d1');
   await client.drafts.track('d1');
   await client.drafts.track('d1', 't1');
+  await client.drafts.useCheapest('d1');
   await client.drafts.discard('d1');
   await assert.rejects(client.drafts.track('d2'), (err: unknown) => err instanceof ApiError && err.status === 410);
-  await client.updateTripStatus('d1', 'active', 't1');
+  assert.equal(await client.updateTripStatus('d1', 'active', 't1'), true);
   await client.refreshAll();
   assert.deepEqual(seen, [
     'GET /trip-drafts',
@@ -1162,6 +1162,7 @@ test('drafts are read, checked, tracked and dropped, and a pause travels in the 
     'POST /trip-drafts/d1/check',
     'POST /trip-drafts/d1/track {}',
     'POST /trip-drafts/d1/track {"pause_trip_id":"t1"}',
+    'POST /trip-drafts/d1/use-cheapest',
     'DELETE /trip-drafts/d1',
     'POST /trip-drafts/d2/track {}',
     'PATCH /trips/d1/status {"status":"active","pause_trip_id":"t1"}',

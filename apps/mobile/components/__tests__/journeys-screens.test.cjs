@@ -7,8 +7,17 @@ const Module = require('module');
 const path = require('path');
 const router = require('./_expo-router-stub.cjs');
 const React = require('react');
+/** What runs when a screen is come back to. */
+const focused = new Set();
 router.useFocusEffect = function useFocusEffect(run) {
-  React.useEffect(run, [run]);
+  React.useEffect(() => {
+    focused.add(run);
+    const stop = run();
+    return () => {
+      focused.delete(run);
+      stop?.();
+    };
+  }, [run]);
 };
 router.useRouter().replace = (href) => router.pushed.push(`replace ${href}`);
 const api = {};
@@ -111,6 +120,7 @@ beforeEach(() => {
       create: note('create', () => DRAFT),
       update: note('update', () => DRAFT),
       check: note('check', () => DRAFT),
+      useCheapest: note('useCheapest', () => DRAFT),
       discard: note('discard'),
       track: note('track', (_, pause) => onTrack(pause)),
     },
@@ -119,7 +129,7 @@ beforeEach(() => {
     pickHotel: note('pickHotel', (_, key) => detail({ picked_hotel: key && { key, name: key.slice(3) } })),
     pickFlight: note('pickFlight', () => detail()),
     listTrips: async () => [tracked()],
-    updateTripStatus: note('status', () => tracked()),
+    updateTripStatus: note('status', () => false),
     getInsights: async () => ({ trips: [] }),
     getPlan: async () => ({ subscriptions_enabled: true, state: 'trial', trips_allowed: 1, until: null }),
     getMe: async () => ({ id: 'u1', email_notifications_enabled: true, push_notifications_enabled: false }),
@@ -150,6 +160,7 @@ async function show(screen) {
   const host = (id) => tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
   return {
     host,
+    focus: () => TestRenderer.act(async () => focused.forEach((run) => run())),
     all: () => words(tree.root).replace(/\s+/g, ' '),
     tap: async (id) => {
       assert.ok(host(id)[0], `no ${id}`);
@@ -195,27 +206,44 @@ it('keeps the form through a check that could not start', async () => {
   assert.equal((await formStore.savedForm('u1', TODAY)).form.destination, 'MUC');
 });
 
-it('remembers the picks when an edit changes nothing, and saves the draft in place', async () => {
-  api.getTrip = async () => detail({ picked_hotel: { key: 'h2:Platzl Hotel', name: 'Platzl Hotel' } });
+it('saves an edited draft in place', async () => {
   const page = await form('draft');
   await page.tap('see-prices');
   assert.equal(named('update')[0][1], 'd1');
   assert.equal(named('create').length, 0);
-  assert.equal((await formStore.picksBefore('u1', 'd1')).hotel, 'Platzl Hotel');
-  const after = await review();
-  assert.equal(after.host('accept-dropped').length, 0);
-  assert.match(after.all(), /Platzl Hotel/);
 });
 
-it('asks before the cheapest takes the place of a pick an edit let go', async () => {
-  api.getTrip = async () => detail({ picked_hotel: { key: 'h2:Platzl Hotel', name: 'Platzl Hotel' } });
-  await (await form('draft')).tap('see-prices');
-  api.getTrip = async () => detail();
+const blocked = (page) => page.host('track-trip')[0].props.accessibilityState.disabled;
+const LOST = [{ leg_id: 'l1', label: 'LH459' }, { leg_id: null, label: 'Platzl Hotel' }];
+
+it('names what an edit let go until each has its answer', async () => {
+  draft = { ...DRAFT, dropped_picks: LOST };
   const page = await review();
-  assert.match(page.all(), /Platzl Hotel/);
-  assert.equal(page.host('track-trip')[0].props.accessibilityState.disabled, true);
+  assert.match(page.all(), /LH459 and Platzl Hotel don't fit your changes/);
+  assert.equal(blocked(page), true);
   await page.tap('accept-dropped');
-  assert.equal(page.host('track-trip')[0].props.accessibilityState.disabled, false);
+  assert.deepEqual(named('useCheapest'), [['useCheapest', 'd1']]);
+  assert.equal(page.host('accept-dropped').length, 0);
+  assert.equal(blocked(page), false);
+});
+
+it('waits for the draft as the edit left it before it can be tracked', async () => {
+  const page = await review();
+  assert.equal(blocked(page), false);
+  let answer;
+  api.drafts.current = () => new Promise((resolve) => (answer = resolve));
+  const older = page.focus();
+  await older;
+  const stale = answer;
+  assert.equal(blocked(page), true);
+  await page.focus();
+  await TestRenderer.act(async () => answer({ ...DRAFT, dropped_picks: LOST }));
+  await wait(10);
+  // The slower, older answer changes nothing.
+  await TestRenderer.act(async () => stale(DRAFT));
+  await wait(10);
+  assert.equal(page.host('accept-dropped').length, 1);
+  assert.equal(blocked(page), true);
 });
 
 it('tracks the trip', async () => {
@@ -237,7 +265,8 @@ it('pauses the other trip only in the save that tracks this one', async () => {
   let attempt = 0;
   onTrack = fullUntilPaused((pause) => {
     attempt += 1;
-    if (attempt === 1) throw refuse(503, 'Try later');
+    if (attempt === 1) throw refuse(400, 'No');
+    if (attempt === 2) throw new TypeError('Network request failed');
     return success(pause);
   });
   const page = await review();
@@ -245,11 +274,13 @@ it('pauses the other trip only in the save that tracks this one', async () => {
   assert.match(page.all(), /Your trial includes one active trip/);
   await page.tap('pause-t1');
   assert.match(page.all(), /Lisbon is still tracked/);
+  await page.tap('pause-t1');
+  assert.match(page.all(), /We don't know if Lisbon was paused/);
   assert.deepEqual(router.pushed, []);
   await page.tap('pause-t1');
   await swap();
   assert.equal(named('status').length, 0);
-  assert.deepEqual(named('track').map(([, , pause]) => pause), [undefined, 't1', 't1']);
+  assert.deepEqual(named('track').map(([, , pause]) => pause), [undefined, 't1', 't1', 't1']);
   assert.deepEqual(router.pushed, ['replace /trip/d1']);
   assert.match(page.all(), /Tracking Munich\. Lisbon is paused\./);
 });
@@ -270,13 +301,14 @@ it('pauses nothing when the review ended while deciding, and starts again with t
   assert.equal((await formStore.savedForm('u1', TODAY)).form.destination, 'MUC');
 });
 
-it('resumes a paused trip in another one\'s place in one save', async () => {
+for (const outcome of [true, false])
+it(`resumes a paused trip in another one's place in one save, and says whether that one was paused: ${outcome}`, async () => {
   draft = null;
   api.listTrips = async () => [tracked(), tracked({ id: 't2', name: 'Maui', status: 'paused' })];
   api.updateTripStatus = async (...args) => {
     calls.push(['status', ...args]);
     if (!args[2]) throw FULL;
-    return tracked();
+    return outcome;
   };
   const page = await show(React.createElement(TripsHome));
   assert.match(page.all(), /1 of 1 active/);
@@ -289,6 +321,8 @@ it('resumes a paused trip in another one\'s place in one save', async () => {
     ['status', 't2', 'active', undefined],
     ['status', 't2', 'active', 't1'],
   ]);
+  assert.match(page.all(), /Tracking Maui/);
+  assert.equal(/Lisbon is paused/.test(page.all()), outcome);
 });
 
 it('starts empty, and offers another try when the list cannot be read', async () => {

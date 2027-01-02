@@ -15,8 +15,12 @@ export interface DraftState {
   failed: string | null;
   /** News stopped coming while prices are on their way. */
   offline: boolean;
-  /** Null when there is none, or it ended. */
+  /** Null when there is none, or not any more. */
   draft: TripDraft | null;
+  /** The one that was here ran out of time. Otherwise one that is gone was saved or discarded, maybe elsewhere. */
+  expired: boolean;
+  /** It is being read again, so what is shown may be from before an edit. */
+  loading: boolean;
   detail: Detail | null;
   /** Prices, or new ones, are on their way. */
   running: boolean;
@@ -25,12 +29,16 @@ export interface DraftState {
   change: (
     save: () => Promise<Detail>,
     shown?: (detail: Detail) => Detail,
+    /** What it chooses for: a flight's leg, or null for the hotel. That lost pick has its answer then. */
+    chosen?: string | null,
   ) => Promise<string | null>;
+  /** The cheapest takes the place of what the edit let go. */
+  useCheapest: () => Promise<string | null>;
   recheck: () => Promise<string | null>;
   /** Saves the draft with another form. */
   revise: (form: DraftForm) => Promise<string | null>;
-  /** It is known to have ended. */
-  end: () => void;
+  /** It is known to be gone. */
+  end: (expired: boolean) => void;
 }
 
 /** The trip being reviewed, kept up to date while its prices are on their way. */
@@ -40,15 +48,30 @@ export function useDraft(): DraftState {
   const [misses, setMisses] = useState(0);
   const [draft, setDraft] = useState<TripDraft | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
-  /** Counts the changes, so a read that started before one is dropped. */
+  const [expired, setExpired] = useState(false);
+  const [loading, setLoading] = useState(false);
+  /** Counts the changes and the reads: an answer older than the newest of them is dropped. */
   const turn = useRef(0);
+  const ends = useRef<string | null>(null);
+  /** Reloads under way. */
+  const loads = useRef(0);
 
   const read = useCallback(async () => {
+    turn.current += 1;
     const mine = turn.current;
-    const now = await api.drafts.current();
-    const next = now ? (await api.trips.getDetails(now.trip_id)).data : null;
+    let now: TripDraft | null;
+    let next: Detail | null;
+    try {
+      now = await api.drafts.current();
+      next = now ? (await api.trips.getDetails(now.trip_id)).data : null;
+    } catch (error) {
+      if (mine !== turn.current) return;
+      throw error;
+    }
     if (mine !== turn.current) return;
     setDraft(now);
+    if (now) ends.current = now.expires_at;
+    setExpired(!now && ends.current !== null && Date.parse(ends.current) <= Date.now());
     // What was on screen stays for starting again when the draft has ended.
     if (next) setDetail(next);
     setMisses(0);
@@ -57,6 +80,8 @@ export function useDraft(): DraftState {
 
   const reload = useCallback(async () => {
     setFailed(null);
+    loads.current += 1;
+    setLoading(true);
     try {
       await read();
     } catch (error) {
@@ -70,6 +95,8 @@ export function useDraft(): DraftState {
       });
     } finally {
       setReady(true);
+      loads.current -= 1;
+      setLoading(loads.current > 0);
     }
   }, [read]);
 
@@ -99,6 +126,7 @@ export function useDraft(): DraftState {
     async (
       save: () => Promise<Detail>,
       shown?: (detail: Detail) => Detail,
+      chosen?: string | null,
     ): Promise<string | null> => {
       turn.current += 1;
       if (shown) setDetail((now) => now && shown(now));
@@ -106,6 +134,19 @@ export function useDraft(): DraftState {
         const next = await save();
         turn.current += 1;
         setDetail(next);
+        if (chosen !== undefined)
+          setDraft(
+            (now) =>
+              now && {
+                ...now,
+                dropped_picks: now.dropped_picks?.filter(
+                  ({ leg_id }) => leg_id !== chosen,
+                ),
+              },
+          );
+        // The reload it overtook knew more than this answer does.
+        if (loads.current > 0)
+          await read().catch(() => setMisses((count) => count + 1));
         return null;
       } catch (error) {
         // It may have been saved without its answer: show what the server has.
@@ -125,6 +166,8 @@ export function useDraft(): DraftState {
         const next = await answer(id);
         turn.current += 1;
         setDraft(next);
+        if (loads.current > 0)
+          await read().catch(() => setMisses((count) => count + 1));
         return null;
       } catch (error) {
         await read().catch(() => {});
@@ -134,6 +177,7 @@ export function useDraft(): DraftState {
     [id, read],
   );
   const recheck = useCallback(() => ask(api.drafts.check), [ask]);
+  const useCheapest = useCallback(() => ask(api.drafts.useCheapest), [ask]);
   const revise = useCallback(
     async (form: DraftForm) => {
       const wrong = await ask((draftId) => api.drafts.update(draftId, form));
@@ -143,8 +187,9 @@ export function useDraft(): DraftState {
     [ask, read],
   );
 
-  const end = useCallback(() => {
+  const end = useCallback((over: boolean) => {
     turn.current += 1;
+    setExpired(over);
     setDraft(null);
   }, []);
 
@@ -153,10 +198,13 @@ export function useDraft(): DraftState {
     failed,
     offline: misses > 1,
     draft,
+    expired,
+    loading,
     detail,
     running,
     reload,
     change,
+    useCheapest,
     recheck,
     revise,
     end,

@@ -676,7 +676,7 @@
           "trips"
         ],
         "summary": "Update Trip Status",
-        "description": "Pause or resume trip tracking.",
+        "description": "Pause or resume trip tracking. ``meta.paused_trip_id`` names the trip that is paused in its place.",
         "operationId": "update_trip_status_v1_trips__trip_id__status_patch",
         "parameters": [
           {
@@ -1535,7 +1535,7 @@
           "trips"
         ],
         "summary": "Create Draft",
-        "description": "Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.",
+        "description": "Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.\n\nOne that ended and went to the same places is opened again instead, with its picks.",
         "operationId": "create_draft_v1_trip_drafts_post",
         "requestBody": {
           "content": {
@@ -1668,6 +1668,50 @@
         "summary": "Check Again",
         "description": "Ask for the draft's prices again after a check that failed or found none.",
         "operationId": "check_again_v1_trip_drafts__trip_id__check_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_DraftOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trip-drafts/{trip_id}/use-cheapest": {
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Use Cheapest",
+        "description": "Take the cheapest in place of every pick that an edit let go.",
+        "operationId": "use_cheapest_v1_trip_drafts__trip_id__use_cheapest_post",
         "parameters": [
           {
             "name": "trip_id",
@@ -4101,6 +4145,14 @@
             ],
             "title": "Check",
             "description": "Where the price check for the trip as it is now stands. ``not_started``: today's searches are used up, so its first prices come with the daily check once it is tracked."
+          },
+          "dropped_picks": {
+            "items": {
+              "$ref": "#/components/schemas/DroppedPick"
+            },
+            "type": "array",
+            "title": "Dropped Picks",
+            "description": "Picks an edit let go. Name them: the trip can't be tracked until each has an answer."
           }
         },
         "type": "object",
@@ -4173,6 +4225,34 @@
           "created"
         ],
         "title": "DraftTracked"
+      },
+      "DroppedPick": {
+        "properties": {
+          "leg_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leg Id",
+            "description": "The flight it was picked for. None for the hotel."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg_id",
+          "label"
+        ],
+        "title": "DroppedPick",
+        "description": "A flight or hotel that was picked and that an edit let go."
       },
       "ElicitationSubmissionRequest": {
         "properties": {

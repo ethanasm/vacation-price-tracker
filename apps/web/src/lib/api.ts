@@ -704,6 +704,8 @@ export const api = {
     update: (tripId: string, trip: TripCreate) =>
       draftCall<DraftOut>("PUT", `/${tripId}`, "Couldn't check prices", trip),
     check: (tripId: string) => draftCall<DraftOut>("POST", `/${tripId}/check`, "Couldn't check prices"),
+    /** In place of every pick an edit let go. */
+    useCheapest: (tripId: string) => draftCall<DraftOut>("POST", `/${tripId}/use-cheapest`, "Couldn't save"),
     discard: (tripId: string) => draftCall<void>("DELETE", `/${tripId}`, "Couldn't discard your draft"),
     /** Starts tracking, and pauses `pauseTripId` in the same save when the plan is full. */
     track: (tripId: string, pauseTripId?: string) =>
@@ -936,7 +938,7 @@ export const api = {
       status: "active" | "paused",
       /** With "active": a trip to pause in the same save, when the plan is full. */
       pauseTripId?: string
-    ): Promise<void> {
+    ): Promise<boolean> {
       const response = await fetchWithAuth(`/v1/trips/${tripId}/status`, {
         method: "PATCH",
         headers: {
@@ -952,6 +954,10 @@ export const api = {
         const error = await response.json().catch(() => ({}));
         throw problemError(response, error, "Failed to update trip status");
       }
+      // A trip that was tracked already needs no room, and leaves the other one alone.
+      if (!pauseTripId) return false;
+      const { meta } = (await response.json()) as ApiResponse<unknown>;
+      return meta?.paused_trip_id === pauseTripId;
     },
 
     /**

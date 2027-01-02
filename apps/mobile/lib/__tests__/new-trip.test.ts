@@ -5,7 +5,6 @@ import {
   addFlight,
   asksStay,
   capacityText,
-  droppedPicks,
   droppedText,
   editFlight,
   editTrip,
@@ -17,7 +16,7 @@ import {
   lostPicks,
   moveDeparture,
   type NewTrip,
-  picksOf,
+  pauseProblem,
   readForm,
   recap,
   removeFlight,
@@ -34,6 +33,12 @@ const PLACES: Record<string, string> = {
   SFO: "San Francisco",
   VIE: "Vienna",
   LHR: "London",
+  MUN: "Maturín",
+  SAN: "San Diego",
+  NEW: "New Orleans",
+  BAR: "Qionghai",
+  JFK: "New York",
+  BCN: "Barcelona",
 };
 const place = (code: string) => PLACES[code] ?? null;
 const munich = (change: Partial<NewTrip> = {}): NewTrip => ({
@@ -68,7 +73,30 @@ describe("editing", () => {
     assert.equal(editTrip(first, { destination: "VIE" }, place).city, "Vienna");
     const own = editTrip(first, { city: "Dachau" }, place);
     assert.equal(editTrip(own, { destination: "VIE" }, place).city, "Dachau");
-    assert.equal(editTrip(first, { destination: "XXX" }, place).city, "Munich");
+    assert.equal(editTrip(first, { destination: "XXX" }, place).city, "");
+    assert.equal(editTrip(editTrip(own, { city: "" }, place), { destination: "VIE" }, place).city, "Vienna");
+  });
+
+  for (const [typed, code] of [
+    ["Munich", "MUC"],
+    ["San Francisco", "SFO"],
+    ["New York", "JFK"],
+    ["Barcelona", "BCN"],
+  ] as const)
+  it(`isn't misled by the airports on the way to ${typed}`, () => {
+    let trip = emptyTrip(TODAY);
+    for (let end = 1; end <= typed.length; end += 1)
+      trip = editTrip(trip, { destination: typed.slice(0, end).toUpperCase() }, place);
+    assert.equal(editTrip(trip, { destination: code }, place).city, typed);
+  });
+
+  it("keeps a draft's own name and its hidden hotel wishes, until it goes elsewhere", () => {
+    const trip = munich({ name: "Oktoberfest", roomTypes: ["Suite"], views: ["City"] });
+    assert.partialDeepStrictEqual(tripPayload(editTrip(trip, { adults: "3" }, place), place), {
+      name: "Oktoberfest",
+      hotel_prefs: { preferred_room_types: ["Suite"], preferred_views: ["City"] },
+    });
+    assert.equal(tripPayload(editTrip(trip, { destination: "VIE" }, place), place).name, "Vienna");
   });
 
   it("keeps the trip's length when the first day passes the last", () => {
@@ -271,14 +299,14 @@ describe("back into the form", () => {
     ["a tour", tour()],
   ] as const)
   it(`comes back as it was sent: ${_}`, () => {
-    assert.deepEqual(tripPayload(formOf(saved(trip), TODAY), place), tripPayload(trip, place));
+    assert.deepEqual(tripPayload(formOf(saved(trip), TODAY, place), place), tripPayload(trip, place));
   });
 
   it("reads the other kinds and what is missing", () => {
     const bare = { adults: 1, origin_airport: "SFO", destination_code: "MUC", depart_date: "2027-09-18" };
-    const oneWay = formOf({ ...bare, return_date: null } as never, TODAY);
+    const oneWay = formOf({ ...bare, return_date: null } as never, TODAY, place);
     assert.partialDeepStrictEqual(oneWay, { kind: "one_way", back: "2027-09-26", rooms: "1", cabin: "economy" });
-    assert.partialDeepStrictEqual(formOf({ ...bare, track_flights: false } as never, TODAY), { kind: "hotel", origin: "" });
+    assert.partialDeepStrictEqual(formOf({ ...bare, track_flights: false } as never, TODAY, place), { kind: "hotel", origin: "" });
   });
 
   it("keeps a form on the device, and refuses what isn't one", () => {
@@ -336,18 +364,9 @@ describe("the itinerary card", () => {
 });
 
 describe("what an edit or a check let go", () => {
-  const before = { flights: ["LH459", "LH458"], hotel: "Platzl Hotel" };
-  it("names it, and only it", () => {
-    assert.equal(droppedPicks(before, before), null);
-    assert.deepEqual(droppedPicks(before, { flights: ["LH458"], hotel: "Platzl Hotel" }), { flights: ["LH459"], hotel: null });
-    const all = droppedPicks(before, { flights: [], hotel: null });
-    assert.equal(all && droppedText(all), "LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.");
-    assert.ok(droppedText({ flights: [], hotel: "Platzl Hotel" })?.includes("Platzl Hotel doesn't fit"));
-  });
-
-  it("reads the picks from the trip", () => {
-    assert.deepEqual(picksOf({ legs: [{ picked_key: "k", picked_label: "LH459" }, { picked_key: "j" }, {}], picked_hotel: null } as never), { flights: ["LH459", "j"], hotel: null });
-    assert.deepEqual(picksOf({} as never), { flights: [], hotel: null });
+  it("names it", () => {
+    assert.equal(droppedText(["LH459", "LH458", "Platzl Hotel"]), "LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.");
+    assert.ok(droppedText(["Platzl Hotel"])?.includes("Platzl Hotel doesn't fit"));
   });
 
   it("finds the picks the last check no longer has", () => {
@@ -369,9 +388,19 @@ it("says when the review ends", () => {
 });
 
 it("says why there is no room", () => {
-  assert.ok(capacityText(1, true)?.includes("Your trial includes one active trip."));
-  assert.ok(capacityText(1, false)?.includes("Your plan includes one"));
-  assert.ok(capacityText(2, false)?.includes("Both active trips"));
-  assert.ok(capacityText(3, false)?.includes("All three active trips"));
-  assert.ok(capacityText(4, false)?.includes("All 4 active trips"));
+  const full = (active: number, trial = false) => capacityText(active, { trial, allowed: active }, "No.");
+  assert.ok(full(1, true)?.includes("Your trial includes one active trip."));
+  assert.ok(full(1)?.includes("Your plan includes one"));
+  assert.ok(full(2)?.includes("Both active trips"));
+  assert.ok(full(3)?.includes("All three active trips"));
+  assert.ok(full(4)?.includes("All 4 active trips"));
+  // Places left, or nobody knows: the server's own reason.
+  assert.equal(capacityText(1, { trial: false, allowed: 3 }, "Too many checks a day."), "Too many checks a day.");
+  assert.equal(capacityText(1, null, "Full."), "Full.");
+});
+
+it("says a trip is still tracked only when the server said no", () => {
+  assert.equal(pauseProblem("Full.", "Lisbon", 400), "Full. Lisbon is still tracked.");
+  for (const status of [500, null])
+    assert.equal(pauseProblem("Down.", "Lisbon", status), "Down. We don't know if Lisbon was paused. Try again to be sure.");
 });

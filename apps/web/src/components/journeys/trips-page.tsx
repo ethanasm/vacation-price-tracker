@@ -32,11 +32,11 @@ import { useAuth } from "@/context/AuthContext";
 import { useFeatures } from "@/context/FeaturesContext";
 import { useSSE } from "@/hooks/use-sse";
 import { alertPrices } from "@/lib/alert-line";
-import { api, type TripInsight, type TripResponse } from "@/lib/api";
+import { ApiError, api, type TripInsight, type TripResponse } from "@/lib/api";
 import { paymentsNote, remainingAlert } from "@/lib/bought";
 import { type Comparison, offersNearby } from "@/lib/compare";
 import { refreshErrorCopy } from "@/lib/limits";
-import { isStarted, type TripDraft } from "@/lib/new-trip";
+import { isStarted, pauseProblem, type TripDraft } from "@/lib/new-trip";
 import type { Plan } from "@/lib/plan";
 import { formatMoney, nothingLeftToTrack } from "@/lib/purchases";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
@@ -63,7 +63,7 @@ const menuId = (tripId: string) => `trip-menu-${tripId}`;
 
 type Open =
   | { kind: "menu" | "alerts" | "bill" | "rename" | "delete"; trip: TripResponse }
-  | { kind: "full"; trip: TripResponse }
+  | { kind: "full"; trip: TripResponse; why: string }
   | null;
 
 interface Loaded {
@@ -184,22 +184,35 @@ export function TripsPage() {
     on: boolean,
     pause?: TripResponse,
   ): Promise<string | null> => {
+    let paused = false;
     try {
-      await api.trips.updateStatus(trip.id, on ? "active" : "paused", pause?.id);
+      paused = await api.trips.updateStatus(
+        trip.id,
+        on ? "active" : "paused",
+        pause?.id,
+      );
     } catch (error) {
       if ((error as { pausingHelps?: boolean }).pausingHelps && !pause) {
-        setOpen({ kind: "full", trip });
+        setOpen({ kind: "full", trip, why: problemText(error) });
         return null;
       }
       const why = problemText(error);
-      if (pause) return `${why} ${pause.name} is still tracked.`;
+      if (pause) {
+        // Without an answer, the list shows what was saved.
+        void load();
+        return pauseProblem(
+          why,
+          pause.name,
+          error instanceof ApiError ? error.status : null,
+        );
+      }
       toast.error(why);
       return why;
     }
     setOpen(null);
     toast.success(
       on
-        ? `Tracking ${trip.name}${pause ? `. ${pause.name} is paused.` : ""}`
+        ? `Tracking ${trip.name}${pause && paused ? `. ${pause.name} is paused.` : ""}`
         : "Tracking paused",
     );
     await load();
@@ -461,6 +474,7 @@ export function TripsPage() {
       {open?.kind === "full" && (
         <CapacitySheet
           opener={menuId(open.trip.id)}
+          why={open.why}
           onPause={(pause) => track(open.trip, true, pause)}
           onClose={() => setOpen(null)}
         />

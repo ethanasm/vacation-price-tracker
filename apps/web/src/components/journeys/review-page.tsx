@@ -21,23 +21,17 @@ import { formatPrice, formatShortDate } from "@/lib/format";
 import { withHotelPick } from "@/lib/hotel-pick";
 import { withPick } from "@/lib/leg-board";
 import {
-  droppedPicks,
   droppedText,
   expiryText,
   formOf,
   type LostPick,
-  type PicksBefore,
-  picksOf,
+  pauseProblem,
   tripPayload,
 } from "@/lib/new-trip";
 import { readReview } from "@/lib/review";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
 import { dateSpan } from "@/lib/trip-board";
-import {
-  picksBefore,
-  saveForm,
-  savePicksBefore,
-} from "@/lib/trip-form-store";
+import { saveForm } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import { CapacitySheet } from "./capacity-sheet";
 import styles from "./journeys.module.css";
@@ -48,7 +42,7 @@ const TRACK = "track-trip";
 type Open =
   | { kind: "flight"; legId: string; opener: string }
   | { kind: "hotel"; opener: string }
-  | { kind: "full" }
+  | { kind: "full"; why: string }
   | { kind: "unsaved"; why: string };
 
 /** A trip's prices and choices, before it is tracked. */
@@ -60,29 +54,13 @@ export function ReviewPage() {
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [before, setBefore] = useState<PicksBefore | null>(null);
   const tripId = draft?.trip_id ?? null;
-
-  useEffect(() => {
-    if (userId && tripId) setBefore(picksBefore(userId, tripId));
-  }, [userId, tripId]);
 
   const review = detail && readReview(detail);
   const trip = detail?.trip;
-  const ended = ready && !failed && !draft && detail !== null;
-  const gone = ready && !failed && !draft && detail === null;
-  const dropped = trip && before ? droppedPicks(before, picksOf(trip)) : null;
-  const decided = (kind?: "flight" | "hotel") => {
-    const left =
-      before && kind
-        ? {
-            flights: kind === "flight" ? [] : before.flights,
-            hotel: kind === "hotel" ? null : before.hotel,
-          }
-        : null;
-    setBefore(left);
-    if (userId && tripId) savePicksBefore(userId, tripId, left);
-  };
+  const ended = ready && !failed && !draft && act.expired && detail !== null;
+  const gone = ready && !failed && !draft && !ended;
+  const dropped = draft?.dropped_picks ?? [];
 
   const pickFlight = async (legId: string, key: string | null) => {
     if (!tripId) return;
@@ -90,10 +68,10 @@ export function ReviewPage() {
     const wrong = await act.change(
       () => api.trips.pickFlight(tripId, legId, key),
       (now) => ({ ...now, trip: withPick(now.trip, legId, key) }),
+      legId,
     );
     setBusy(null);
     if (wrong) toast.error(wrong);
-    else decided("flight");
   };
   const group = async (legId: string, separate: boolean) => {
     if (!tripId) return;
@@ -113,20 +91,28 @@ export function ReviewPage() {
     const wrong = await act.change(
       () => api.trips.pickHotel(tripId, pick?.key ?? null),
       (now) => withHotelPick(now, pick),
+      null,
     );
     setBusy(null);
     if (wrong) toast.error(wrong);
-    else decided("hotel");
   };
   const takeCheapest = (lost: LostPick) =>
     lost.kind === "hotel"
       ? pickHotel(null)
       : pickFlight(lost.legId as string, null);
+  const form0 = () =>
+    formOf(trip as NonNullable<typeof trip>, localToday(), placeForAirport, draft?.name);
   const checkInOn = async (day: string) => {
     if (!tripId || !trip) return;
     setBusy("hotel");
-    const form = { ...formOf(trip, localToday()), checkIn: day };
+    const form = { ...form0(), checkIn: day };
     const wrong = await act.revise(tripPayload(form, placeForAirport));
+    setBusy(null);
+    if (wrong) toast.error(wrong);
+  };
+  const useCheapest = async () => {
+    setBusy("check");
+    const wrong = await act.useCheapest();
     setBusy(null);
     if (wrong) toast.error(wrong);
   };
@@ -144,7 +130,6 @@ export function ReviewPage() {
     try {
       const done = await api.drafts.track(tripId, pause?.id);
       saveForm(userId, null);
-      savePicksBefore(userId, tripId, null);
       toast.success(
         done.paused
           ? `Tracking ${done.name}. ${done.paused.name} is paused.`
@@ -161,21 +146,29 @@ export function ReviewPage() {
           status: error instanceof ApiError ? error.status : undefined,
         },
       });
-      if (error instanceof ApiError && [404, 410].includes(error.status)) {
+      const status = error instanceof ApiError ? error.status : null;
+      if (status === 404 || status === 410) {
         setOpen(null);
-        if (pause) toast.info(`${pause.name} is still tracked.`);
-        // Tracked from another device, or past its end: the server says which.
-        act.end();
+        // Past its end, nothing was saved. Without a draft, another device may have tracked it and paused a trip.
+        if (pause && status === 410)
+          toast.info(`${pause.name} is still tracked.`);
+        act.end(status === 410);
         return null;
       }
       if (error instanceof ApiError && error.pausingHelps && !pause) {
-        setOpen({ kind: "full" });
+        setOpen({ kind: "full", why: problemText(error) });
         return null;
       }
-      if (pause) return `${problemText(error)} ${pause.name} is still tracked.`;
+      if (pause) return pauseProblem(problemText(error), pause.name, status);
       setOpen({ kind: "unsaved", why: problemText(error) });
       return null;
     }
+  };
+
+  /** A save without an answer may have gone through: look again. */
+  const closeAfterSave = () => {
+    setOpen(null);
+    void act.reload();
   };
 
   const edit = (
@@ -186,7 +179,7 @@ export function ReviewPage() {
   );
   const again = () => {
     if (!trip || !userId) return;
-    saveForm(userId, { form: formOf(trip, localToday()), draftId: null });
+    saveForm(userId, { form: form0(), draftId: null });
     router.push("/trips/new?continue=1");
   };
 
@@ -209,7 +202,7 @@ export function ReviewPage() {
     body = (
       <div className={styles.empty}>
         <h2>No trip to review</h2>
-        <p>It was saved, discarded or ended. Your trips are as you left them.</p>
+        <p>It was saved, discarded or ended. Your trips list shows what is tracked.</p>
         <Link href="/trips/new" className={compare.yellow}>
           New trip
         </Link>
@@ -239,7 +232,12 @@ export function ReviewPage() {
     const broken = draft.check === "failed" || draft.check === "not_started";
     const lost = review.lost;
     const lands = review.landsAfterCheckIn;
-    const settled = !running && !broken && lost.length === 0 && !dropped;
+    const settled =
+      !running &&
+      !act.loading &&
+      !broken &&
+      lost.length === 0 &&
+      dropped.length === 0;
     const covers = [review.flies && "Flights", review.stays && "Hotel"];
     const note = user?.email_notifications_enabled
       ? "We'll email you about price drops."
@@ -271,13 +269,14 @@ export function ReviewPage() {
             </button>
           </div>
         )}
-        {dropped && (
+        {dropped.length > 0 && (
           <div className={shared.notice} role="alert">
-            <span>{droppedText(dropped)}</span>
+            <span>{droppedText(dropped.map(({ label }) => label))}</span>
             <button
               type="button"
               className={shared.noticeButton}
-              onClick={() => decided()}
+              disabled={busy !== null}
+              onClick={() => void useCheapest()}
             >
               Use the cheapest
             </button>
@@ -350,7 +349,12 @@ export function ReviewPage() {
               <p role="status" className={styles.why}>
                 {first
                   ? "Finding flights and hotels. This usually takes under a minute."
-                  : review.why}
+                  : (review.why ??
+                    (review.total !== null && (
+                      <span className="sr-only">
+                        Trip price {formatPrice(review.total)}
+                      </span>
+                    )))}
               </p>
               <div className={styles.lines}>
                 {covers[0] && (
@@ -492,12 +496,13 @@ export function ReviewPage() {
       {open?.kind === "full" && (
         <CapacitySheet
           opener={TRACK}
+          why={open.why}
           onPause={track}
-          onClose={() => setOpen(null)}
+          onClose={closeAfterSave}
         />
       )}
       {open?.kind === "unsaved" && (
-        <Sheet title="Couldn't save" opener={TRACK} onClose={() => setOpen(null)}>
+        <Sheet title="Couldn't save" opener={TRACK} onClose={closeAfterSave}>
           <p role="alert">{open.why}</p>
           <p>Your choices are still here.</p>
           <button

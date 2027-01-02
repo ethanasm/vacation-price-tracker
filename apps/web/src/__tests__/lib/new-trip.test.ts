@@ -2,7 +2,6 @@ import {
   addFlight,
   asksStay,
   capacityText,
-  droppedPicks,
   droppedText,
   editFlight,
   editTrip,
@@ -14,7 +13,7 @@ import {
   lostPicks,
   moveDeparture,
   type NewTrip,
-  picksOf,
+  pauseProblem,
   readForm,
   recap,
   removeFlight,
@@ -31,6 +30,12 @@ const PLACES: Record<string, string> = {
   SFO: "San Francisco",
   VIE: "Vienna",
   LHR: "London",
+  MUN: "Maturín",
+  SAN: "San Diego",
+  NEW: "New Orleans",
+  BAR: "Qionghai",
+  JFK: "New York",
+  BCN: "Barcelona",
 };
 const place = (code: string) => PLACES[code] ?? null;
 const munich = (change: Partial<NewTrip> = {}): NewTrip => ({
@@ -65,7 +70,29 @@ describe("editing", () => {
     expect(editTrip(first, { destination: "VIE" }, place).city).toBe("Vienna");
     const own = editTrip(first, { city: "Dachau" }, place);
     expect(editTrip(own, { destination: "VIE" }, place).city).toBe("Dachau");
-    expect(editTrip(first, { destination: "XXX" }, place).city).toBe("Munich");
+    expect(editTrip(first, { destination: "XXX" }, place).city).toBe("");
+    expect(editTrip(editTrip(own, { city: "" }, place), { destination: "VIE" }, place).city).toBe("Vienna");
+  });
+
+  it.each([
+    ["Munich", "MUC"],
+    ["San Francisco", "SFO"],
+    ["New York", "JFK"],
+    ["Barcelona", "BCN"],
+  ])("isn't misled by the airports on the way to %s", (typed, code) => {
+    let trip = emptyTrip(TODAY);
+    for (let end = 1; end <= typed.length; end += 1)
+      trip = editTrip(trip, { destination: typed.slice(0, end).toUpperCase() }, place);
+    expect(editTrip(trip, { destination: code }, place).city).toBe(typed);
+  });
+
+  it("keeps a draft's own name and its hidden hotel wishes, until it goes elsewhere", () => {
+    const trip = munich({ name: "Oktoberfest", roomTypes: ["Suite"], views: ["City"] });
+    expect(tripPayload(editTrip(trip, { adults: "3" }, place), place)).toMatchObject({
+      name: "Oktoberfest",
+      hotel_prefs: { preferred_room_types: ["Suite"], preferred_views: ["City"] },
+    });
+    expect(tripPayload(editTrip(trip, { destination: "VIE" }, place), place).name).toBe("Vienna");
   });
 
   it("keeps the trip's length when the first day passes the last", () => {
@@ -280,16 +307,16 @@ describe("back into the form", () => {
     ["its own stay", munich({ checkIn: "2027-09-19" })],
     ["a tour", tour()],
   ])("comes back as it was sent: %s", (_, trip) => {
-    expect(tripPayload(formOf(saved(trip), TODAY), place)).toEqual(
+    expect(tripPayload(formOf(saved(trip), TODAY, place), place)).toEqual(
       tripPayload(trip, place),
     );
   });
 
   it("reads the other kinds and what is missing", () => {
     const bare = { adults: 1, origin_airport: "SFO", destination_code: "MUC", depart_date: "2027-09-18" };
-    const oneWay = formOf({ ...bare, return_date: null } as never, TODAY);
+    const oneWay = formOf({ ...bare, return_date: null } as never, TODAY, place);
     expect(oneWay).toMatchObject({ kind: "one_way", back: "2027-09-26", rooms: "1", cabin: "economy" });
-    expect(formOf({ ...bare, track_flights: false } as never, TODAY)).toMatchObject({ kind: "hotel", origin: "" });
+    expect(formOf({ ...bare, track_flights: false } as never, TODAY, place)).toMatchObject({ kind: "hotel", origin: "" });
   });
 
   it("keeps a form on the device, and refuses what isn't one", () => {
@@ -349,18 +376,9 @@ describe("the itinerary card", () => {
 });
 
 describe("what an edit or a check let go", () => {
-  const before = { flights: ["LH459", "LH458"], hotel: "Platzl Hotel" };
-  it("names it, and only it", () => {
-    expect(droppedPicks(before, before)).toBeNull();
-    expect(droppedPicks(before, { flights: ["LH458"], hotel: "Platzl Hotel" })).toEqual({ flights: ["LH459"], hotel: null });
-    const all = droppedPicks(before, { flights: [], hotel: null });
-    expect(all && droppedText(all)).toBe("LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.");
-    expect(droppedText({ flights: [], hotel: "Platzl Hotel" })).toContain("Platzl Hotel doesn't fit");
-  });
-
-  it("reads the picks from the trip", () => {
-    expect(picksOf({ legs: [{ picked_key: "k", picked_label: "LH459" }, { picked_key: "j" }, {}], picked_hotel: null } as never)).toEqual({ flights: ["LH459", "j"], hotel: null });
-    expect(picksOf({} as never)).toEqual({ flights: [], hotel: null });
+  it("names it", () => {
+    expect(droppedText(["LH459", "LH458", "Platzl Hotel"])).toBe("LH459, LH458 and Platzl Hotel don't fit your changes. Choose again below, or use the cheapest we found.");
+    expect(droppedText(["Platzl Hotel"])).toContain("Platzl Hotel doesn't fit");
   });
 
   it("finds the picks the last check no longer has", () => {
@@ -382,9 +400,19 @@ it("says when the review ends", () => {
 });
 
 it("says why there is no room", () => {
-  expect(capacityText(1, true)).toContain("Your trial includes one active trip.");
-  expect(capacityText(1, false)).toContain("Your plan includes one");
-  expect(capacityText(2, false)).toContain("Both active trips");
-  expect(capacityText(3, false)).toContain("All three active trips");
-  expect(capacityText(4, false)).toContain("All 4 active trips");
+  const full = (active: number, trial = false) => capacityText(active, { trial, allowed: active }, "No.");
+  expect(full(1, true)).toContain("Your trial includes one active trip.");
+  expect(full(1)).toContain("Your plan includes one");
+  expect(full(2)).toContain("Both active trips");
+  expect(full(3)).toContain("All three active trips");
+  expect(full(4)).toContain("All 4 active trips");
+  // Places left, or nobody knows: the server's own reason.
+  expect(capacityText(1, { trial: false, allowed: 3 }, "Too many checks a day.")).toBe("Too many checks a day.");
+  expect(capacityText(1, null, "Full.")).toBe("Full.");
+});
+
+it("says a trip is still tracked only when the server said no", () => {
+  expect(pauseProblem("Full.", "Lisbon", 400)).toBe("Full. Lisbon is still tracked.");
+  for (const status of [500, null])
+    expect(pauseProblem("Down.", "Lisbon", status)).toBe("Down. We don't know if Lisbon was paused. Try again to be sure.");
 });

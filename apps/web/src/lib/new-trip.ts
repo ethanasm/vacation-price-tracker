@@ -59,6 +59,8 @@ export interface NewTrip {
   rooms: string;
   hotel: boolean;
   city: string;
+  /** Typed by hand, so it no longer goes with the destination. */
+  ownCity: boolean;
   stars: number | null;
   /** The hotel's nights: a flight can land a day after it leaves. */
   checkIn: string;
@@ -68,6 +70,11 @@ export interface NewTrip {
   airlines: string[];
   basicFares: boolean;
   agencyFares: boolean;
+  /** What the draft is called, until its places change. Empty: named after them. */
+  name: string;
+  /** Kept as they came: only a draft from elsewhere has any, and the form doesn't show them. */
+  roomTypes: string[];
+  views: string[];
 }
 
 /** An eight-night trip six weeks out, with everything else still to be chosen. */
@@ -88,6 +95,7 @@ export function emptyTrip(today: string): NewTrip {
     rooms: "1",
     hotel: true,
     city: "",
+    ownCity: false,
     stars: null,
     checkIn: depart,
     checkOut: addDays(depart, 8),
@@ -96,6 +104,9 @@ export function emptyTrip(today: string): NewTrip {
     airlines: [],
     basicFares: false,
     agencyFares: false,
+    name: "",
+    roomTypes: [],
+    views: [],
   };
 }
 
@@ -148,13 +159,12 @@ export function editTrip(
   placeOf: PlaceOf,
 ): NewTrip {
   const next = { ...trip, ...change };
-  const before = stayAirport(trip);
   const now = stayAirport(next);
-  if (now !== before && change.city === undefined) {
-    const old = placeOf(before) ?? "";
-    if (trip.city === "" || trip.city === old)
-      next.city = placeOf(now) ?? trip.city;
-  }
+  // Letter by letter, "Mun" is an airport too. So what matters is who filled the city in, not what it says.
+  if (change.city !== undefined) next.ownCity = change.city.trim() !== "";
+  else if (now !== stayAirport(trip) && !trip.ownCity)
+    next.city = placeOf(now) ?? "";
+  if (tripName(next, placeOf) !== tripName(trip, placeOf)) next.name = "";
   if (change.depart && isDay(change.depart) && isDay(trip.depart)) {
     // The trip keeps its length when its first day moves past its last.
     if (isDay(next.back) && next.back <= next.depart)
@@ -411,7 +421,7 @@ export function tripPayload(trip: NewTrip, placeOf: PlaceOf): TripCreate {
       ? ANYWHERE[1]
       : ANYWHERE[0];
   return {
-    name: tripName(trip, placeOf),
+    name: trip.name || tripName(trip, placeOf),
     origin_airport: origin,
     destination_code: legs?.[0].destination ?? trip.destination,
     is_round_trip: round,
@@ -436,6 +446,8 @@ export function tripPayload(trip: NewTrip, placeOf: PlaceOf): TripCreate {
           city: trip.city.trim(),
           room_selection_mode: "cheapest",
           min_star_rating: trip.stars,
+          preferred_room_types: trip.roomTypes,
+          preferred_views: trip.views,
           check_in: ownStay(trip) ? trip.checkIn : null,
           check_out: ownStay(trip) ? trip.checkOut : null,
         }
@@ -489,8 +501,13 @@ type SavedTrip = Pick<
   hotel_prefs?: Partial<Schemas["HotelPrefs"]> | null;
 };
 
-/** The form for a saved trip, as it was filled in. */
-export function formOf(trip: SavedTrip, today: string): NewTrip {
+/** The form for a saved trip, as it was filled in. `name` is the draft's own. */
+export function formOf(
+  trip: SavedTrip,
+  today: string,
+  placeOf: PlaceOf,
+  name = "",
+): NewTrip {
   const legs = trip.legs ?? [];
   const { flight_prefs: fares, hotel_prefs: stay } = trip;
   const [out, home] = legs;
@@ -503,8 +520,12 @@ export function formOf(trip: SavedTrip, today: string): NewTrip {
   else if (legs.length > 1 && !plain) kind = "multi_city";
   else if (!trip.return_date) kind = "one_way";
   const empty = emptyTrip(today);
+  const city = stay?.city ?? "";
   return {
     ...empty,
+    name,
+    roomTypes: stay?.preferred_room_types ?? [],
+    views: stay?.preferred_views ?? [],
     kind,
     origin: kind === "hotel" ? "" : trip.origin_airport,
     destination: trip.destination_code,
@@ -521,7 +542,8 @@ export function formOf(trip: SavedTrip, today: string): NewTrip {
     adults: String(trip.adults),
     rooms: String(stay?.rooms ?? 1),
     hotel: trip.track_hotels !== false,
-    city: stay?.city ?? "",
+    city,
+    ownCity: city !== "" && city !== placeOf(legs[0]?.destination ?? trip.destination_code),
     stars: stay?.min_star_rating ?? null,
     checkIn: stay?.check_in ?? trip.depart_date,
     checkOut: stay?.check_out ?? trip.return_date ?? "",
@@ -669,39 +691,8 @@ export interface LostPick {
   text: string;
 }
 
-/** The picks that were there before an edit and are gone from the trip after it. */
-export interface PicksBefore {
-  flights: string[];
-  hotel: string | null;
-}
-
-export function picksOf(trip: Pick<TripDetail, "legs" | "picked_hotel">): PicksBefore {
-  return {
-    flights: (trip.legs ?? []).flatMap((leg) =>
-      leg.picked_key ? [leg.picked_label ?? leg.picked_key] : [],
-    ),
-    hotel: trip.picked_hotel?.name ?? null,
-  };
-}
-
-/** What an edit let go: named, so the cheapest never takes its place unseen. */
-export function droppedPicks(
-  before: PicksBefore,
-  after: PicksBefore,
-): PicksBefore | null {
-  const left = [...after.flights];
-  const flights = before.flights.filter((label) => {
-    const at = left.indexOf(label);
-    if (at >= 0) left.splice(at, 1);
-    return at < 0;
-  });
-  const hotel = before.hotel && !after.hotel ? before.hotel : null;
-  return flights.length > 0 || hotel ? { flights, hotel } : null;
-}
-
-/** "Your new dates or route don't have Lufthansa LH 459 or Platzl Hotel." */
-export function droppedText(dropped: PicksBefore): string {
-  const names = [...dropped.flights, ...(dropped.hotel ? [dropped.hotel] : [])];
+/** "LH 459 and Platzl Hotel don't fit your changes. …": named, so the cheapest never takes a pick's place unseen. */
+export function droppedText(names: readonly string[]): string {
   const list =
     names.length > 1
       ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
@@ -750,15 +741,33 @@ export function expiryText(expires: string, now: Date, timeZone?: string): strin
   return `Saved for review until ${when}.`;
 }
 
-/** Why there is no room, before the list of trips to pause. */
-export function capacityText(active: number, trial: boolean): string {
+/**
+ * Why there is no room, before the list of trips to pause. The plan's places are not the only
+ * limit: with one of them free (or the plan unknown) the server's own words say what it was.
+ */
+export function capacityText(
+  active: number,
+  plan: { trial: boolean; allowed: number } | null,
+  said: string,
+): string {
+  if (!plan || active < plan.allowed) return said;
   const full =
     active === 1
-      ? trial
+      ? plan.trial
         ? "Your trial includes one active trip."
         : "Your plan includes one active trip."
       : active === 2
         ? "Both active trips are in use."
         : `All ${active === 3 ? "three" : active} active trips are in use.`;
   return `${full} Pause one to continue. Its history and your current choices will stay here.`;
+}
+
+/**
+ * What to say when pausing `name` for another trip went wrong. Only an answer from the server
+ * (`status`) is proof that nothing was saved: without one, the save may have gone through.
+ */
+export function pauseProblem(why: string, name: string, status: number | null): string {
+  return status !== null && status >= 400 && status < 500
+    ? `${why} ${name} is still tracked.`
+    : `${why} We don't know if ${name} was paused. Try again to be sure.`;
 }

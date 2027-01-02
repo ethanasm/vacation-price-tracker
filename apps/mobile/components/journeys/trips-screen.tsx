@@ -32,7 +32,7 @@ import {
   RefreshCw,
 } from '@/lib/icons';
 import { refreshErrorCopy } from '@/lib/limits';
-import { isStarted } from '@/lib/new-trip';
+import { isStarted, pauseProblem } from '@/lib/new-trip';
 import { formatMoney, nothingLeftToTrack } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import { alertFollows, trackingOf } from '@/lib/trip-board';
@@ -122,6 +122,9 @@ export function TripsHome(): React.JSX.Element {
     setSheet((was) => was && { ...was, open: false });
     if (then) setTimeout(then, MODAL_CLOSE_MS);
   };
+  /** What the server said there is no room for. */
+  const [full, setFull] = React.useState('');
+  const saving = React.useRef(false);
   const swap = (kind: Kind) => setSheet((was) => was && { ...was, kind });
   const [wrong, setWrong] = React.useState<string | null>(null);
 
@@ -141,21 +144,30 @@ export function TripsHome(): React.JSX.Element {
 
   /** Pausing another trip for this one is a single save on the server: both happen or neither. */
   const track = async (trip: TripSummary, on: boolean, pause?: TripSummary): Promise<string | null> => {
+    let paused = false;
+    saving.current = true;
     try {
-      await api.updateTripStatus(trip.id, on ? 'active' : 'paused', pause?.id);
+      paused = await api.updateTripStatus(trip.id, on ? 'active' : 'paused', pause?.id);
     } catch (error) {
       if (error instanceof ApiError && error.pausingHelps && !pause) {
+        setFull(problemText(error));
         swap('full');
         return null;
       }
       const why = problemText(error);
-      if (pause) return `${why} ${pause.name} is still tracked.`;
+      if (pause) {
+        // Without an answer, the list shows what was saved.
+        void invalidateTripLists(queryClient);
+        return pauseProblem(why, pause.name, error instanceof ApiError ? error.status : null);
+      }
       close();
       say(why);
       return why;
+    } finally {
+      saving.current = false;
     }
     close();
-    say(on ? `Tracking ${trip.name}${pause ? `. ${pause.name} is paused.` : ''}` : 'Tracking paused');
+    say(on ? `Tracking ${trip.name}${pause && paused ? `. ${pause.name} is paused.` : ''}` : 'Tracking paused');
     void invalidateTrip(queryClient, trip.id);
     if (pause) void invalidateTrip(queryClient, pause.id);
     return null;
@@ -328,7 +340,10 @@ export function TripsHome(): React.JSX.Element {
       <Sheet
         title={sheet ? (sheet.kind === 'menu' ? sheet.trip.name : TITLES[sheet.kind]) : ''}
         open={sheet?.open === true}
-        onClose={() => close()}
+        onClose={() => {
+          // What is being saved goes on, so its answer needs somewhere to be read.
+          if (!saving.current) close();
+        }}
       >
         {sheet?.kind === 'menu' && picked ? (
           <Menu
@@ -374,7 +389,7 @@ export function TripsHome(): React.JSX.Element {
           </>
         ) : null}
         {sheet?.kind === 'full' && picked ? (
-          <Capacity onPause={(pause) => track(picked, true, pause)} onClose={() => close()} />
+          <Capacity why={full} onPause={(pause) => track(picked, true, pause)} onClose={() => close()} />
         ) : null}
         {wrong && (sheet?.kind === 'rename' || sheet?.kind === 'delete') ? (
           <T size={15} weight={700} c="stop" accessibilityLiveRegion="polite" style={styles.wrong}>

@@ -30,5 +30,8 @@ class TripDraft(SQLModel, table=True):
     searched_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     #: The check asked for then never started.
     start_failed: bool = Field(default=False, nullable=False)
+    #: Picks an edit let go: ``{"position": 0, "label": "Lufthansa 459"}``, or position None for the hotel.
+    #: The trip can't be tracked until each is answered for (``services.trip_drafts.undecided``).
+    dropped_picks: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, index=True))

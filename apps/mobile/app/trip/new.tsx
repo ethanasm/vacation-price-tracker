@@ -114,9 +114,13 @@ export default function NewTripRoute(): React.JSX.Element | null {
   const { known, journeysV2 } = useFeatures();
   if (from === 'chat') return <NewTripForm />;
   if (!known) return null;
-  if (!journeysV2) return <NewTripForm />;
-  const mode = asked.draft ? 'draft' : asked.continue ? 'continue' : 'new';
-  return <NewTripScreen key={mode} mode={mode} />;
+  return <ChosenForm journeysV2={journeysV2} mode={asked.draft ? 'draft' : asked.continue ? 'continue' : 'new'} />;
+}
+
+/** A switch that changes while someone is typing waits for the next visit. */
+function ChosenForm({ mode, ...now }: { journeysV2: boolean; mode: 'draft' | 'continue' | 'new' }): React.JSX.Element {
+  const [journeysV2] = React.useState(now.journeysV2);
+  return journeysV2 ? <NewTripScreen key={mode} mode={mode} /> : <NewTripForm />;
 }
 
 function NewTripForm(): React.JSX.Element {

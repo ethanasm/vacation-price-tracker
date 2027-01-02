@@ -37,8 +37,6 @@ import {
   MAX_FLIGHTS,
   moveDeparture,
   type NewTrip,
-  type PicksBefore,
-  picksOf,
   recap,
   removeFlight,
   switchKind,
@@ -81,7 +79,6 @@ export type FormMode = 'new' | 'continue' | 'draft';
 interface Opened {
   form: NewTrip;
   draft: TripDraft | null;
-  picks: PicksBefore | null;
 }
 
 type Start =
@@ -120,15 +117,15 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
         }
         const edits = kept !== null && kept.draftId === (draft?.trip_id ?? null);
         if (!draft || (kept && !edits && mode === 'continue')) {
-          settle({ kind: 'open', form: kept?.form ?? emptyTrip(today), draft: null, picks: null });
+          settle({ kind: 'open', form: kept?.form ?? emptyTrip(today), draft: null });
           return;
         }
         const { trip } = await api.getTrip(draft.trip_id);
-        settle({ kind: 'open', form: kept && edits ? kept.form : formOf(trip, today), draft, picks: picksOf(trip) });
+        settle({ kind: 'open', form: kept && edits ? kept.form : formOf(trip, today, placeFor, draft.name), draft });
       } catch (error) {
         // A form kept here doesn't need the server to be filled in.
         if (kept && mode === 'continue' && !kept.draftId)
-          settle({ kind: 'open', form: kept.form, draft: null, picks: null });
+          settle({ kind: 'open', form: kept.form, draft: null });
         else settle({ kind: 'failed', why: problemText(error) });
       }
     })();
@@ -159,7 +156,7 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
         <ContinueAsk
           draft={start.draft}
           form={start.form}
-          onNew={() => setStart({ kind: 'open', form: emptyTrip(todayIso()), draft: null, picks: null })}
+          onNew={() => setStart({ kind: 'open', form: emptyTrip(todayIso()), draft: null })}
         />
       ) : null}
     </Page>
@@ -243,7 +240,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const today = todayIso();
   const latest = addDays(today, HORIZON_DAYS);
   const [form, setForm] = React.useState(opened.form);
-  const { draft, picks } = opened;
+  const { draft } = opened;
   const [airline, setAirline] = React.useState('');
   const [more, setMore] = React.useState(false);
   const [shown, setShown] = React.useState<string | null>(null);
@@ -288,18 +285,17 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
     setSending(true);
     try {
       const payload = tripPayload(trip, placeFor);
-      let id = draft?.trip_id;
+      let saved = false;
       if (draft) {
         try {
           await api.drafts.update(draft.trip_id, payload);
+          saved = true;
         } catch (error) {
           // It ended while it was being edited. What is on screen is enough to start again.
           if (!over(error)) throw error;
-          id = undefined;
         }
       }
-      if (!id) id = (await api.drafts.create({ ...payload, source: 'vpt' })).trip_id;
-      await formStore.savePicksBefore(userId, id, picks);
+      if (!saved) await api.drafts.create({ ...payload, source: 'vpt' });
       await formStore.saveForm(userId, null);
       router.dismissTo('/trip/review');
     } catch (error) {

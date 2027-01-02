@@ -124,7 +124,7 @@ from app.services.temporal import (
     trip_workflow_ids,
 )
 from app.services.ticket_fares import FARE_SETTINGS
-from app.services.trip_drafts import NOT_A_DRAFT
+from app.services.trip_drafts import NOT_A_DRAFT, answer
 from app.services.trip_legs import (
     LegSpec,
     LegSync,
@@ -1260,8 +1260,10 @@ async def update_trip_status(
     db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """Pause or resume trip tracking."""
+    """Pause or resume trip tracking. ``meta.paused_trip_id`` names the trip that is paused in its place."""
     user_id = uuid.UUID(current_user.id)
+    # Before the trip is read: two resumes at once must not each pause a trip.
+    await accounts.hold_owner(db, user_id)
     result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_id))
     trip = result.scalars().first()
     if not trip:
@@ -1271,7 +1273,6 @@ async def update_trip_status(
 
     room = None
     if payload.status == TripStatus.ACTIVE and trip.status not in accounts.CHECKED:
-        await accounts.hold_owner(db, user_id)
         room = await capacity.measure(db, user_id)
         if payload.pause_trip_id is not None and payload.pause_trip_id != trip.id:
             await _pause_for_room(db, user_id, payload.pause_trip_id)
@@ -1291,7 +1292,9 @@ async def update_trip_status(
         trip, latest_snapshot, exclusions, alert_rule=rules.get(trip.id), hotel_prefs=hotel_prefs
     )
     await add_receipts(db, user_id, [(trip, latest_snapshot, shown)], datetime.now(UTC))
-    return APIResponse(data=shown)
+    asked = await db.get(Trip, payload.pause_trip_id) if payload.pause_trip_id else None
+    replaced = asked is not None and asked.user_id == user_id and asked.status == TripStatus.PAUSED
+    return APIResponse(data=shown, meta={"paused_trip_id": str(asked.id)} if asked and replaced else None)
 
 
 @router.post("/v1/trips/{trip_id}/refresh", response_model=APIResponse[RefreshStartResponse])
@@ -1553,6 +1556,7 @@ async def pick_hotel(
     if await _find_purchase(db, trip.id, "hotel") is not None:
         raise ConflictError("This trip's hotel is already booked.")
     room = await capacity.measure(db, trip.user_id)
+    await answer(db, trip.id, None)
     if payload.key is None:
         await _clear_hotel_pick(db, trip.id)
     else:

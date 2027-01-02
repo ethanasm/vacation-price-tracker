@@ -105,7 +105,8 @@ export interface ApiClient {
   createTrip(body: TripCreate, idempotencyKey: string): Promise<TripDetail>;
   updateTrip(id: string, body: TripUpdate): Promise<TripDetail>;
   /** With `pauseTripId`, that trip is paused in the same save, or neither changes. */
-  updateTripStatus(id: string, status: 'active' | 'paused', pauseTripId?: string): Promise<TripSummary>;
+  /** Whether `pauseTripId` is paused now. A trip that was tracked already needs no room, and leaves it alone. */
+  updateTripStatus(id: string, status: 'active' | 'paused', pauseTripId?: string): Promise<boolean>;
   deleteTrip(id: string): Promise<void>;
   refreshTrip(id: string): Promise<RefreshStartResponse>;
   /** Checks every tracked trip. */
@@ -135,6 +136,8 @@ export interface ApiClient {
     current(): Promise<TripDraft | null>;
     create(body: DraftCreate): Promise<TripDraft>;
     update(id: string, body: TripCreate): Promise<TripDraft>;
+    /** In place of every pick an edit let go. */
+    useCheapest(id: string): Promise<TripDraft>;
     check(id: string): Promise<TripDraft>;
     discard(id: string): Promise<void>;
     /** With `pauseTripId`, that trip is paused in the same save, or neither changes. */
@@ -364,6 +367,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       create: (body) => draftCall('POST', '', body),
       update: (id, body) => draftCall('PUT', `/${encodeURIComponent(id)}`, body),
       check: (id) => draftCall('POST', `/${encodeURIComponent(id)}/check`),
+      useCheapest: (id) => draftCall('POST', `/${encodeURIComponent(id)}/use-cheapest`),
       discard: async (id) => {
         const path = `/v1/trip-drafts/${encodeURIComponent(id)}`;
         await ensureOk(await request(path, { method: 'DELETE', headers: buildHeaders() }), path);
@@ -422,7 +426,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
           body: JSON.stringify(pauseTripId ? { status, pause_trip_id: pauseTripId } : { status }),
         },
       );
-      return env.data;
+      return pauseTripId !== undefined && env.meta?.paused_trip_id === pauseTripId;
     },
 
     async deleteTrip(id) {
