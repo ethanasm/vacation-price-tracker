@@ -15,7 +15,7 @@ import {
   type ChartView,
 } from '@/lib/aurora';
 import { dayNumber, dayPositions, lowestPoint, withAlertPrice } from '@/lib/chart-scale';
-import { markerLabelPlacement, purchaseMarkerIndex, withPurchaseSlots } from '@/lib/purchases';
+import { formatMoney, markerLabelPlacement, purchaseMarkerIndex, withPurchaseSlots } from '@/lib/purchases';
 
 type RouteInsights = components['schemas']['RouteInsights'];
 
@@ -660,7 +660,7 @@ export function PriceChart({
               <View style={[styles.legendDash, { backgroundColor: c.blue }]} />
             </View>
             <Text style={[styles.legendLabel, { color: c.muted, fontFamily: tokens.font[600] }]}>
-              {`Alert below $${Math.round(alert).toLocaleString('en-US')}`}
+              {`Alert below ${formatMoney(alert)}`}
             </Text>
           </View>
         ) : null}

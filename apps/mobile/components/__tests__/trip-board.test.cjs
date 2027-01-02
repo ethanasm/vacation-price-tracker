@@ -281,6 +281,24 @@ it('saves a typed price alert, and keeps it while prices change', async () => {
   assert.equal(String(calls[0][1].threshold_value), '3550');
 });
 
+it('says why an alert price was refused, and saves the corrected one', async () => {
+  const page = await show();
+  await page.tap('open-alert');
+  for (const [typed, line] of [
+    ['0', /Enter a price above \$0/],
+    ['100000000', /Enter a price up to \$99,999,999/],
+    ['1,850,25', /Enter a price like 185\.25 or 185,25/],
+  ]) {
+    await page.type('alert-price', typed);
+    await page.tap('alert-save');
+    assert.match(page.text('alert-editor'), line);
+  }
+  assert.equal(calls.length, 0);
+  await page.type('alert-price', '185,25');
+  await page.tap('alert-save');
+  assert.equal(Number(calls[0][1].threshold_value), 185.25);
+});
+
 it('adds up the breakdown', async () => {
   const page = await show();
   await page.tap('open-bill');
@@ -288,6 +306,12 @@ it('adds up the breakdown', async () => {
   assert.match(sheet, /Round-trip flights \$1,820/);
   assert.match(sheet, /Hotel · 7 nights \$1,850/);
   assert.match(sheet, /Tracked price \$3,670/);
+});
+
+it('keeps the cents of the target in the price history', async () => {
+  const page = await show({ target: 3600.25 });
+  await page.tap('open-history');
+  assert.match(page.text('trip-sheet'), /Your target \$3,600\.25/);
 });
 
 it('reads each day of the price history by adjusting the slider', async () => {

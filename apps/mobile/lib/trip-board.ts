@@ -3,7 +3,7 @@
  * rows and the comparison lists. Pure. Port of apps/web/src/lib/trip-board.ts;
  * keep the two in step.
  */
-import { type AlertPrices, alertGap, type PriceAlert } from './alert-line';
+import { type AlertPrices, alertGap, type PriceAlert, startUpper } from './alert-line';
 import { arrivalDays, buildChartSeries, durationLabel, formatMoneyString, type HotelOffer, type PriceSnapshot } from './aurora';
 import { dayNumber } from './chart-scale';
 import {
@@ -20,6 +20,7 @@ import {
   type TripTicketOut,
 } from './leg-board';
 import { formatShortDate } from './pair-verdict';
+import { formatMoney } from './typed-price';
 
 /** '$1,820', or a dash when there is no price. */
 export function formatPrice(price: number | string | null): string {
@@ -255,9 +256,8 @@ export function alertStatus(
         ? prices.hotel
         : prices.total;
   const off = Math.round(Math.abs((price ?? 0) - target));
-  if (off === 0)
-    return lead ? `${lead}at target` : 'At target';
-  return `${lead}${formatPrice(off)} ${gap.reached ? 'below' : 'above'} ${formatPrice(target)} target`;
+  if (off === 0) return startUpper(`${lead}${gap.reached ? 'at' : `just above ${formatMoney(target)}`} target`);
+  return `${lead}${formatPrice(off)} ${gap.reached ? 'below' : 'above'} ${formatMoney(target)} target`;
 }
 
 /** Under the tracked price in the breakdown: what the alert is doing with it. */

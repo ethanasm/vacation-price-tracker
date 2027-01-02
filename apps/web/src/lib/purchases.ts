@@ -10,7 +10,9 @@ import type { CancellationUpdate, Purchase, PurchaseCreate, PurchaseKind } from 
 import { dayNumber } from "@/lib/chart-scale";
 import { formatDayLabel } from "@/lib/price-history";
 import type { Tracking } from "@/lib/trip-board";
-import { plainPrice } from "@/lib/typed-price";
+import { formatMoney, plainPrice } from "@/lib/typed-price";
+
+export { formatMoney };
 
 /** Copy shared with mobile; keep identical. */
 export const PURCHASE_COPY = {
@@ -49,20 +51,6 @@ function toNumber(value: number | string | null | undefined): number | null {
   if (value === null || value === undefined) return null;
   const n = typeof value === "number" ? value : Number.parseFloat(value);
   return Number.isFinite(n) ? n : null;
-}
-
-/** `$1,488` when whole, `$1,488.50` otherwise. */
-export function formatMoney(value: number | string): string {
-  const n = toNumber(value);
-  if (n === null) return "—";
-  const cents = Math.round(n * 100);
-  const digits = cents % 100 === 0 ? 0 : 2;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(cents / 100);
 }
 
 /** `Flights bought Dec 10 · $512 · UA1809 / UA1810` */

@@ -54,6 +54,7 @@ import { api, ApiError } from "@/lib/api";
 import { refreshErrorCopy } from "@/lib/limits";
 import { localDayKey } from "@/lib/local-day";
 import { formatPrice, formatShortDate, formatLocalShortDate, formatDuration, formatFlightTime, renderStars, getAirlineName } from "@/lib/format";
+import { formatMoney } from "@/lib/typed-price";
 import type { ApiFlightItinerary, ApiFlightSegment } from "@/lib/api";
 import { useSSEContextOptional } from "@/lib/sse-provider";
 import { useFeatures } from "@/context/FeaturesContext";
@@ -459,7 +460,7 @@ function ChartLegend({
       {alert !== null && (
         <span>
           <i className={styles.legendAlert} aria-hidden="true" />
-          Alert below {formatPrice(alert)}
+          Alert below {formatMoney(alert)}
         </span>
       )}
       {view === "flight" && showRoute && (

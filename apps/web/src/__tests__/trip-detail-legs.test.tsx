@@ -810,9 +810,9 @@ describe("naming the flights and reading the chart", () => {
   });
 
   test("only names a far alert price, and links nothing when every day was checked", async () => {
-    const far = { ...PICKED, notification_prefs: { ...PICKED.notification_prefs, threshold_value: "500.00" } };
+    const far = { ...PICKED, notification_prefs: { ...PICKED.notification_prefs, threshold_value: "500.50" } };
     await show(far, [snap("07", "k2", "1446"), snap("06", "k2", "1500")]);
-    expect(screen.getByTestId("chart-legend")).toHaveTextContent("Alert below $500");
+    expect(screen.getByTestId("chart-legend")).toHaveTextContent("Alert below $500.50");
     expect(screen.queryByTestId("chart-alert")).not.toBeInTheDocument();
     expect(screen.queryByTestId("chart-gap-link")).not.toBeInTheDocument();
   });

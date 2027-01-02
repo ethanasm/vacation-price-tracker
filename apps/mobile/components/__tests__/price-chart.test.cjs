@@ -407,9 +407,9 @@ describe('PriceChart (scale, gaps, lowest and alert price)', () => {
     const near = render(make({ alert: 15000 }));
     assert.equal(near.root.findAllByProps({ testID: 'chart-alert-line' }).length > 0, true);
     assert.ok(texts(near).includes('Alert below $15,000'));
-    const far = render(make({ alert: 5000 }));
+    const far = render(make({ alert: 5000.5 }));
     assert.equal(far.root.findAllByProps({ testID: 'chart-alert-line' }).length, 0);
-    assert.ok(texts(far).includes('Alert below $5,000'));
+    assert.ok(texts(far).includes('Alert below $5,000.50'));
   });
 
   it('a day without a total, and a Now without one, plot nothing', () => {

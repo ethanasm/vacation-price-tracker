@@ -1,5 +1,5 @@
 /**
- * A price someone typed, as a number. Pure. The mobile app keeps a copy (apps/mobile/lib/typed-price.ts); keep the two in step.
+ * A price someone typed, as a number, and one shown to the cent. Pure. The mobile app keeps a copy (apps/mobile/lib/typed-price.ts); keep the two in step.
  */
 
 /**
@@ -17,4 +17,18 @@ export function plainPrice(text: string): string {
 export function readPrice(text: string): number | null {
   const plain = plainPrice(text);
   return /^\d+(\.\d{1,2})?$/.test(plain) ? Number(plain) : null;
+}
+
+/** `$1,488` when whole, `$1,488.50` otherwise. */
+export function formatMoney(value: number | string): string {
+  const n = typeof value === "number" ? value : Number.parseFloat(value);
+  if (!Number.isFinite(n)) return "—";
+  const cents = Math.round(n * 100);
+  const digits = cents % 100 === 0 ? 0 : 2;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(cents / 100);
 }
