@@ -14,7 +14,7 @@ relevant one before working in an app:**
 - [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) — FastAPI backend (owns the DB,
   SearchApi client, LLM/MCP tools, **`POST /v1/admin/sql`**, auth/CORS/CSRF).
 - [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) — Temporal workflows
-  (PriceCheck/RefreshAll/Optimizer, post-fetch filtering).
+  (PriceCheck/RefreshAll, post-fetch filtering).
 - [`apps/mobile/CLAUDE.md`](apps/mobile/CLAUDE.md) — Expo app (Expo Router screens,
   REST/JWT auth bridge, Aurora design tokens, Maestro e2e flows, `apps/mobile/lib/**`-scoped
   coverage gate).
@@ -147,7 +147,7 @@ stack, copy `.env.prod.example` to `.env.prod` (see Deployment).
 `LANGFUSE_*` (LLM/MCP tracing).
 
 **Feature flags:** boolean feature gates (`email_notifications`,
-`push_notifications`, `beta_optimizer`, `multi_city_trips`, `spaced_checks`, `hotel_cancellation_reminders`,
+`push_notifications`, `multi_city_trips`, `spaced_checks`, `hotel_cancellation_reminders`,
 `compare_weeks`, `trip_receipt`, `trip_detail_v2`, `journeys_v2`) live in the DB
 `feature_flags` table (`app/core/feature_flags.py`), seeded on startup (all
 disabled except `multi_city_trips`, which seeds on) and toggled at runtime (no
@@ -309,7 +309,8 @@ curl -sS -X POST "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabul
 - **Phase 1 (MVP):** Dashboard with manual refresh, Google OAuth, trip CRUD.
 - **Phase 2:** Chat interface with Groq LLM and MCP tool integration.
 - **Phase 3:** Daily scheduled tracking, email notifications, pause/unpause.
-- **Phase 4:** Flexible date optimizer (not built).
+- **Phase 4:** Best Week Finder and Nearby Dates (`compare_weeks`), which took the place of
+  the planned flexible date optimizer.
 
 Detailed phase checklists live in the knowledge vault
 (`brain/projects/vacation-price-tracker/plans/project-plan.md`).
@@ -447,7 +448,7 @@ minutes instead of polling for thirty.
 feat(api): add trip creation endpoint
 fix(worker): handle missing flight data in PriceCheckWorkflow
 refactor(web): migrate dashboard to server components
-docs: add flexible date optimizer design
+docs: add best week finder design
 chore: update Docker Compose for Redis
 ```
 

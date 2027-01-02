@@ -108,6 +108,6 @@ async def test_full_auth_flow(real_app, real_db):
 - Add integration tests for Temporal workflows
 - Test actual workflow execution
 
-**Phase 4 (Optimizer):**
+**Phase 4:**
 - Add E2E tests for multi-step user flows
 - Playwright for browser testing (optional)
