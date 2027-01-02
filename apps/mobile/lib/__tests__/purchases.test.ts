@@ -4,11 +4,11 @@ import type { ChartPoint } from '../aurora';
 import type { Purchase } from '../api/client';
 import { ApiError, NetworkError } from '../api/errors';
 import {
-  BOUGHT_COPY,
   MARK_COPY,
   MARK_FAILED_TITLE,
   MARKED_MESSAGE,
   UNDO_FAILED_TITLE,
+  undoLine,
   UNDONE_MESSAGE,
   PURCHASE_MIN_DATE,
   boughtChip,
@@ -444,7 +444,8 @@ describe("the redesigned trip page's words", () => {
     assert.equal(marksLine(['flight']), 'No booking is made. Flights stay tracked.');
     assert.equal(marksLine(['hotel']), 'No booking is made. The hotel stays tracked.');
     assert.equal(marksLine([]), 'No booking is made. Price checks stop for this trip.');
-    assert.match(BOUGHT_COPY.hotel.undo, /any cancellation reminders/);
+    assert.match(undoLine('hotel', 'on'), /any cancellation reminders\. Price checks resume\./);
+    assert.match(undoLine('flight', 'paused'), /This trip stays paused\./);
   });
 
   it('sends the deadline with the hotel', () => {

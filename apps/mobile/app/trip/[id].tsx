@@ -29,6 +29,7 @@ import { MAX_TEXT_SCALE, useLargeText } from '@/lib/layout/text-size';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import type { WidthClass } from '@/lib/layout/width-class';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
+import type { PurchaseRequest, SideForSale } from '@/components/trip-detail/purchase-sheet';
 import { TripBoard } from '@/components/trip-detail/trip-board';
 import { Button } from '@/components/aurora/button';
 import { Pictogram } from '@/components/aurora/pictogram';
@@ -441,6 +442,13 @@ function TripDetailBody({
       }
     },
   });
+  const [purchaseRequest, setPurchaseRequest] = React.useState<PurchaseRequest | null>(null);
+  /** The trip as the server has it now, for the purchase sheet. Null when it can't be read. */
+  const reloadTrip = async (): Promise<TripDetail | null> => {
+    await refetchPurchases();
+    const read = queryClient.getQueryState<TripDetailResponse>(['trip', trip.id]);
+    return read?.status === 'success' && !read.isInvalidated ? (read.data?.trip ?? null) : null;
+  };
   const undoPurchase = useMutation({
     mutationFn: (purchase: Purchase) => api.undoPurchase(trip.id, purchase.id),
     onSuccess: (_data, purchase) => confirmPurchaseChange(UNDONE_MESSAGE[purchase.kind]),
@@ -606,18 +614,23 @@ function TripDetailBody({
   // The sellers are asked for the flights and hotel the server has, so not while a pick is being saved or priced.
   const canBook = (kind: PurchaseKind) => (kind === 'flight' ? !checking : !hotelPick.isPending);
   const hasBook = (kind: PurchaseKind) => (kind === 'flight' ? ticketFlightPrice !== null : selectedHotel !== null);
-  // From the hero's pick, or with what the sellers just opened ask.
+  // The hero's pick and its label; with no pick, the hero's figure for that side.
+  const sideForSale = (kind: PurchaseKind): SideForSale =>
+    kind === 'flight'
+      ? {
+          name: pickedFlights,
+          price: selectedFlight?.price ?? (lastPicksPrice ? null : flightPrice),
+          offerKey: selectedFlight?.stable_key ?? null,
+        }
+      : {
+          name: selectedHotel?.name ?? null,
+          price: selectedHotel?.price ?? hotelTotal,
+          offerKey: selectedHotel?.stable_key ?? null,
+        };
+  // From that, or with what the sellers just opened ask.
   const openMark = (kind: PurchaseKind, paid?: number) => {
-    const pick = kind === 'flight' ? selectedFlight : selectedHotel;
-    // No pick: the hero's figure for that side ($0 leaves the price blank).
-    const heroPrice = kind === 'flight' ? (lastPicksPrice ? 0 : flightPrice) : hotelTotal;
-    // The label the hero shows for the pick: the flights label or the hotel name.
-    const label = kind === 'flight' ? pickedFlights : (selectedHotel?.name ?? null);
-    setMarkRequest({
-      kind,
-      initial: markPrefill(label, paid ?? pick?.price ?? heroPrice, todayIso()),
-      offerKey: pick?.stable_key ?? null,
-    });
+    const { name, price, offerKey } = sideForSale(kind);
+    setMarkRequest({ kind, initial: markPrefill(name, paid ?? price, todayIso()), offerKey });
   };
 
   const [showAllFlights, setShowAllFlights] = React.useState(false);
@@ -1036,16 +1049,26 @@ function TripDetailBody({
     </Panel>
   );
 
+  // The redesigned page, behind `trip_detail_v2`. It prices by ticket, so a trip the old
+  // combinations list still serves, or one with flights paused, keeps the old one.
+  const showsTripBoard = features.tripDetailV2 && !flightsPaused && (onTicketPath || !trackFlights);
+
   const markSheet = (
     <>
       <BookSheet
         tripId={trip.id}
         kind={bookKind}
         onClose={() => setBookKind(null)}
-        onBooked={(kind, paid) => {
+        onBooked={(kind, paid, listed) => {
           setBookKind(null);
           // iOS drops a sheet presented while another is still fading out.
-          setTimeout(() => openMark(kind, paid), Platform.OS === 'ios' ? SHEET_CLOSE_MS : 0);
+          setTimeout(
+            () =>
+              showsTripBoard
+                ? setPurchaseRequest({ step: 'mark', kind, paid, listed })
+                : openMark(kind, paid),
+            Platform.OS === 'ios' ? SHEET_CLOSE_MS : 0,
+          );
         }}
       />
       <MarkBoughtSheet
@@ -1104,17 +1127,7 @@ function TripDetailBody({
     />
   ) : null;
 
-  // The redesigned page, behind `trip_detail_v2`. It prices by ticket, so a trip the old
-  // combinations list still serves, or one with flights paused, keeps the page below.
-  if (features.tripDetailV2 && !flightsPaused && (onTicketPath || !trackFlights)) {
-    const records = purchases.map((purchase) => (
-      <PurchaseRecord
-        key={purchase.id}
-        purchase={purchase}
-        onUndo={() => undoPurchase.mutate(purchase)}
-        undoing={undoPurchase.isPending}
-      />
-    ));
+  if (showsTripBoard) {
     return (
       <>
         {markSheet}
@@ -1135,24 +1148,15 @@ function TripDetailBody({
           busyLegId={busyLegId}
           busy={{ hotel: hotelPick.isPending, refresh: isRefreshing, remove: removeOffer.isPending }}
           splitNote={splitNote}
-          records={
-            <>
-              {records}
-              {purchaseNoticeLine}
-              {removedNotice ? removedNoticeLine : null}
-            </>
-          }
-          instead={
-            nothingLeft ? (
-              <View style={styles.stack}>
-                {pickPanel}
-                {records}
-                {purchaseNoticeLine}
-              </View>
-            ) : (
-              firstCheck
-            )
-          }
+          allBought={nothingLeft}
+          deadlines={features.cancellationReminders}
+          purchase={purchaseRequest}
+          forSale={{
+            flight: trackFlights ? sideForSale('flight') : undefined,
+            hotel: trackHotels ? sideForSale('hotel') : undefined,
+          }}
+          instead={nothingLeft ? null : firstCheck}
+          removedNote={removedNotice ? removedNoticeLine : null}
           canBook={canBook}
           onPick={(legId, key) => legChange.mutate({ legId, key })}
           onGrouping={(legId, separate) => legChange.mutate({ legId, separate })}
@@ -1160,9 +1164,10 @@ function TripDetailBody({
           onRemoveHotel={(offerKey) => removeOffer.mutate({ kind: 'hotel', offerKey })}
           onSaveAlert={saveAlert}
           onRefresh={onRefresh}
-          dialogOpen={bookKind !== null || markRequest !== null}
+          dialogOpen={bookKind !== null}
           onBook={setBookKind}
-          onMarkBought={(kind) => openMark(kind)}
+          onPurchase={setPurchaseRequest}
+          onReload={reloadTrip}
         />
       </>
     );

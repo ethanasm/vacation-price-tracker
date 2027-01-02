@@ -20,7 +20,7 @@ const SLIDE_MS = 300;
  * Slides its children up from below the screen once, when it mounts. A Modal
  * unmounts its content when it closes, so each opening slides again.
  */
-function SlideUp({ centered, children }: { centered: boolean; children: React.ReactNode }): React.JSX.Element {
+function SlideUp({ centered, tall, children }: { centered: boolean; tall: boolean; children: React.ReactNode }): React.JSX.Element {
   const { height: windowHeight } = useWindowDimensions();
   // Off screen until the card's own height is known.
   const [offset] = React.useState(() => new Animated.Value(windowHeight));
@@ -42,7 +42,7 @@ function SlideUp({ centered, children }: { centered: boolean; children: React.Re
     <Animated.View
       onLayout={onLayout}
       pointerEvents="box-none"
-      style={[styles.slot, centered ? styles.slotCentered : { transform: [{ translateY: offset }] }]}
+      style={[styles.slot, centered && tall ? styles.slotTall : null, centered ? styles.slotCentered : { transform: [{ translateY: offset }] }]}
     >
       {children}
     </Animated.View>
@@ -67,6 +67,7 @@ export function BottomSheet({
   centered = false,
   avoidKeyboard = false,
   veil = false,
+  tall = false,
   children,
 }: {
   open: boolean;
@@ -80,6 +81,8 @@ export function BottomSheet({
   avoidKeyboard?: boolean;
   /** Darken the page more, for a card without a border of its own. */
   veil?: boolean;
+  /** Let a centred card use the whole height, for a form that is long on a turned tablet. */
+  tall?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -93,7 +96,7 @@ export function BottomSheet({
         onPress={onClose}
         testID={backdropTestID}
       />
-      <SlideUp centered={centered}>{children}</SlideUp>
+      <SlideUp centered={centered} tall={tall}>{children}</SlideUp>
     </>
   );
   return (
@@ -121,5 +124,6 @@ const styles = StyleSheet.create({
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   // A card taller than the slot spills over the top, so its buttons stay on screen.
   slot: { maxHeight: '90%', justifyContent: 'flex-end' },
+  slotTall: { maxHeight: '100%' },
   slotCentered: { width: '100%', alignItems: 'center', justifyContent: 'center' },
 });
