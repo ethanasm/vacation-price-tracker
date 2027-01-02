@@ -78,15 +78,17 @@ export function PinpointsPreview({
             <Lines>
               <Line icon={Calendar} label="Suggested month" value={text.month ?? 'None'} />
             </Lines>
-            <TextLink
-              ref={focus('origin')}
-              c="boardSign"
-              size={15.2}
-              after={ChevronRight}
-              label={route.origin ? 'Change origin' : 'Add where you leave from'}
-              testID="pinpoints-origin"
-              onPress={() => setChanging(true)}
-            />
+            {route.origin || route.dest ? (
+              <TextLink
+                ref={focus('origin')}
+                c="boardSign"
+                size={15.2}
+                after={ChevronRight}
+                label={route.origin ? 'Change origin' : 'Add where you leave from'}
+                testID="pinpoints-origin"
+                onPress={() => setChanging(true)}
+              />
+            ) : null}
           </DarkCard>
         </View>
         <View style={beside ? styles.rest : null}>

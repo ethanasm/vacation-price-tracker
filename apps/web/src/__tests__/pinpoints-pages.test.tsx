@@ -152,7 +152,7 @@ describe("before signing in", () => {
     await press("Finish later");
     await heading("Resume your trip");
     await press("Resume draft");
-    await heading("Your Pinpoints trip");
+    expect(document.activeElement).toBe(await heading("Your Pinpoints trip"));
     await press("Finish later");
     await press("Discard draft");
     await heading("Know when your trip gets cheaper.");
@@ -195,7 +195,6 @@ describe("signed in", () => {
     const page = await show(<NewTripRoute />);
     await heading("Your Pinpoints trip");
     expect(globalThis.location.search).toBe("?pinpoints=1");
-    expect(waitingRoute()?.owner).toBe("u1");
     await press("Review trip details");
     expect(mockRouter.replace).toHaveBeenCalledWith("/trips/new?continue=1");
     expect(toast.success).toHaveBeenCalled();
@@ -300,6 +299,63 @@ describe("signed in", () => {
     await show(<TripsLayout>page</TripsLayout>);
     expect(await screen.findByText("Your draft will wait while you confirm access.")).toBeTruthy();
     expect(waitingRoute()?.route.dest).toBe("DEN");
+    // It is this account's from here on: whoever signs in next doesn't get it.
+    forgetForms();
+    expect(waitingRoute()).toBeNull();
+  });
+
+  it("discards nothing for a route that ended while the question was up", async () => {
+    saveForm("u1", { form: MINE, draftId: null });
+    drafts.current.mockResolvedValue({ trip_id: "d1", name: "Munich" });
+    keepRoute(waits({ until: Date.now() + 400 }));
+    open("/trips/new?pinpoints=1");
+    await show(<NewTripRoute />);
+    await press("Review trip details");
+    const use = screen.getByRole("button", { name: "Use saved route" });
+    // The clock has passed it, the page hasn't noticed yet.
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    await act(async () => void fireEvent.click(use));
+    clock.mockRestore();
+    expect(drafts.discard).not.toHaveBeenCalled();
+    expect(savedForm("u1", TODAY)?.form.destination).toBe("MUC");
+    // And without a press, the page says so by itself.
+    await heading("Start again from Pinpoints");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each(["Cancel", "Finish later"])("doesn't come back after %s while the drafts load", async (name) => {
+    let answer: (draft: null) => void = () => undefined;
+    drafts.current.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    keepRoute(waits());
+    open("/trips/new?pinpoints=1");
+    await show(<NewTripRoute />);
+    await press("Review trip details");
+    await press(name);
+    await act(async () => answer(null));
+    expect(mockRouter.replace.mock.calls).toEqual([["/trips"]]);
+    expect(savedForm("u1", TODAY)).toBeNull();
+    expect(waitingRoute()?.stage).toBe(name === "Cancel" ? undefined : "later");
+  });
+
+  it("isn't stopped by an older route's form that ended", async () => {
+    saveForm("u1", { form: MINE, draftId: null, arrival: { source: "pinpoints", until: 1, back: BACK } });
+    keepRoute(waits({ stage: "later" }));
+    open("/trips/new?pinpoints=1");
+    await show(<NewTripRoute />);
+    await press("Review trip details");
+    expect(savedForm("u1", TODAY)?.form.destination).toBe("DEN");
+  });
+
+  it("fills in the form where the browser stores nothing", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    keepRoute(waits());
+    open("/trips/new?pinpoints=1");
+    await show(<NewTripRoute />);
+    await press("Review trip details");
+    full.mockRestore();
+    expect(savedForm("u1", TODAY)?.form.destination).toBe("DEN");
   });
 });
 
@@ -358,5 +414,30 @@ describe("the form it became", () => {
     await show(<NewTripRoute />);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("heading", { name: "New trip" })).toBeTruthy();
+  });
+
+  it("keeps a route with only a hotel through an edit, a reload and leaving", async () => {
+    keepRoute(waits({}, "from=pinpoints&hotel_city=Denver&airline=ZZ"));
+    open("/trips/new?pinpoints=1");
+    const start = await show(<NewTripRoute />);
+    expect(screen.queryByRole("button", { name: /leave from/ })).toBeNull();
+    await press("Review trip details");
+    start.unmount();
+    open("/trips/new?continue=1");
+    const page = await show(<NewTripRoute />);
+    fireEvent.change(screen.getByLabelText("Adults"), { target: { value: "3" } });
+    await press("Cancel");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    page.unmount();
+    expect(savedForm("u1", TODAY)).toMatchObject({ form: { kind: "hotel", city: "Denver", adults: "3" }, arrival: { source: "pinpoints" } });
+    await show(<TripsListPage />);
+    expect(screen.getByRole("link", { name: /Continue your Pinpoints draft/ }).textContent).toContain("Denver");
+  });
+
+  it("shows an airline that it has no name for", async () => {
+    saveForm("u1", { form: { ...MINE, airlines: ["ZZ"] }, draftId: null });
+    open("/trips/new?continue=1");
+    await show(<NewTripRoute />);
+    expect(screen.getByRole("option", { name: "Only ZZ", selected: true })).toBeTruthy();
   });
 });

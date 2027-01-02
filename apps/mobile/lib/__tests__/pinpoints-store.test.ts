@@ -70,3 +70,29 @@ it('lives without storage that works', async () => {
   await settle();
   assert.equal(store.waiting()?.route.dest, 'DEN');
 });
+
+it('belongs to the first account that is known, and forgets one that ended long ago', async () => {
+  const kept = new Map<string, string>();
+  const first = phone(kept);
+  first.claim('u1');
+  assert.equal(first.waiting(), null);
+  first.note(LINK);
+  first.claim('u1');
+  first.claim('u2');
+  assert.equal(first.waiting()?.owner, 'u1');
+  await first.forgetOwned();
+  assert.equal(kept.size, 0);
+  first.note(LINK);
+  first.keep({ ...first.waiting()!, until: Date.now() - 60_000 });
+  await settle();
+  const soon = phone(kept);
+  await soon.load();
+  assert.ok(soon.waiting());
+  soon.keep({ ...soon.waiting()!, until: Date.now() - 25 * 60 * 60_000 });
+  await settle();
+  const late = phone(kept);
+  await late.load();
+  await settle();
+  assert.equal(late.waiting(), null);
+  assert.equal(kept.size, 0);
+});

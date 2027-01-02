@@ -10,9 +10,9 @@ import type { TripDraft } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import { useAuth } from '@/lib/auth';
-import { isStarted } from '@/lib/new-trip';
 import { endedWith, formFromRoute, PINPOINTS_URL, stillWaiting, type Waiting } from '@/lib/pinpoints';
 import { todayIso } from '@/lib/trip-form';
+import { inTheWay } from '@/lib/trip-form-store';
 import { formStore } from './form-store';
 import { Page } from './parts';
 import { PinpointsEnded, PinpointsPreview } from './pinpoints-trip';
@@ -36,10 +36,23 @@ export function PinpointsStart(): React.JSX.Element {
 
   const now = held ? stillWaiting(held, userId) : endedWith();
   const waiting = 'ended' in now ? null : now;
-  // From here on it is this account's.
+  const here = React.useRef(false);
   React.useEffect(() => {
-    if (held && waiting && held.owner !== waiting.owner) routeStore.keep(waiting);
-  }, [held, waiting]);
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  /** `route` as it is now, or null when it ended, was put away or this screen was left while something loaded. */
+  const still = React.useCallback(
+    (route: Waiting): Waiting | null => {
+      const kept = routeStore.waiting();
+      if (!here.current || kept?.stage !== 'new' || kept.until !== route.until) return null;
+      const next = stillWaiting(kept, userId);
+      return 'ended' in next ? null : next;
+    },
+    [userId],
+  );
 
   // iOS drops a screen shown while the sheet is still fading.
   const leave = React.useCallback(
@@ -71,18 +84,21 @@ export function PinpointsStart(): React.JSX.Element {
     async (route: Waiting) => {
       if (!userId) return;
       setBusy(true);
+      if (route.stage !== 'new') routeStore.keep({ ...route, stage: 'new' });
       try {
         const kept = await formStore.savedForm(userId, todayIso());
         const draft = await api.drafts.current();
-        if (draft || (kept && isStarted(kept.form))) setAsked({ draft, open: true });
-        else await fill(route);
+        const next = still(route);
+        if (!next) return;
+        if (draft || inTheWay(kept)) setAsked({ draft, open: true });
+        else await fill(next);
       } catch (error) {
-        say(problemText(error));
+        if (still(route)) say(problemText(error));
       } finally {
         setBusy(false);
       }
     },
-    [api, userId, fill],
+    [api, userId, fill, still],
   );
   // Reviewed before signing in. Once: a failed look at the drafts leaves the preview up to try again.
   const reviewed = waiting?.stage === 'accepted' ? waiting : null;
@@ -94,7 +110,12 @@ export function PinpointsStart(): React.JSX.Element {
   }, [reviewed, left, userId, accept]);
 
   const replace = async () => {
-    if (!asked || !waiting) return;
+    // Nothing is discarded for a route that is over.
+    const route = waiting && still(waiting);
+    if (!asked || !route) {
+      setAsked((was) => was && { ...was, open: false });
+      return;
+    }
     setBusy(true);
     try {
       if (asked.draft) await api.drafts.discard(asked.draft.trip_id);
@@ -106,11 +127,11 @@ export function PinpointsStart(): React.JSX.Element {
         return;
       }
     }
-    await fill(waiting, true);
+    await fill(route, true);
   };
   const keepMine = async () => {
     const local = userId ? await formStore.savedForm(userId, todayIso()) : null;
-    const to = local && isStarted(local.form) ? '/trip/new?continue=1' : '/trip/review';
+    const to = inTheWay(local) ? '/trip/new?continue=1' : '/trip/review';
     leave(() => router.replace(to), null, true);
   };
 
@@ -135,7 +156,7 @@ export function PinpointsStart(): React.JSX.Element {
       {body}
       <Sheet
         title="Replace your draft?"
-        open={asked?.open === true}
+        open={asked?.open === true && waiting !== null}
         onClose={() => {
           setAsked((was) => was && { ...was, open: false });
           returnTo('review');

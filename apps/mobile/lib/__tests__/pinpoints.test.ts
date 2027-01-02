@@ -63,6 +63,7 @@ it('says what came along and what is still to be chosen', () => {
   assert.equal(hotel.kicker, 'Hotel');
   assert.ok(hotel.confirm.includes('Test Hyatt isn’t picked yet.'));
   assert.equal(say('origin=SFO&dest=DEN&month=01', '2027-02-10').month, 'January 2028');
+  assert.equal(say('origin=SFO&dest=DEN&month=12', '2027-12-31').month, 'December 2028');
 });
 
 it('fills in the form, and leaves the rest to be confirmed', () => {
@@ -75,9 +76,9 @@ it('fills in the form, and leaves the rest to be confirmed', () => {
   // An alliance is a hint, never a filter.
   assert.deepEqual(fill('origin=BOS&dest=DEN&alliance=ONEWORLD').airlines, []);
   assert.equal(fill('dest=DEN&hotel_city=Boulder').city, 'Boulder');
-  // This month goes on from tomorrow. One too far away to be sold yet leaves the usual dates.
+  // This month goes on from tomorrow. On its last day it is next year's, which isn't sold yet: the usual dates.
   assert.equal(fill('origin=BOS&dest=DEN&month=01').depart, '2027-01-03');
-  assert.equal(fill('origin=BOS&dest=DEN&month=12', '2027-12-31').depart, '2028-01-01');
+  assert.equal(fill('origin=BOS&dest=DEN&month=12', '2027-12-31').depart, emptyTrip('2027-12-31').depart);
   assert.equal(fill('origin=BOS&dest=DEN&month=01', '2027-02-02').depart, emptyTrip('2027-02-02').depart);
 });
 

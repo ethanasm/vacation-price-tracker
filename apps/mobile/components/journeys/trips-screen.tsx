@@ -121,9 +121,9 @@ export function TripsHome(): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['draft'] });
       void formStore.savedForm(userId, todayIso()).then((kept) => {
         if (!here) return;
-        const form = kept && isStarted(kept.form) ? kept.form : null;
+        const form = kept && (kept.arrival || isStarted(kept.form)) ? kept.form : null;
         setFromPinpoints(Boolean(kept?.arrival));
-        setLocal(form && (form.kind === 'multi_city' ? (form.flights[0]?.destination ?? '') : form.destination));
+        setLocal(form && (form.kind === 'multi_city' ? (form.flights[0]?.destination ?? '') : form.destination || form.city));
       });
       return () => {
         here = false;

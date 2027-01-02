@@ -59,7 +59,7 @@ const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { ApiError } = require('../../lib/api/errors.ts');
 const { emptyTrip } = require('../../lib/new-trip.ts');
 const { todayIso } = require('../../lib/trip-form.ts');
-const { routeStore } = require('../journeys/route-store.ts');
+const { routeStore, useOwnedRoute } = require('../journeys/route-store.ts');
 const { TripsHome } = require('../journeys/trips-screen.tsx');
 const { Toasts } = require('../journeys/toast.tsx');
 const SignIn = require('../../app/(auth)/sign-in.tsx').default;
@@ -229,7 +229,6 @@ it('asks before it takes an unfinished trip’s place', async () => {
   const screen = await show(h(NewTrip));
   await screen.tap('pinpoints-review');
   await screen.says('Starting from this route will discard your unsaved trip.');
-  assert.equal(routeStore.waiting().owner, 'u1');
   await screen.tap('pinpoints-replace');
   await screen.says('Try later.');
   assert.ok(routeStore.waiting());
@@ -328,4 +327,73 @@ it('is over when opened after the half hour, and out of a new trip’s way', asy
   const fresh = await show(h(NewTrip));
   await fresh.until(() => fresh.host('see-prices'));
   assert.doesNotMatch(fresh.all(), /Munich/);
+});
+
+it('is the first known account’s, with or without a plan', async () => {
+  const Owner = ({ id }) => {
+    useOwnedRoute(id);
+    return null;
+  };
+  waits();
+  await show(h(Owner, { id: null }));
+  assert.equal(routeStore.waiting().owner, null);
+  await show(h(Owner, { id: 'u1' }));
+  await show(h(Owner, { id: 'u2' }));
+  assert.equal(routeStore.waiting().owner, 'u1');
+  await TestRenderer.act(async () => routeStore.forgetOwned());
+  assert.ok(!routeStore.waiting());
+});
+
+it('discards nothing for a route that ended while the question was up', async () => {
+  draft = { trip_id: 'd1', name: 'Munich' };
+  await formStore.saveForm('u1', { form: MINE, draftId: null });
+  waits({ until: Date.now() + 1500 });
+  params = { pinpoints: '1' };
+  const screen = await show(h(NewTrip));
+  await screen.tap('pinpoints-review');
+  await screen.says('Starting from this route will discard your unsaved trip.');
+  const use = screen.host('pinpoints-replace').props.onPress;
+  const real = Date.now;
+  Date.now = () => real() + 5000;
+  await TestRenderer.act(async () => void use());
+  Date.now = real;
+  await pause();
+  assert.ok(!calls.some(([name]) => name === 'discard'));
+  assert.equal((await formStore.savedForm('u1', TODAY)).form.destination, 'MUC');
+  // And without a press, the screen says so by itself.
+  await screen.says('Start again from Pinpoints');
+});
+
+it('doesn’t come back after a cancel while the drafts load', async () => {
+  let answer;
+  api.drafts.current = () => new Promise((resolve) => (answer = resolve));
+  waits();
+  params = { pinpoints: '1' };
+  const screen = await show(h(NewTrip));
+  await screen.tap('pinpoints-review');
+  await screen.tap('pinpoints-cancel');
+  await TestRenderer.act(async () => answer(null));
+  await pause();
+  assert.deepEqual(router.pushed, ['home /']);
+  assert.ok(!(await formStore.savedForm('u1', TODAY)));
+  assert.ok(!routeStore.waiting());
+});
+
+it('keeps a route with only a hotel in the trips list', async () => {
+  routeStore.note('vpt://trip/new?from=pinpoints_ios&hotel_city=Denver');
+  params = { pinpoints: '1' };
+  const start = await show(h(NewTrip));
+  assert.ok(!start.host('pinpoints-origin'));
+  await start.tap('pinpoints-review');
+  await start.went('replace /trip/new?continue=1');
+  const list = await show(h(TripsHome));
+  await list.says('Continue your Pinpoints draft');
+  await list.says('Denver');
+  params = { continue: '1' };
+  const form = await show(h(NewTrip));
+  await form.tap('kind-hotel');
+  await pause();
+  const saved = await formStore.savedForm('u1', TODAY);
+  assert.equal(saved.form.city, 'Denver');
+  assert.ok(saved.arrival);
 });

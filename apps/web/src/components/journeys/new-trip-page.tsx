@@ -58,6 +58,7 @@ import {
   type Arrival,
   saveForm,
   savedForm,
+  inTheWay,
 } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import styles from "./journeys.module.css";
@@ -128,8 +129,8 @@ export function NewTripPage({
       }
       try {
         const draft = await api.drafts.current();
-        if (mode === "new" && ((kept && isStarted(kept.form)) || draft)) {
-          settle({ kind: "ask", draft, form: kept?.form ?? null });
+        if (mode === "new" && (inTheWay(kept) || draft)) {
+          settle({ kind: "ask", draft, form: inTheWay(kept) ? kept.form : null });
           return;
         }
         const edits = kept !== null && kept.draftId === (draft?.trip_id ?? null);
@@ -232,10 +233,10 @@ function ContinueAsk({
 }>) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const name = form && isStarted(form) ? tripName(form, placeForAirport) : draft?.name;
+  const name = form ? tripName(form, placeForAirport) : draft?.name;
   const go = () =>
     router.replace(
-      form && isStarted(form) ? "/trips/new?continue=1" : "/trips/review",
+      form ? "/trips/new?continue=1" : "/trips/review",
     );
   const fresh = async () => {
     setBusy(true);
@@ -375,7 +376,7 @@ function Builder({
     setShown(null);
     saveForm(
       userId,
-      isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended, arrival } : null,
+      arrival || isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended, arrival } : null,
     );
   };
   const set = (change: Partial<NewTrip>) =>
@@ -457,7 +458,7 @@ function Builder({
     router.push("/trips");
   };
   const leave = () => {
-    if (isStarted(form)) setSheet("leave");
+    if (arrival || isStarted(form)) setSheet("leave");
     else router.push("/trips");
   };
 
@@ -625,7 +626,8 @@ function Builder({
   const hotel = hotelOnly || form.hotel;
   const airlineOptions: (readonly [string, string])[] = [
     ["", "Any airline"],
-    ...(form.airlines.length > 1
+    // One the list has no name for can come from a Pinpoints link.
+    ...(form.airlines.length > 1 || form.airlines.some((code) => !AIRLINE_NAMES[code])
       ? [[form.airlines.join(","), onlyAirlines(form.airlines)] as const]
       : []),
     ...AIRLINES,

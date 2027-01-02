@@ -68,9 +68,9 @@ it("fills in the form, and leaves the rest to be confirmed", () => {
   // An alliance is a hint, never a filter.
   expect(fill("origin=BOS&dest=DEN&alliance=ONEWORLD").airlines).toEqual([]);
   expect(fill("dest=DEN&hotel_city=Boulder").city).toBe("Boulder");
-  // This month goes on from tomorrow. One too far away to be sold yet leaves the usual dates.
+  // This month goes on from tomorrow. On its last day it is next year's, which isn't sold yet: the usual dates.
   expect(fill("origin=BOS&dest=DEN&month=01").depart).toBe("2027-01-03");
-  expect(fill("origin=BOS&dest=DEN&month=12", "2027-12-31").depart).toBe("2028-01-01");
+  expect(fill("origin=BOS&dest=DEN&month=12", "2027-12-31").depart).toBe(emptyTrip("2027-12-31").depart);
   expect(fill("origin=BOS&dest=DEN&month=01", "2027-02-02").depart).toBe(emptyTrip("2027-02-02").depart);
 });
 

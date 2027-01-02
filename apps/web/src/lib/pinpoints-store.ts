@@ -3,7 +3,7 @@
  * form, is discarded or its half hour is over. Never a cookie and never sent anywhere: signing in
  * doesn't carry it, and another tab doesn't see it.
  */
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { noteArrival } from "./arrival";
 import { arrived, readRoute, readWaiting, type Waiting } from "./pinpoints";
 import { placeForAirport } from "./trip-suggestions";
@@ -38,6 +38,12 @@ export function keepRoute(next: Waiting | null): void {
   for (const listener of listeners) listener();
 }
 
+/** The first account that is known here owns the route from then on, wherever it is in the app. */
+export function claimRoute(userId: string): void {
+  const held = waitingRoute();
+  if (held && held.owner === null) keepRoute({ ...held, owner: userId });
+}
+
 /** At sign-out. One that nobody has signed in for yet still waits for whoever does. */
 export function forgetOwnedRoute(): void {
   if (waitingRoute()?.owner) keepRoute(null);
@@ -61,7 +67,17 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-export const useWaitingRoute = () => useSyncExternalStore(subscribe, waitingRoute, () => null);
+/** The route that waits here. It changes once more when its half hour is over. */
+export function useWaitingRoute(): Waiting | null {
+  const route = useSyncExternalStore(subscribe, waitingRoute, () => null);
+  const until = route?.until;
+  useEffect(() => {
+    if (until === undefined || until <= Date.now()) return;
+    const timer = setTimeout(() => keepRoute(current && { ...current }), until - Date.now() + 10);
+    return () => clearTimeout(timer);
+  }, [until]);
+  return route;
+}
 
 /** For tests: what a reload does. */
 export function rereadRoute(): void {

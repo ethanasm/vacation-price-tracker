@@ -8,6 +8,8 @@ import { arrived, type PinpointsRoute, readRoute, readWaiting, type Waiting } fr
 import type { TextStorage } from './trip-form-store';
 
 const KEY = 'vpt.pinpoints';
+/** How long an ended route is still worth a word about. Later, the app just opens. */
+const FORGOTTEN_MS = 24 * 60 * 60_000;
 
 /** The route in an address that opened the app, `vpt://trip/new?…` or the website's own, or null. */
 export function routeInLink(link: string): PinpointsRoute | null {
@@ -20,6 +22,8 @@ export interface RouteStore {
   load(): Promise<void>;
   waiting(): Waiting | null;
   keep(next: Waiting | null): void;
+  /** The first account that is known here owns the route from then on, wherever it is in the app. */
+  claim(userId: string): void;
   /** At sign-out. One that nobody has signed in for yet still waits for whoever does. */
   forgetOwned(): Promise<void>;
   /** Notes the route of a link. False when it holds none. */
@@ -46,7 +50,10 @@ export function createRouteStore(storage: TextStorage): RouteStore {
   const load = () => {
     loading ??= storage.read(KEY).then(
       (text) => {
-        if (!settled) set(readWaiting(text, placeFor));
+        if (settled) return;
+        const kept = readWaiting(text, placeFor);
+        if (kept && Date.now() > kept.until + FORGOTTEN_MS) keep(null);
+        else set(kept);
       },
       () => undefined,
     );
@@ -56,6 +63,9 @@ export function createRouteStore(storage: TextStorage): RouteStore {
     load,
     waiting: () => current,
     keep,
+    claim(userId) {
+      if (current && current.owner === null) keep({ ...current, owner: userId });
+    },
     async forgetOwned() {
       await load();
       if (current?.owner) keep(null);

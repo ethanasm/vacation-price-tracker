@@ -51,7 +51,7 @@ import { logClientEvent } from '@/lib/telemetry';
 import { useTheme } from '@/lib/theme';
 import { PINPOINTS_URL } from '@/lib/pinpoints';
 import { todayIso } from '@/lib/trip-form';
-import type { Arrival } from '@/lib/trip-form-store';
+import { type Arrival, inTheWay } from '@/lib/trip-form-store';
 import { formStore } from './form-store';
 import { DarkCard, Kicker, Line, Lines, Notice, Page, PageTitle, Toggle, useSideBySide } from './parts';
 import { PinpointsEnded } from './pinpoints-trip';
@@ -128,8 +128,8 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
       }
       try {
         const draft = await api.drafts.current();
-        if (mode === 'new' && ((kept && isStarted(kept.form)) || draft)) {
-          settle({ kind: 'ask', draft, form: kept?.form ?? null });
+        if (mode === 'new' && (inTheWay(kept) || draft)) {
+          settle({ kind: 'ask', draft, form: inTheWay(kept) ? kept.form : null });
           return;
         }
         const edits = kept !== null && kept.draftId === (draft?.trip_id ?? null);
@@ -211,8 +211,7 @@ function ContinueAsk({
   const [busy, setBusy] = React.useState(false);
   const [wrong, setWrong] = React.useState<string | null>(null);
   useSpoken(wrong);
-  const started = form !== null && isStarted(form);
-  const name = started ? tripName(form, placeFor) : draft?.name;
+  const name = form ? tripName(form, placeFor) : draft?.name;
   // iOS drops a screen shown while the sheet is still fading.
   const then = (run: () => void) => {
     setOpen(false);
@@ -242,7 +241,7 @@ function ContinueAsk({
         <Action
           testID="continue-draft"
           label={`Continue ${name || 'your draft'}`}
-          onPress={() => then(() => router.replace(started ? '/trip/new?continue=1' : '/trip/review'))}
+          onPress={() => then(() => router.replace(form ? '/trip/new?continue=1' : '/trip/review'))}
         />
         <Action quiet testID="start-over" label="Start a new trip" disabled={busy} onPress={() => void fresh()} />
       </View>
@@ -287,7 +286,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const keep = (next: NewTrip) => {
     setForm(next);
     setShown(null);
-    void formStore.saveForm(userId, isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended, arrival } : null);
+    void formStore.saveForm(userId, arrival || isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended, arrival } : null);
   };
   const set = (change: Partial<NewTrip>) => keep(editTrip(form, change, placeFor));
   const window = form.kind === 'round_trip' && form.flexible && compareWeeks;
@@ -713,7 +712,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
             testID="leave-form"
             size={16}
             onPress={() =>
-              isStarted(form) ? setSheet({ asked: { name: 'leave' }, open: true }) : router.dismissTo('/')
+              arrival || isStarted(form) ? setSheet({ asked: { name: 'leave' }, open: true }) : router.dismissTo('/')
             }
           />
         }

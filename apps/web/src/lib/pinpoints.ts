@@ -149,12 +149,13 @@ const list = (parts: readonly string[]) =>
   parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 
-/** The next time that month comes around: the first day of it that isn't over. */
+/** The next time that month comes around: the first day of it that someone can still leave on. */
 function nextMonth(month: number, today: string): { year: number; first: string } {
-  const [year, now] = today.split("-").map(Number);
+  const tomorrow = addDays(today, 1);
+  const [year, now] = tomorrow.split("-").map(Number);
   const then = month < now ? year + 1 : year;
   const first = `${then}-${String(month).padStart(2, "0")}-01`;
-  return { year: then, first: first > today ? first : addDays(today, 1) };
+  return { year: then, first: first > tomorrow ? first : tomorrow };
 }
 
 export function previewOf(

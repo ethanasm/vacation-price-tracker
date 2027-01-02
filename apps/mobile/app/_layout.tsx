@@ -23,7 +23,7 @@ import { configureNotificationHandler } from '@/lib/notifications';
 import { ThankYou } from '@/components/thank-you';
 import { restoreLook } from '@/components/journeys/appearance';
 import { formStore } from '@/components/journeys/form-store';
-import { routeStore } from '@/components/journeys/route-store';
+import { routeStore, useOwnedRoute } from '@/components/journeys/route-store';
 import { Toasts } from '@/components/journeys/toast';
 import { useFeatures } from '@/components/use-features';
 import { NotificationTapHandler, PushRegistrationProvider } from '@/components/push-registration';
@@ -106,6 +106,8 @@ function AuthGate(): React.JSX.Element {
       router.replace('/(tabs)');
     }
   }, [user, isLoading, segments, router]);
+
+  useOwnedRoute(isLoading ? null : (user?.id ?? null));
 
   // Without a running trial or subscription only paying and Settings stay open.
   const api = useApiClient();

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import compare from "@/components/compare/compare.module.css";
 import { localToday } from "@/components/compare/search-sheet";
@@ -10,10 +10,10 @@ import { BoardPage } from "@/components/trip-detail/board-page";
 import { Sheet } from "@/components/trip-detail/sheets";
 import { useAuth } from "@/context/AuthContext";
 import { api, ApiError } from "@/lib/api";
-import { isStarted, type TripDraft } from "@/lib/new-trip";
+import type { TripDraft } from "@/lib/new-trip";
 import { type Ended, endedWith, formFromRoute, PINPOINTS_URL, stillWaiting, type Waiting } from "@/lib/pinpoints";
-import { keepRoute, noteRoute, useWaitingRoute } from "@/lib/pinpoints-store";
-import { saveForm, savedForm } from "@/lib/trip-form-store";
+import { keepRoute, noteRoute, useWaitingRoute, waitingRoute } from "@/lib/pinpoints-store";
+import { inTheWay, saveForm, savedForm } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import { PinpointsEnded, PinpointsPreview } from "./pinpoints-trip";
 
@@ -38,10 +38,23 @@ export function PinpointsStart() {
   }, []);
   const now: Waiting | Ended | null = held ? stillWaiting(held, userId) : null;
   const waiting = now && !("ended" in now) ? now : null;
-  // From here on it is this account's.
+  const here = useRef(false);
   useEffect(() => {
-    if (held && waiting && held.owner !== waiting.owner) keepRoute(waiting);
-  }, [held, waiting]);
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  /** `route` as it is now, or null when it ended, was put away or this page was left while something loaded. */
+  const still = useCallback(
+    (route: Waiting): Waiting | null => {
+      const kept = waitingRoute();
+      if (!here.current || kept?.stage !== "new" || kept.until !== route.until) return null;
+      const next = stillWaiting(kept, userId);
+      return "ended" in next ? null : next;
+    },
+    [userId],
+  );
 
   const leave = useCallback(
     (to: string, route: Waiting | null) => {
@@ -69,18 +82,20 @@ export function PinpointsStart() {
     async (route: Waiting) => {
       if (!userId) return;
       setBusy(true);
+      if (route.stage !== "new") keepRoute({ ...route, stage: "new" });
       try {
-        const kept = savedForm(userId, localToday());
         const draft = await api.drafts.current();
-        if (draft || (kept && isStarted(kept.form))) setAsked({ draft });
-        else fill(route);
+        const next = still(route);
+        if (!next) return;
+        if (draft || inTheWay(savedForm(userId, localToday()))) setAsked({ draft });
+        else fill(next);
       } catch (error) {
-        toast.error(problemText(error));
+        if (still(route)) toast.error(problemText(error));
       } finally {
         setBusy(false);
       }
     },
-    [userId, fill],
+    [userId, fill, still],
   );
   // Reviewed before signing in. Once: a failed look at the drafts leaves the preview up to try again.
   const reviewed = waiting?.stage === "accepted" ? waiting : null;
@@ -92,7 +107,12 @@ export function PinpointsStart() {
   }, [reviewed, left, userId, accept]);
 
   const replace = async () => {
-    if (!asked || !waiting) return;
+    // Nothing is discarded for a route that is over.
+    const route = waiting && still(waiting);
+    if (!asked || !route) {
+      setAsked(null);
+      return;
+    }
     setBusy(true);
     try {
       if (asked.draft) await api.drafts.discard(asked.draft.trip_id);
@@ -104,11 +124,11 @@ export function PinpointsStart() {
         return;
       }
     }
-    fill(waiting);
+    fill(route);
   };
   const keepMine = () => {
     const local = userId ? savedForm(userId, localToday()) : null;
-    leave(local && isStarted(local.form) ? "/trips/new?continue=1" : "/trips/review", null);
+    leave(inTheWay(local) ? "/trips/new?continue=1" : "/trips/review", null);
   };
 
   let body: ReactNode = <p className={compare.hint}>Loading your trip…</p>;

@@ -51,22 +51,31 @@ export function PinpointsPreview({
   waiting,
   onCancel,
   onLater = () => keepRoute({ ...waiting, stage: "later" }),
+  focused = false,
   children,
 }: Readonly<{
   waiting: Waiting;
   onCancel: () => void;
   onLater?: () => void;
+  /** It took the place of what was pressed, so the keyboard starts at its heading. */
+  focused?: boolean;
   /** How to go on from here. */
   children: ReactNode;
 }>) {
   const { route } = waiting;
   const [changing, setChanging] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focused) heading.current?.focus();
+  }, [focused]);
   const text = previewOf(route, localToday(), placeForAirport, (code) => AIRLINE_NAMES[code] ?? code);
   return (
     <>
       <div className={shared.title}>
         <div>
-          <h1 className={shared.name}>Your Pinpoints trip</h1>
+          <h1 ref={heading} tabIndex={-1} className={shared.name}>
+            Your Pinpoints trip
+          </h1>
           <p className={styles.counts}>Review before you track</p>
         </div>
         <button type="button" className={styles.textLink} onClick={onCancel}>
@@ -90,10 +99,12 @@ export function PinpointsPreview({
                 <b>{text.month ?? "None"}</b>
               </div>
             </div>
-            <button type="button" id={ORIGIN} className={styles.cardLink} onClick={() => setChanging(true)}>
-              {route.origin ? "Change origin" : "Add where you leave from"}
-              <ChevronRight size={17} aria-hidden="true" />
-            </button>
+            {(route.origin || route.dest) && (
+              <button type="button" id={ORIGIN} className={styles.cardLink} onClick={() => setChanging(true)}>
+                {route.origin ? "Change origin" : "Add where you leave from"}
+                <ChevronRight size={17} aria-hidden="true" />
+              </button>
+            )}
           </section>
         </aside>
         <div className={styles.carried}>
@@ -247,15 +258,21 @@ export function PinpointsWelcome({
   failed,
 }: Readonly<{ waiting: Waiting; apple: boolean; failed: boolean }>) {
   const [iphone, setIphone] = useState(false);
+  const [returned, setReturned] = useState(false);
   const now = stillWaiting(waiting, null);
   const drop = () => keepRoute(null);
+  /** Back to the preview from another view. */
+  const show = (change: () => void) => {
+    setReturned(true);
+    change();
+  };
   let body: ReactNode;
   if ("ended" in now) body = <PinpointsEnded ended={now} signedIn={false} onward={drop} />;
-  else if (iphone) body = <OnIphone route={now.route} onBack={() => setIphone(false)} />;
+  else if (iphone) body = <OnIphone route={now.route} onBack={() => show(() => setIphone(false))} />;
   else if (now.stage === "later")
     body = (
       <Notice title="Resume your trip" lead="Your Pinpoints draft is waiting. You can finish sign-in without starting a new trip.">
-        <button type="button" className={YELLOW} onClick={() => keepRoute({ ...waiting, stage: "new" })}>
+        <button type="button" className={YELLOW} onClick={() => show(() => keepRoute({ ...waiting, stage: "new" }))}>
           Resume draft
         </button>
         <button type="button" className={BORDER} onClick={drop}>
@@ -267,7 +284,7 @@ export function PinpointsWelcome({
     // Reviewed here, so the form comes next once the account is known.
     const accept = () => keepRoute({ ...waiting, stage: "accepted" });
     body = (
-      <PinpointsPreview waiting={waiting} onCancel={drop}>
+      <PinpointsPreview waiting={waiting} onCancel={drop} focused={returned}>
         {failed && (
           <p role="alert" className={styles.wrong}>
             The sign-in didn&apos;t work. Please try again.

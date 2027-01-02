@@ -144,11 +144,11 @@ export function TripsPage() {
     if (!user) return;
     const kept = savedForm(user.id, localToday());
     setFromPinpoints(Boolean(kept?.arrival));
-    if (kept && isStarted(kept.form))
+    if (kept && (kept.arrival || isStarted(kept.form)))
       setLocal(
         kept.form.kind === "multi_city"
           ? (kept.form.flights[0]?.destination ?? "")
-          : kept.form.destination,
+          : kept.form.destination || kept.form.city,
       );
   }, [user]);
 

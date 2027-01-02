@@ -3,7 +3,7 @@
  * someone signs out. Only the account that wrote it gets it back. Never sent anywhere.
  * Twin of apps/web/src/lib/trip-form-store.ts; the storage is handed in.
  */
-import { type NewTrip, readForm } from './new-trip';
+import { isStarted, type NewTrip, readForm } from './new-trip';
 import type { PinpointsSource } from './pinpoints';
 
 export interface TextStorage {
@@ -26,6 +26,10 @@ export interface Arrival {
   back: string;
 }
 
+/** Whether another trip has to ask before taking its place. One from Pinpoints holds it until its half hour ends. */
+export const inTheWay = (saved: SavedForm | null, now = Date.now()): saved is SavedForm =>
+  saved !== null && (saved.arrival ? now < saved.arrival.until : isStarted(saved.form));
+
 function readArrival(saved: unknown): Arrival | null {
   const { source, until, back } = (saved ?? {}) as Partial<Arrival>;
   if ((source !== 'pinpoints' && source !== 'pinpoints_ios') || typeof until !== 'number') return null;
@@ -43,19 +47,25 @@ export interface TripFormStore {
 export function createTripFormStore(storage: TextStorage): TripFormStore {
   /** One at a time and in order, so the last thing typed is the last thing kept. */
   let last: Promise<unknown> = Promise.resolve();
+  /** What this phone couldn't store. It lives as long as the app is open. */
+  const unstored = new Map<string, string>();
   const next = <T>(run: () => Promise<T>): Promise<T> => {
     const mine = last.then(run);
     last = mine.catch(() => undefined);
     return mine;
   };
-  /** A phone that can't store it keeps the form for as long as the screen is open. */
   const write = (key: string, value: object | null): Promise<void> =>
-    next(() => (value === null ? storage.remove(key) : storage.write(key, JSON.stringify(value)))).catch(
-      () => undefined,
-    );
+    next(async () => {
+      unstored.delete(key);
+      try {
+        await (value === null ? storage.remove(key) : storage.write(key, JSON.stringify(value)));
+      } catch {
+        if (value) unstored.set(key, JSON.stringify(value));
+      }
+    });
   const read = (key: string, userId: string): Promise<Record<string, unknown> | null> =>
     next(async () => {
-      const saved = JSON.parse((await storage.read(key)) ?? 'null') as Record<string, unknown> | null;
+      const saved = JSON.parse(unstored.get(key) ?? (await storage.read(key)) ?? 'null') as Record<string, unknown> | null;
       return saved?.user === userId ? saved : null;
     }).catch(() => null);
 
