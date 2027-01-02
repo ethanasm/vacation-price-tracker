@@ -1,4 +1,5 @@
-import contract from "../../../../api/tests/fixtures/pinpoints/contract.json";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { emptyTrip, tripProblem } from "../../lib/new-trip";
 import {
   arrived,
@@ -13,6 +14,10 @@ import {
 } from "../../lib/pinpoints";
 import { placeForAirport } from "../../lib/trip-suggestions";
 
+// Read, not imported: the website's image is built without apps/api, and its build checks the types of tests too.
+const contract: { links: { query: string; draft: object }[] } = JSON.parse(
+  readFileSync(join(__dirname, "../../../../api/tests/fixtures/pinpoints/contract.json"), "utf8"),
+);
 const TODAY = "2027-01-02";
 const read = (query: string) => readRoute(new URLSearchParams(query), placeForAirport);
 const route = (query: string) => {

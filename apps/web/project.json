@@ -59,7 +59,7 @@
     "test": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["default"],
+      "inputs": ["default", "{workspaceRoot}/apps/api/tests/fixtures/pinpoints/contract.json"],
       "options": {
         "command": "NODE_NO_WARNINGS=1 pnpm jest --watchAll=false",
         "cwd": "apps/web",
@@ -69,7 +69,7 @@
     "test:coverage": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["default"],
+      "inputs": ["default", "{workspaceRoot}/apps/api/tests/fixtures/pinpoints/contract.json"],
       "outputs": ["{projectRoot}/coverage"],
       "options": {
         "commands": [
