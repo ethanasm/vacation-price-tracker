@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -69,25 +70,29 @@ async def entitlement(session: AsyncSession, wanted: str) -> Entitlement:
     return Entitlement(True, int(account.until.timestamp()), account.until > as_utc(bought.expires_at), checked_at)
 
 
-async def including(session: AsyncSession, *emails: str | None) -> list[str]:
-    """The hashes of those proven addresses that include Pinpoints Pro now. None while the link is off."""
+async def including(session: AsyncSession, *emails: str | None) -> dict[str, int]:
+    """Until when each of those proven addresses includes Pinpoints Pro, by its hash. Empty while the link is off."""
     if not link_on():
-        return []
-    wanted = sorted({email_hash(email) for email in emails if email})
-    return [one for one in wanted if (await entitlement(session, one)).active]
+        return {}
+    return await _ends(session, sorted({email_hash(email) for email in emails if email}))
 
 
-async def tell_ended(session: AsyncSession, before: list[str]) -> None:
-    """Tell Pinpoints which of ``before`` include nothing any more. Call it after the commit that changed them.
+async def _ends(session: AsyncSession, hashes: Iterable[str]) -> dict[str, int]:
+    answers = {one: await entitlement(session, one) for one in hashes}
+    return {one: answer.access_until for one, answer in answers.items() if answer.access_until is not None}
+
+
+async def tell_ended(session: AsyncSession, before: dict[str, int]) -> None:
+    """Tell Pinpoints which of ``before`` include nothing any more, or end sooner. Call it after the commit that changed them.
 
     Asked by address and not by account: a second subscription, or another account that proved the
-    address since, still includes it. A plan that only got shorter is left to Pinpoints' daily question.
+    address since, still includes it, to its own end.
     Never raises: the change is saved, and what the caller does next (an email, revoking tokens) has to happen.
     """
     if not before:
         return
     try:
-        ended = [one for one in before if not (await entitlement(session, one)).active]
+        after = await _ends(session, before)
         # Lets go of the connection: what follows may wait for a store.
         await session.commit()
     except Exception as exc:
@@ -96,5 +101,7 @@ async def tell_ended(session: AsyncSession, before: list[str]) -> None:
         return
     # Read after the change was saved, so that no answer from before it is newer.
     now = int(datetime.now(UTC).timestamp())
-    for one in ended:
-        pinpoints.tell_ended(one, now)
+    for one, until in before.items():
+        left = after.get(one)
+        if left is None or left < until:
+            pinpoints.tell_ended(one, now, left)

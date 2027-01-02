@@ -161,9 +161,24 @@ def test_push_says_how_far_below_the_alert_and_what_moved():
     assert body == "Europe is now $14,758, $242 below your $15,000 alert. Flights down $240, hotel unchanged."
 
 
-def test_push_keeps_the_cents_of_the_alert():
-    _, body = notif._format_push("Maui", Decimal("185.10"), notif.ThresholdType.TRIP_TOTAL, Decimal("185.25"))
-    assert body == "Maui is now $185, at your $185.25 alert. Tap to see the latest prices."
+@pytest.mark.parametrize(
+    ("price", "says"),
+    [
+        ("180.40", "$180, $5 below your $185.75 alert"),
+        ("184.75", "$185, $1 below your $185.75 alert"),
+        ("184.76", "$184.76, below your $185.75 alert"),
+        ("185.74", "$185.74, below your $185.75 alert"),
+        ("185.75", "$185.75, at your $185.75 alert"),
+        ("185.76", "$186"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("kind", "what"),
+    [("TRIP_TOTAL", "Maui is"), ("FLIGHT_TOTAL", "Flights for Maui are"), ("HOTEL_TOTAL", "Hotels for Maui are")],
+)
+def test_push_never_shows_a_price_above_the_alert_it_met(price, says, kind, what):
+    _, body = notif._format_push("Maui", Decimal(price), notif.ThresholdType[kind], Decimal("185.75"))
+    assert body == f"{what} now {says}. Tap to see the latest prices."
 
 
 @pytest.mark.usefixtures("unclaimed")
@@ -492,7 +507,7 @@ def test_an_attempt_is_over_before_the_next_may_send():
     assert takes < notif._PUSH_ATTEMPT_TAKES.total_seconds() < notif.PUSH_ACTIVITY_SECONDS
 
 
-@pytest.mark.parametrize("price", ["1000", "999.80"])
-def test_push_at_the_alert_price_says_at(price):
+@pytest.mark.parametrize(("price", "says"), [("1000", "$1,000, at"), ("999.80", "$999.80, below")])
+def test_push_says_at_only_at_the_alert_price(price, says):
     _, body = notif._format_push("Maui", Decimal(price), notif.ThresholdType.TRIP_TOTAL, Decimal("1000"))
-    assert body == "Maui is now $1,000, at your $1,000 alert. Tap to see the latest prices."
+    assert body == f"Maui is now {says} your $1,000 alert. Tap to see the latest prices."

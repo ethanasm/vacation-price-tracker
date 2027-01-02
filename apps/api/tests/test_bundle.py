@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
@@ -204,7 +205,7 @@ def told(on, monkeypatch):
     """The addresses Pinpoints was told about, and when they ended."""
     sent = {}
     names = {bundle.email_hash(email): email for email in (ME, "new@gmail.com", "a@work.example")}
-    monkeypatch.setattr(pinpoints, "tell_ended", lambda one, at: sent.update({names[one]: at}))
+    monkeypatch.setattr(pinpoints, "tell_ended", lambda one, at, until=None: sent.update({names[one]: at if until is None else (at, until)}))
     real = bundle.tell_ended
 
     async def after_the_commit(session, before):
@@ -289,6 +290,24 @@ async def test_an_account_an_admin_turns_off_is_told(client_with_csrf, test_sess
         assert told == {}
         assert client_with_csrf.patch(f"/v1/user-access/{user.id}", json={"approved": approved}).status_code == 200
     assert list(told) == [ME]
+
+
+@pytest.mark.asyncio
+async def test_an_address_that_moves_to_a_shorter_plan_is_told_the_sooner_end(test_session, told):
+    await _subscribe(test_session, await _user(test_session, email="old@gmail.com", google_sub="g-0", google_email=ME))
+    until = await _subscribe(test_session, await _user(test_session), timedelta(days=2))
+    await sign_in(test_session, google())
+    assert told == {ME: (pytest.approx(datetime.now(UTC).timestamp(), abs=5), until)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("until", "extra"), [(None, {}), (1_800_000_600, {"access_until": 1_800_000_600})])
+async def test_the_message_has_an_end_only_when_something_still_runs(answers, until, extra):
+    waiting, asked = answers
+    waiting.append(200)
+    pinpoints.tell_ended("a" * 64, 1_800_000_000, until)
+    await asyncio.gather(*pinpoints._sending)
+    assert json.loads(asked[0].content) == {"email_hash": "a" * 64, "revoked_at": 1_800_000_000, **extra}
 
 
 @pytest.fixture
