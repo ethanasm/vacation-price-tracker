@@ -135,6 +135,7 @@ export interface TripFormSetters {
   setMinStarRating: (value: string) => void;
   setThresholdType: (value: string) => void;
   setThresholdValue: (value: string) => void;
+  blurThresholdValue: () => void;
   setEmailEnabled: (value: boolean) => void;
   setFlightPrefsOpen: (value: boolean) => void;
   setHotelPrefsOpen: (value: boolean) => void;

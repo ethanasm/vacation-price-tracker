@@ -7,6 +7,7 @@
  * departure. Lives in lib/ so the rules sit under the coverage gate.
  */
 import { AIRLINE_NOT_FOUND, airlineCode } from './airlines';
+import { alertPriceProblem, alertPriceToSave } from './alert-line';
 
 export const MAX_DATE_DAYS_OUT = 359;
 
@@ -141,18 +142,6 @@ export function monthInRange(year: number, month: number, minIso: string, maxIso
   const monthStart = isoDate(new Date(year, month, 1));
   const monthEnd = isoDate(new Date(year, month + 1, 0));
   return monthEnd >= minIso && monthStart <= maxIso;
-}
-
-/**
- * Keep only characters that form a non-negative decimal number: digits and a
- * single '.' — the type constraint behind the threshold field, where the
- * numeric soft keyboard still exposes separators and paste is unrestricted.
- */
-export function sanitizeDecimal(text: string): string {
-  const cleaned = text.replace(/[^0-9.]/g, '');
-  const firstDot = cleaned.indexOf('.');
-  if (firstDot === -1) return cleaned;
-  return `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, '')}`;
 }
 
 export type TripType = 'round_trip' | 'one_way' | 'multi_city';
@@ -320,6 +309,8 @@ export interface TripFormValues {
   flightBought?: boolean;
   /** The trip's hotel is booked: it counts as covered for the tracking rule (edit form only). */
   hotelBought?: boolean;
+  /** The price alert. Its price is checked while it is on. */
+  alert?: AlertForm;
 }
 
 /** Per-field validation errors; a key is present only when that field is invalid. */
@@ -334,6 +325,7 @@ export interface TripFormErrors {
   hotelCity?: string;
   hotelCheckIn?: string;
   hotelCheckOut?: string;
+  alertPrice?: string;
   /** One entry per Multi-city row; present only when some row is invalid. */
   legs?: (string | undefined)[];
 }
@@ -341,7 +333,7 @@ export interface TripFormErrors {
 /** Field order used to pick the "first" error for the legacy single-message API. */
 const ERROR_FIELD_ORDER: (keyof TripFormErrors)[] = [
   'name', 'origin', 'destination', 'departDate', 'returnDate', 'legs', 'tracking', 'airlines', 'hotelCity',
-  'hotelCheckIn', 'hotelCheckOut',
+  'hotelCheckIn', 'hotelCheckOut', 'alertPrice',
 ];
 
 /** The first error a field holds: its message, or a row's for `legs`. */
@@ -412,6 +404,9 @@ export function validateTripFormFields(values: TripFormValues, minDepartIso: str
       else if (!parseIsoDate(checkOut) || checkOut <= checkIn) errors.hotelCheckOut = 'Check-out must be after check-in.';
     }
   }
+  // Blank is any drop. Text that isn't a price would be saved as any drop too, without a word.
+  const alertProblem = values.alert?.enabled ? alertPriceProblem(values.alert.price) : undefined;
+  if (alertProblem) errors.alertPrice = alertProblem;
   return errors;
 }
 
@@ -543,18 +538,21 @@ export function untrackedAlertNote(type: AlertType, trackFlights: boolean, track
   return null;
 }
 
-/** The alert card as the API's `notification_prefs`. A price is kept while the alert is off. */
-export function alertPayload(alert: AlertForm): {
+/**
+ * The alert card as the API's `notification_prefs`. A price is kept while the alert is off.
+ * `saved` is the price the trip has now.
+ */
+export function alertPayload(alert: AlertForm, saved = ''): {
   threshold_type: AlertType;
   threshold_value: number;
   notify_without_threshold: boolean;
   email_enabled: boolean;
 } {
-  const price = Number.parseFloat(alert.price);
-  const hasPrice = Number.isFinite(price) && price > 0;
+  const price = alertPriceToSave(alert.price, saved);
+  const hasPrice = price > 0;
   return {
     threshold_type: alert.type,
-    threshold_value: hasPrice ? price : 0,
+    threshold_value: price,
     notify_without_threshold: !hasPrice,
     email_enabled: alert.enabled,
   };

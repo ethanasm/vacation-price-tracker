@@ -116,6 +116,8 @@ class NotificationPrefs(BaseModel):
     threshold_value: Decimal = Field(
         description="Alert at or below this price; 0 means no price was set, so any drop alerts",
         ge=0,
+        # What the column holds. More would fail in the database.
+        le=Decimal("99999999.99"),
         decimal_places=2,
     )
     notify_without_threshold: bool = Field(

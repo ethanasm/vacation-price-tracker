@@ -51,6 +51,7 @@ test("the list shows the alert price while there is no price", () => {
 test("a typed price may have a dollar sign, commas and cents", () => {
   same(parseAlertPrice(" $15,000 "), 15_000);
   same(parseAlertPrice("899.50"), 899.5);
+  same(parseAlertPrice("185,25"), 185.25);
   for (const bad of ["", "0", "-5", "abc", "1.234", "999999999"]) same(parseAlertPrice(bad), null);
 });
 

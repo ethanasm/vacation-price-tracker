@@ -27,6 +27,7 @@ import {
 import type { TripDetail, CabinClass, StopsMode, RoomSelectionMode, ThresholdType } from "../api";
 import { hotelOccupancy, placeForAirport, suggestTripName } from "../trip-suggestions";
 import { boughtSides, syncFormPurchases } from "../purchases";
+import { alertPriceToSave } from "../alert-line";
 
 export interface GetPayloadOptions {
   /**
@@ -338,6 +339,8 @@ export function useTripForm(
   // Tracks whether the traveler explicitly toggled hotel tracking (so switching
   // to One-way defaults hotel tracking off without overriding an explicit choice).
   const trackHotelsTouched = useRef(initialData?.trackHotels !== undefined);
+  // The alert price the form opened with.
+  const savedThreshold = useRef(initialData?.notificationPrefs?.thresholdValue ?? "");
   useEffect(() => {
     if (!fillFromDestination && !autoUpdateName) return;
     const filled = autofill(formData, autofilled.current, typed.current);
@@ -605,9 +608,10 @@ export function useTripForm(
       })),
     []
   );
+  // Checked once it is left: "185." on the way to "185.25" isn't an error yet.
+  const blurThresholdValue = useCallback(() => touch("thresholdValue"), [touch]);
   const setThresholdValue = useCallback(
     (value: string) => {
-      touch("thresholdValue");
       setFormData((prev) => ({
         ...prev,
         notificationPrefs: {
@@ -616,7 +620,7 @@ export function useTripForm(
         },
       }));
     },
-    [touch]
+    []
   );
   const setEmailEnabled = useCallback(
     (value: boolean) =>
@@ -679,6 +683,7 @@ export function useTripForm(
       setMinStarRating,
       setThresholdType,
       setThresholdValue,
+      blurThresholdValue,
       setEmailEnabled,
       setFlightPrefsOpen,
       setHotelPrefsOpen,
@@ -718,6 +723,7 @@ export function useTripForm(
       setMinStarRating,
       setThresholdType,
       setThresholdValue,
+      blurThresholdValue,
       setEmailEnabled,
       setFlightPrefsOpen,
       setHotelPrefsOpen,
@@ -773,6 +779,7 @@ export function useTripForm(
     autofilled.current = { name: "", city: "" };
     typed.current = { name: false, city: !fillFromDestination };
     trackHotelsTouched.current = false;
+    savedThreshold.current = "";
   }, [fillFromDestination]);
 
   const seedForm = useCallback((data: TripFormData) => {
@@ -781,6 +788,7 @@ export function useTripForm(
     autofilled.current = { name: matchesAuto ? (auto ?? "") : "", city: data.hotelPrefs.city };
     typed.current = { name: !matchesAuto, city: true };
     trackHotelsTouched.current = true;
+    savedThreshold.current = data.notificationPrefs.thresholdValue;
     setFormData(data);
     setErrors({});
     setTouched({});
@@ -797,8 +805,8 @@ export function useTripForm(
       trackHotels,
     } = formData;
     // Kept while the alert is off, so turning it back on finds the price again.
-    const alertPrice = Number.parseFloat(notificationPrefs.thresholdValue);
-    const hasAlertPrice = Number.isFinite(alertPrice) && alertPrice > 0;
+    const alertPrice = alertPriceToSave(notificationPrefs.thresholdValue, savedThreshold.current);
+    const hasAlertPrice = alertPrice > 0;
     const multiCity = formData.tripType === "multi_city";
     const code = (value: string) => value.trim().toUpperCase();
     const origin = code(formData.originAirport);

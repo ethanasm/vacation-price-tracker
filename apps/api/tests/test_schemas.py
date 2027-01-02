@@ -119,6 +119,12 @@ class TestNotificationPrefs:
         with pytest.raises(ValidationError):
             NotificationPrefs(threshold_value=Decimal("-1.00"))
 
+    def test_threshold_value_fits_the_column(self):
+        """Test threshold_value stops at what the database column holds."""
+        assert NotificationPrefs(threshold_value=Decimal("99999999.99"))
+        with pytest.raises(ValidationError):
+            NotificationPrefs(threshold_value=Decimal("100000000"))
+
 
 class TestTripCreate:
     """Tests for TripCreate schema."""
