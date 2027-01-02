@@ -19,6 +19,7 @@ const mockFeatures = {
   chat: true,
   manualRefresh: true,
   ready: true,
+  failed: false,
   refresh: jest.fn().mockResolvedValue(undefined),
 };
 jest.mock("@/context/FeaturesContext", () => ({ useFeatures: () => mockFeatures }));
@@ -212,6 +213,50 @@ describe("the redesigned trip page", () => {
     } finally {
       mockFeatures.tripDetailV2 = true;
     }
+  });
+
+  it("never draws the old page while the switches are unknown", async () => {
+    calls.getDetails.mockResolvedValue({ data: detail() });
+    const params = Promise.resolve({ tripId: "t1" });
+    const page = () => (
+      <Suspense>
+        <TripDetailPage params={params} />
+      </Suspense>
+    );
+    Object.assign(mockFeatures, { tripDetailV2: false, ready: false });
+    try {
+      let view: ReturnType<typeof render> | undefined;
+      await act(async () => {
+        view = render(page());
+      });
+      expect(calls.getDetails).toHaveBeenCalled();
+      expect(screen.getByTestId("page-wait")).toHaveTextContent("Loading…");
+      expect(screen.queryByText("Munich")).not.toBeInTheDocument();
+
+      mockFeatures.failed = true;
+      await act(async () => view?.rerender(page()));
+      press("Try again");
+      expect(mockFeatures.refresh).toHaveBeenCalledTimes(1);
+
+      Object.assign(mockFeatures, { tripDetailV2: true, ready: true, failed: false });
+      await act(async () => view?.rerender(page()));
+      expect(screen.getByTestId("trip-board")).toBeInTheDocument();
+    } finally {
+      Object.assign(mockFeatures, { tripDetailV2: true, ready: true, failed: false });
+    }
+  });
+
+  it("says in the new design that a trip couldn't be read", async () => {
+    calls.getDetails.mockRejectedValue(new Error("down"));
+    await act(async () => {
+      render(
+        <Suspense>
+          <TripDetailPage params={Promise.resolve({ tripId: "t1" })} />
+        </Suspense>,
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Go back to your trips and try again.");
+    press("Back to trips");
   });
 
   it("offers nearby dates only while that switch is on", async () => {

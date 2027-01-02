@@ -16,6 +16,31 @@ function Brand() {
   );
 }
 
+function Foot() {
+  return (
+    <footer className={styles.foot}>
+      {/* Google's app check reads this page: keep the full name, and say why we ask. */}
+      <p>
+        Vacation Price Tracker uses Google sign-in to create your account and recognize you when you come back. It
+        stores your email address, which price alerts go to, and Google&apos;s ID for you, but not your name or
+        picture.
+      </p>
+      <LegalLinks />
+    </footer>
+  );
+}
+
+/** Until we know which page this server has: only what both say. */
+export function WelcomeWait() {
+  return (
+    <main className={styles.page} data-landing="" aria-busy="true">
+      <Brand />
+      <div className={styles.welcome} />
+      <Foot />
+    </main>
+  );
+}
+
 /** The page before signing in (approved as Release 1 journeys v1). */
 export function Welcome({ apple, failed }: Readonly<{ apple: boolean; failed: boolean }>) {
   return (
@@ -51,15 +76,7 @@ export function Welcome({ apple, failed }: Readonly<{ apple: boolean; failed: bo
           spoken="Example from San Francisco to Lisbon. The total fell from $3,696 to $3,166. The price crossed the $3,200 threshold and triggered an alert."
         />
       </div>
-      <footer className={styles.foot}>
-        {/* Google's app check reads this page: keep the full name, and say why we ask. */}
-        <p>
-          Vacation Price Tracker uses Google sign-in to create your account and recognize you when you come back. It
-          stores your email address, which price alerts go to, and Google&apos;s ID for you, but not your name or
-          picture.
-        </p>
-        <LegalLinks />
-      </footer>
+      <Foot />
     </main>
   );
 }

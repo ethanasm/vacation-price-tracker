@@ -8,8 +8,8 @@ const mockGet = jest.fn();
 jest.mock("@/lib/api", () => ({ api: { features: { get: () => mockGet() } } }));
 
 function Probe() {
-  const { multiCityTrips, ready } = useFeatures();
-  return <span data-testid="probe">{`${ready}:${multiCityTrips}`}</span>;
+  const { multiCityTrips, ready, failed } = useFeatures();
+  return <span data-testid="probe">{`${ready}:${multiCityTrips}${failed ? ":failed" : ""}`}</span>;
 }
 
 const probe = () => screen.getByTestId("probe").textContent;
@@ -32,14 +32,14 @@ describe("FeaturesProvider", () => {
     expect(mockGet).toHaveBeenCalledTimes(1);
   });
 
-  it("reads false when the fetch fails", async () => {
+  it("is still not ready when the fetch fails", async () => {
     mockGet.mockRejectedValue(new Error("down"));
     render(
       <FeaturesProvider>
         <Probe />
       </FeaturesProvider>,
     );
-    await waitFor(() => expect(probe()).toBe("true:false"));
+    await waitFor(() => expect(probe()).toBe("false:false:failed"));
   });
 
   it("asks again after a failed fetch, and keeps the last answer on a later failure", async () => {
@@ -57,8 +57,8 @@ describe("FeaturesProvider", () => {
         </FeaturesProvider>,
       );
       await act(async () => {});
-      expect(probe()).toBe("true:false");
-      await act(async () => jest.advanceTimersByTime(15_000));
+      expect(probe()).toBe("false:false:failed");
+      await act(async () => jest.advanceTimersByTime(1_000));
       expect(probe()).toBe("true:true");
       await act(async () => jest.advanceTimersByTime(60_000));
       expect(mockGet).toHaveBeenCalledTimes(2);
@@ -69,6 +69,24 @@ describe("FeaturesProvider", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("asks who is signed in when that is still unknown", async () => {
+    const refreshUser = jest.fn().mockResolvedValue(false);
+    mockUseAuth.mockReturnValue({ isAuthenticated: false, refreshUser });
+    let refresh: () => Promise<void> = async () => {};
+    function Grab() {
+      refresh = useFeatures().refresh;
+      return <Probe />;
+    }
+    render(
+      <FeaturesProvider>
+        <Grab />
+      </FeaturesProvider>,
+    );
+    await act(async () => refresh());
+    expect(refreshUser).toHaveBeenCalledTimes(1);
+    expect(mockGet).not.toHaveBeenCalled();
   });
 
   it("does not fetch while signed out", () => {

@@ -100,10 +100,10 @@ interface AssistantProps {
 /** The assistant under a screen's own sign band. It asks before anything goes to the AI companies. */
 export function Assistant(props: AssistantProps): React.JSX.Element {
   const { tokens } = useTheme();
-  const { journeysV2 } = useFeatures();
+  const { journeysV2, ready } = useFeatures();
   const { allowed, failed, reload, saving, answer } = useAiSharing();
   if (allowed === true) return <Conversation {...props} />;
-  if (allowed !== undefined && journeysV2) return <AiOptional asked={allowed === false} saving={saving} onAnswer={answer} />;
+  if (allowed !== undefined && (journeysV2 || !ready)) return <AiOptional asked={allowed === false} saving={saving} onAnswer={answer} />;
   if (allowed !== undefined) return <AiPermission refused={allowed === false} saving={saving} onAnswer={answer} />;
   return (
     <View style={[styles.fill, styles.emptyState]}>

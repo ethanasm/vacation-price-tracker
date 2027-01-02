@@ -131,7 +131,7 @@ function AuthGate(): React.JSX.Element {
     store?.setUser(null).catch(() => undefined);
   }, [signedOut, queryClient]);
 
-  const { journeysV2 } = useFeatures();
+  const { journeysV2, ready } = useFeatures();
 
   return (
     <Stack screenOptions={{ headerShown: false, gestureEnabled: true, statusBarStyle: 'dark' }}>
@@ -147,7 +147,7 @@ function AuthGate(): React.JSX.Element {
       <Stack.Screen
         name="trip/new"
         options={({ route }) => ({
-          presentation: journeysV2 && (route.params as { from?: string } | undefined)?.from !== 'chat' ? 'card' : 'modal',
+          presentation: (journeysV2 || !ready) && (route.params as { from?: string } | undefined)?.from !== 'chat' ? 'card' : 'modal',
         })}
       />
       <Stack.Screen name="subscribe" options={{ gestureEnabled: false }} />

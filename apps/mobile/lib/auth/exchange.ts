@@ -24,7 +24,7 @@ export function exchangeReviewSignIn(args: SignInArgs & { username: string; pass
   return requestSession(args, '/v1/auth/review', { username, password }, 'invalid_review_sign_in');
 }
 
-/** What this server offers besides Google. Nothing when it can't be asked, or is older. */
+/** What this server offers besides Google. Without an answer no other button, and the new screen: the old one would only flash by. */
 export interface SignInOptions {
   apple: boolean;
   /** App Review's username and password. */
@@ -36,10 +36,11 @@ export interface SignInOptions {
 export async function fetchSignInOptions(args: SignInArgs): Promise<SignInOptions> {
   try {
     const res = await (args.fetchImpl ?? fetch)(endpointOf(args.apiUrl, '/v1/auth/options'));
-    const body = (res.ok ? await res.json() : {}) as Record<'apple' | 'review' | 'journeys_v2', unknown>;
+    if (!res.ok) throw new Error(`options ${res.status}`);
+    const body = (await res.json()) as Record<'apple' | 'review' | 'journeys_v2', unknown>;
     return { apple: body.apple === true, review: body.review === true, journeysV2: body.journeys_v2 === true };
   } catch {
-    return { apple: false, review: false, journeysV2: false };
+    return { apple: false, review: false, journeysV2: true };
   }
 }
 

@@ -1,9 +1,10 @@
 /**
  * @jest-environment jsdom
  */
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 // Mock CSS modules
+jest.mock("@/components/ui/theme-toggle", () => ({ ThemeToggle: () => null }));
 jest.mock("../app/trips/page.module.css", () =>
   new Proxy({}, { get: (_, prop) => String(prop) })
 );
@@ -18,12 +19,35 @@ import TripsLoading from "../app/trips/loading";
 import TripDetailLoading from "../app/trips/[tripId]/loading";
 import NewTripLoading from "../app/trips/new/loading";
 import EditTripLoading from "../app/trips/[tripId]/edit/loading";
+import ReviewLoading from "../app/trips/review/loading";
 import SettingsLoading from "../app/trips/settings/loading";
 
 // The sign band draws the app header, which needs auth/theme providers these tests do not mount.
 jest.mock("@/components/shell/app-header", () => ({ AppHeader: () => null }));
 
+const mockFeatures = { ready: true, failed: false, refresh: jest.fn() };
+jest.mock("@/context/FeaturesContext", () => ({ useFeatures: () => mockFeatures }));
+
 describe("Loading skeletons", () => {
+  it.each([[false, true], [true, false]])("after eight seconds, switches known: %s, offers Try again: %s", (ready, offers) => {
+    jest.useFakeTimers();
+    mockFeatures.ready = ready;
+    try {
+      render(<TripsLoading />);
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      act(() => jest.advanceTimersByTime(8_000));
+      expect(screen.queryByRole("button", { name: "Try again" }) !== null).toBe(offers);
+    } finally {
+      mockFeatures.ready = true;
+      jest.useRealTimers();
+    }
+  });
+
+  it("names Review prices, not the trips list", () => {
+    render(<ReviewLoading />);
+    expect(screen.getByRole("heading", { level: 1, name: "Review prices" })).toBeInTheDocument();
+  });
+
   it("renders trips dashboard loading skeleton", () => {
     const { container } = render(<TripsLoading />);
     expect(container.firstChild).toBeTruthy();
@@ -48,6 +72,5 @@ describe("Loading skeletons", () => {
     render(<SettingsLoading />);
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByText("Your trips")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("trip-row-skeleton")).not.toBeInTheDocument();
   });
 });

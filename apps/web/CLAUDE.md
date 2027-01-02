@@ -49,7 +49,8 @@ saving isn't shown when the hotel nights differ.
 ## New trip, Review prices and the trips list
 
 `journeys_v2` (off) swaps `/trips` and `/trips/new` for the approved redesign and adds `/trips/review`, all in
-`components/journeys/`. The routes wait for `useFeatures().ready` before they draw either version.
+`components/journeys/`. Until `useFeatures().ready`, also
+after a failed read, a page under `/trips` draws `PageWait`, never the old design: it would flash by first.
 
 - A new trip becomes a server draft (`api.drafts`) on **See prices** and is tracked only from Review prices. The form
   itself is kept in this browser until then (`lib/trip-form-store.ts`), per account, and dropped on sign-out.
@@ -61,7 +62,8 @@ saving isn't shown when the hotel nights differ.
 - Words and sums are `lib/{new-trip,review,trips-list}.ts`, which the app copies: change both.
 - **Sign-in, plan, settings, AI consent and account deletion** are behind the same switch: `components/landing/welcome.tsx`,
   `components/journeys/{plan-page,settings-page,leave-sheet}.tsx`, `components/chat/ai-consent.tsx`. Nobody is signed in on
-  the first screen, so it reads `journeys_v2` from `GET /v1/auth/options`, and shows the old one until that answers.
+  the first screen, so it reads `journeys_v2` from `GET /v1/auth/options`: `app/page.tsx` asks on the server on every
+  visit, and the browser asks when that had no answer. Until then it shows `WelcomeWait`, and without any answer the new one.
   Hooks both designs use: `use-checkout.ts`, `use-delete-account.ts`, `use-leave.ts`. Words about a plan are
   `lib/plan.ts` (`planStatus`, `planOffer`) on both clients.
 - **A route from Pinpoints** (same switch): `components/journeys/{pinpoints-trip,pinpoints-start}.tsx`, its words and the form

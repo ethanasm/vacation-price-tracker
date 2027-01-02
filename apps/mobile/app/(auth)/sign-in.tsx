@@ -11,7 +11,7 @@ import { useAuth, type SignInProvider } from '@/lib/auth';
 import { wasDeleted } from '@/lib/auth/deleted-note';
 import { PinpointsWelcome } from '@/components/journeys/pinpoints-trip';
 import { useWaitingRoute } from '@/components/journeys/route-store';
-import { WelcomeScreen } from '@/components/journeys/welcome';
+import { WelcomeScreen, WelcomeWait } from '@/components/journeys/welcome';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
 import { AppIcon } from '@/components/app-icon';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
@@ -26,6 +26,7 @@ const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-d
 export default function SignInRoute(): React.JSX.Element {
   const { journeysV2, signOutPending } = useAuth();
   const waiting = useWaitingRoute();
+  if (journeysV2 === null) return <WelcomeWait />;
   if (!journeysV2) return <SignInScreen />;
   // An account that isn't fully gone from this phone comes before a route.
   return waiting && !signOutPending && !wasDeleted() ? <PinpointsWelcome waiting={waiting} /> : <WelcomeScreen />;

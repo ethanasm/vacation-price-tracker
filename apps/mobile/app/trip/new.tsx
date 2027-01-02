@@ -83,6 +83,7 @@ import { SelectField } from '@/components/aurora/select-field';
 import { FlightLegsSection } from '@/components/aurora/flight-legs-section';
 import { NewTripScreen } from '@/components/journeys/new-trip-screen';
 import { PinpointsStart } from '@/components/journeys/pinpoints-start';
+import { PageWait } from '@/components/journeys/page-wait';
 import { useFeatures } from '@/components/use-features';
 import { invalidateTripLists } from '@/lib/trip-queries';
 
@@ -110,11 +111,11 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
 };
 
 /** Release 1's form (`journeys_v2`), or this one: always when the chat asks for it. */
-export default function NewTripRoute(): React.JSX.Element | null {
+export default function NewTripRoute(): React.JSX.Element {
   const { from, ...asked } = useLocalSearchParams<{ from?: string; continue?: string; draft?: string; pinpoints?: string }>();
-  const { known, journeysV2 } = useFeatures();
+  const { ready, journeysV2 } = useFeatures();
   if (from === 'chat') return <NewTripForm />;
-  if (!known) return null;
+  if (!ready) return <PageWait title="New trip" />;
   if (asked.pinpoints && journeysV2) return <PinpointsStart />;
   return <ChosenForm journeysV2={journeysV2} mode={asked.draft ? 'draft' : asked.continue ? 'continue' : 'new'} />;
 }

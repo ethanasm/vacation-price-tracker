@@ -47,7 +47,7 @@ jest.mock("@/lib/api", () => {
 });
 
 import { toast } from "sonner";
-import HomePage from "@/app/page";
+import HomePage from "@/app/home-page";
 import TripsLayout from "@/app/trips/layout";
 import NewTripRoute from "@/app/trips/new/page";
 import TripsListPage from "@/app/trips/page";

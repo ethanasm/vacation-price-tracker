@@ -79,11 +79,11 @@ export default function TabsLayout(): React.JSX.Element {
   const { fontScale, width } = useWindowDimensions();
   const labelGrowth = Math.max(0, Math.ceil(TAB_LABEL_LINE_HEIGHT * (fontScale - 1)));
   const sidePad = tabBarSidePadding(width);
-  const { journeysV2 } = useFeatures();
+  const { journeysV2, ready } = useFeatures();
 
   return (
     <Tabs
-      tabBar={journeysV2 ? (props) => <JourneysTabs {...props} /> : undefined}
+      tabBar={journeysV2 || !ready ? (props) => <JourneysTabs {...props} /> : undefined}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: tokens.color.ink,

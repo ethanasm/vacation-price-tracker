@@ -29,7 +29,7 @@ jest.mock("@/lib/navigation", () => ({ redirectTo: jest.fn(), leaveApp: jest.fn(
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 import { toast } from "sonner";
-import HomePage from "@/app/page";
+import HomePage from "@/app/home-page";
 import DashboardLayout from "@/app/trips/layout";
 import SettingsRoute from "@/app/trips/settings/page";
 import { AiOptional } from "@/components/chat/ai-consent";
@@ -208,7 +208,7 @@ describe("settings", () => {
       mockFeatures.ready = true;
     }
     expect(screen.getByText("Loading…")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Trips/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Trips" }).length).toBeGreaterThan(0);
   });
 
   it("opens for an account with no plan, with the way back to the offer", async () => {

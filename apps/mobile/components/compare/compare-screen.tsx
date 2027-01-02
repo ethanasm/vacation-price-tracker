@@ -9,6 +9,7 @@ import { MODAL_CLOSE_MS, useFocusTargets } from '@/components/trip-detail/focus'
 import { Sheet } from '@/components/trip-detail/sheets';
 import { T } from '@/components/trip-detail/text';
 import { useBoardLayout } from '@/components/trip-detail/use-board-layout';
+import { PageWait } from '@/components/journeys/page-wait';
 import { useFeatures } from '@/components/use-features';
 import type { Comparison } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
@@ -51,9 +52,9 @@ const OPENER: Record<SheetName, string> = {
 };
 
 /** Shows nothing of it until the server says the feature is on. */
-export function CompareGate({ tripId = null }: { tripId?: string | null }): React.JSX.Element | null {
+export function CompareGate({ tripId = null }: { tripId?: string | null }): React.JSX.Element {
   const { ready, compareWeeks } = useFeatures();
-  if (!ready) return null;
+  if (!ready) return <PageWait />;
   return compareWeeks ? <CompareScreen tripId={tripId} /> : <Redirect href="/" />;
 }
 

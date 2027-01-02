@@ -143,12 +143,13 @@ test('Apple codes go to their own endpoint', async () => {
 });
 
 test('Apple and the review sign-in are offered only when the server says so', async () => {
-  const none = { apple: false, review: false, journeysV2: false };
+  const none = { apple: false, review: false, journeysV2: true };
   const ask = (fetchImpl: () => Promise<Response>) => fetchSignInOptions({ ...api, fetchImpl });
   assert.deepEqual(await ask(async () => jsonResponse({ apple: true, review: true })), { apple: true, review: true, journeysV2: false });
   assert.equal((await ask(async () => jsonResponse({ journeys_v2: true }))).journeysV2, true);
   // A server from before the review sign-in.
   assert.deepEqual(await ask(async () => jsonResponse({ apple: true })), { apple: true, review: false, journeysV2: false });
+  // No answer: no extra buttons, and never the old screen.
   assert.deepEqual(await ask(async () => jsonResponse({}, 404)), none);
   assert.deepEqual(await ask(async () => Promise.reject(new Error('x'))), none);
 });

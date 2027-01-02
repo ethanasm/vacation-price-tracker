@@ -9,6 +9,7 @@ import { noteArrival } from "../../lib/arrival";
 import { leaveApp } from "../../lib/navigation";
 import { claimRoute, noteRoute, useWaitingRoute } from "../../lib/pinpoints-store";
 import { SubscribeScreen } from "../../components/billing/subscribe-screen";
+import { PageWait } from "../../components/trip-detail/page-wait";
 import { PlanPage } from "../../components/journeys/plan-page";
 import { ThankYou } from "../../components/billing/thank-you";
 import styles from "./page.module.css";
@@ -66,9 +67,8 @@ export default function DashboardLayout({
   let content = children;
   if (signedOut) content = null;
   else if (!NEVER_LOCKED.has(pathname)) {
-    // Which design shows is known a moment after the account is.
     const offer = journeysV2 ? <PlanPage /> : <SubscribeScreen />;
-    if (user?.locked) content = ready ? offer : null;
+    if (user?.locked) content = ready ? offer : <PageWait locked />;
     // The page's own request can hear about the lock first. Its error would only flash by.
     else if (!user && lockedEarly) content = null;
   }
