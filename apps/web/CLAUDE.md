@@ -32,6 +32,9 @@ out in `lib/trip-board.ts`, which the app copies (`apps/mobile/lib/trip-board.ts
 change both. `BoardBand`, `BoardTabs`, `Flaps` and `Sheet` are for other pages in the
 same design. Delete the old page's components once the flag is on for good.
 
+The chart is `price-board.tsx`, and with compared flights `price-lines.tsx`. Their days, gaps, letters and words are in
+`lib/compare-flights.ts`, which is the same in the app below its first lines: change both.
+
 Buying a side is `purchase-sheet.tsx` and `bought-group.tsx` there. What they say is in
 `lib/bought.ts`, `lib/purchases.ts` and `lib/cancellation.ts`; the app keeps copies, and
 `lib/time-zones.ts` is the same file in both. A cutoff time is only ever the traveler's

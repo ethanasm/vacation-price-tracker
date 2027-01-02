@@ -25,6 +25,7 @@ from app.models import (
     SnapshotTicketPrice,
     Subscription,
     Trip,
+    TripComparedFlights,
     TripDraft,
     TripDraftConfirmation,
     TripExcludedOffer,
@@ -55,6 +56,7 @@ USER_OWNED_MODELS = (
     TripFlightPrefs,
     TripHotelPrefs,
     TripExcludedOffer,
+    TripComparedFlights,
     TripExtraCosts,
     TripDraft,
     TripDraftConfirmation,
@@ -137,6 +139,7 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
                 due_at=datetime(2027, 4, 30, 16, tzinfo=UTC),
             )
         ),
+        _stamp(TripComparedFlights(trip_id=trip.id, slot=0, flights=[])),
         _stamp(TripExtraCosts(trip_id=trip.id, items=[{"kind": "other", "label": "Taxi", "amount": "40"}])),
         TripDraft(
             trip_id=trip.id, user_id=user.id, name="Denver", notification={},

@@ -116,6 +116,13 @@ the SQLite test DB.
   `trip.alert_blocked` says why no alert can reach the user (`services/alert_reach.py`,
   which must match what the worker sends).
 
+## Flights compared on the chart
+
+`trip_compared_flights` holds up to three sets of flights a trip's chart draws beside the tracked ones
+(`services/compared_flights.py`, `routers/compared_flights.py`). It is only a choice of lines: no total, alert or
+verdict may read it. Their prices come from `snapshot_ticket_fares`, same search only, and a day without a fare stays
+empty. `snapshot_ticket_fares.flights` keeps when each listed flight flies, because the lists themselves are pruned.
+
 ## The receipt
 
 `receipt` on the trips list and trip detail (`services/receipts.py`) is what the trip costs the whole party:

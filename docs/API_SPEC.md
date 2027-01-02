@@ -81,6 +81,10 @@ class TripResponse(BaseModel):
 - `GET /v1/trips/{id}`: Detailed view with history and offers.
 - `DELETE /v1/trips/{id}`: Delete trip and all related price snapshots.
 - `PATCH /v1/trips/{id}/status`: Pause/Unpause tracking (`{ "status": "PAUSED" }`).
+- `GET /v1/trips/{id}/compared-flights/options`: Other sets of flights with a price, cheapest first (`?flight=<leg_id>|<key>` narrows them).
+- `POST /v1/trips/{id}/compared-flights`: Draw a set of flights on the price chart (3 at most).
+- `DELETE /v1/trips/{id}/compared-flights/{compared_id}`: Take it off the chart.
+- `POST /v1/trips/{id}/compared-flights/{compared_id}/track`: Track those flights instead.
 - `POST /v1/trips/refresh-all`: Triggers manual refresh workflow for all active trips.
 
 ### Reference Data

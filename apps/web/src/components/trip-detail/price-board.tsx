@@ -1,14 +1,7 @@
 "use client";
 
 import { Bell, Check, Pencil } from "lucide-react";
-import {
-  type CSSProperties,
-  type PointerEvent,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, useId, useState } from "react";
 import type { BudgetLine } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
 import { formatMoney } from "@/lib/typed-price";
@@ -24,7 +17,9 @@ import {
   type Tracking,
   TRACKING_WORD,
 } from "@/lib/trip-board";
+import { type Compare, CompareBoard, LinesChart } from "./price-lines";
 import styles from "./trip-detail.module.css";
+import { useReading } from "./use-reading";
 
 /** The price on split flaps. After a change only the digits that differ turn over. */
 export function Flaps({ text }: Readonly<{ text: string }>) {
@@ -73,40 +68,25 @@ export function Wash({ d }: Readonly<{ d: string }>) {
 }
 
 const SPARK = { width: 342, height: 123 };
-/** How long a touched day's price stays once the finger lifts, so a tap can be read. */
-const LINGER_MS = 2500;
 
 /** The last 30 days. Point, drag or use the arrow keys for a day's own price. */
 function Trend({
   points,
   target,
 }: Readonly<{ points: PricePoint[]; target: number | null }>) {
-  // By day, so a check that lands meanwhile doesn't move the reading. The pointer's day goes before the keyboard's.
-  const [pointed, setPointed] = useState<string | null>(null);
-  const [focused, setFocused] = useState<string | null>(null);
-  const day = pointed ?? focused;
-  const linger = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(linger.current), []);
-  const show = (next: string | null) => {
-    clearTimeout(linger.current);
-    setPointed(next);
-  };
+  const reading = useReading();
   const shape = chartShape(points, target, SPARK);
   const label = targetLabel(shape, SPARK);
   const low = lowestOf(points);
   const lowDot = low ? shape.dots[points.indexOf(low)] : null;
   const last = points.length - 1;
-  const found = points.findIndex((point) => point.day === day);
+  const found = points.findIndex((point) => point.day === reading.day);
   const index = found === -1 ? last : found;
   const now = shape.dots[last];
   const point = points[index];
   const dot = shape.dots[index];
   const across = (dot.x / SPARK.width) * 100;
-  const read = (event: PointerEvent<SVGSVGElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - box.left) * SPARK.width) / box.width;
-    show(points[nearestDot(shape.dots, x)].day);
-  };
+  const read = (x: number) => points[nearestDot(shape.dots, x)].day;
   return (
     <div className={styles.trend} data-testid="price-history">
       <input
@@ -117,12 +97,9 @@ function Trend({
         min={0}
         max={last}
         value={index}
-        onChange={(event) => {
-          show(null);
-          setFocused(points[Number(event.target.value)].day);
-        }}
-        onFocus={() => setFocused(point.day)}
-        onBlur={() => setFocused(null)}
+        onChange={(event) => reading.step(points[Number(event.target.value)].day)}
+        onFocus={() => reading.focus(point.day)}
+        onBlur={() => reading.focus(null)}
       />
       <div className={styles.plot}>
         {found !== -1 && (
@@ -139,13 +116,7 @@ function Trend({
           className={styles.spark}
           viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}
           aria-hidden="true"
-          onPointerDown={read}
-          onPointerMove={read}
-          onPointerCancel={() => show(null)}
-          onPointerLeave={(event) => {
-            if (event.pointerType === "mouse") show(null);
-            else linger.current = setTimeout(() => setPointed(null), LINGER_MS);
-          }}
+          {...reading.pointer(SPARK.width, read)}
         >
           {/* Takes the pointer everywhere, not only on the line. */}
           <rect width={SPARK.width} height={SPARK.height} fill="transparent" />
@@ -244,6 +215,8 @@ export interface PriceBoardProps {
   costs: BudgetLine[];
   /** Said under them when the traveler added some. */
   costsNote: string | null;
+  /** The flights drawn beside the tracked ones, and adding more. Null where there are none to compare. */
+  compare: Compare | null;
   onEditAlert: () => void;
 }
 
@@ -264,11 +237,16 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
     alertText,
     costs,
     costsNote,
+    compare,
     onEditAlert,
   } = props;
+  const reading = useReading();
+  const [open, setOpen] = useState<string | null>(null);
   const text = total === null ? null : quote(total, cents);
   const low = lowestOf(points);
-  const showsHistory = points.length > 1 && total !== null && !old;
+  const current = total !== null && !old;
+  const showsHistory = points.length > 1 && current;
+  const many = compare !== null && compare.lines.length > 1;
   return (
     <section
       className={styles.board}
@@ -309,12 +287,19 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
             </span>
           )}
         </div>
-        {showsHistory && <Trend points={points} target={target} />}
+        {many ? (
+          <LinesChart lines={compare.lines} target={target} reading={reading} open={open} />
+        ) : (
+          showsHistory && <Trend points={points} target={target} />
+        )}
       </div>
+      {compare && (many || current) && (
+        <CompareBoard {...compare} day={reading.day} open={open} onOpen={setOpen} canAdd={current} />
+      )}
       {showsHistory && low && (
         <div className={styles.bench}>
           <div>
-            30-day low <b>{formatPrice(low.value)}</b> {low.label}
+            {many ? "Tracked low" : "30-day low"} <b>{formatPrice(low.value)}</b> {low.label}
           </div>
           {typical !== null && (
             <div>

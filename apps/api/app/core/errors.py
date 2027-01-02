@@ -226,6 +226,11 @@ class OfferNotFound(UnprocessableEntityError):
     detail = "No recent check of this trip has that offer."
 
 
+class ComparedFlightsFull(ConflictError):
+    type = problem_type("compared-flights-full")
+    detail = "The chart holds three sets of flights beside yours. Remove one to add another."
+
+
 class ExcludedOfferLimitExceeded(UnprocessableEntityError):
     type = problem_type("excluded-offer-limit-exceeded")
     detail = "Too many offers removed from this trip."

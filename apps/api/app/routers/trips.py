@@ -57,6 +57,7 @@ from app.schemas.trip import (
     ActiveAlert,
     AlertAdjustment,
     BulkDeleteResponse,
+    ComparedFlightsOut,
     ExcludedOffer,
     ExcludedOfferCreate,
     FlightPrefs,
@@ -80,6 +81,7 @@ from app.schemas.trip import (
 )
 from app.services import accounts, capacity, guards
 from app.services.alert_reach import alert_blocked_reason, open_channels
+from app.services.compared_flights import compared_sets
 from app.services.excluded_offers import (
     EMPTY_EXCLUSIONS,
     MAX_EXCLUSIONS_PER_TRIP,
@@ -1102,6 +1104,15 @@ def _drop_other_hotels(
             item.hotel_offers = []
 
 
+async def _compared_flights(
+    db: AsyncSession, trip: Trip, shape: TripShape, view: TicketView, exclusions: Exclusions
+) -> list[ComparedFlightsOut]:
+    """The chart's other lines. None while the flights aren't priced: not tracked, bought, or picks turned off."""
+    if view.flight_basis_key is None or not trip.track_flights or exclusions.bought_kind("flight"):
+        return []
+    return await compared_sets(db, trip.id, shape, exclusions.flights, view.fares.search)
+
+
 async def trip_detail_response(
     db: AsyncSession, trip: Trip, *, page: int = 1, limit: int = CLIENT_HISTORY_LIMIT
 ) -> tuple[TripDetailResponse, int]:
@@ -1174,6 +1185,7 @@ async def trip_detail_response(
     await add_receipts(db, trip.user_id, [(trip, latest_snapshot, detail)], datetime.now(UTC))
     detail.flight_basis_key = view.flight_basis_key
     detail.flight_series_since = view.flight_series_since
+    detail.compared_flights = await _compared_flights(db, trip, shape, view, exclusions)
     detail.separated_from_price = view.separated_from_price
     # The legs decide, not the tickets: multi-city legs on separate tickets are still multi-city.
     multi_city = bool(shape.legs) and not is_plain(shape.legs)

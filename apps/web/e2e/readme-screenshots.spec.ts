@@ -10,7 +10,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
  * (scripts/readme-screenshots.sh), which:
  *
  *   - seeds a throwaway `vpt_readme` database with a made-up traveler
- *     (scripts/readme-screenshots/seed.py, then legs.py) and starts a real API on it,
+ *     (scripts/readme-screenshots/seed.py, legs.py, comparisons.py) and starts a real API on it,
  *   - starts `next dev` against that API, and serves an Expo web export of the
  *     mobile app built with the e2e sign-in bypass and a token for that user,
  *   - runs this spec, then converts the PNGs to WebP in docs/screenshots/.
@@ -53,10 +53,10 @@ function b64url(value: string): string {
   return Buffer.from(value).toString("base64url");
 }
 
-function mintJwt(type: "access" | "refresh"): string {
+function mintJwt(type: "access" | "refresh", user = SEED.ids.user): string {
   const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
   const exp = Math.floor(Date.now() / 1000) + 60 * 60;
-  const payload = b64url(JSON.stringify({ sub: SEED.ids.user, type, exp }));
+  const payload = b64url(JSON.stringify({ sub: user, type, exp }));
   const signature = createHmac("sha256", SECRET).update(`${header}.${payload}`).digest("base64url");
   return `${header}.${payload}.${signature}`;
 }
@@ -88,7 +88,7 @@ async function stubChat(target: Page | BrowserContext) {
   });
 }
 
-async function webContext(browser: Browser, theme: "light" | "dark", height = 900) {
+async function webContext(browser: Browser, theme: "light" | "dark", { height = 900, user = SEED.ids.user } = {}) {
   const context = await browser.newContext({
     viewport: { width: 1440, height },
     deviceScaleFactor: 2,
@@ -97,8 +97,8 @@ async function webContext(browser: Browser, theme: "light" | "dark", height = 90
   await context.addInitScript((mode) => localStorage.setItem("theme-mode", mode), theme);
   const base = { domain: "localhost", path: "/", httpOnly: false, secure: false, sameSite: "Lax" as const };
   await context.addCookies([
-    { ...base, name: "access_token_cookie", value: mintJwt("access") },
-    { ...base, name: "refresh_token_cookie", value: mintJwt("refresh") },
+    { ...base, name: "access_token_cookie", value: mintJwt("access", user) },
+    { ...base, name: "refresh_token_cookie", value: mintJwt("refresh", user) },
     { ...base, name: "csrf_token", value: "readme-csrf" },
   ]);
   // Live price pushes aren't needed for a still, and they keep the network busy.
@@ -151,6 +151,9 @@ async function shoot(page: Page, name: string) {
   await settle(page);
   await page.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: "disabled" });
 }
+
+/** Two flight sets on the Lisbon chart beside the tracked one: another airline, and one that missed a few days. */
+const COMPARED = [/UA\s1925.*UA\s65/, /LH\s455.*LH\s1173/];
 
 /** The scripted reply quotes these totals and gaps, so a change in them stops the run. Its other claims aren't checked. */
 async function checkQuotedPrices(context: BrowserContext) {
@@ -208,6 +211,52 @@ test.describe("README screenshots", () => {
     await context.close();
   });
 
+  test("web: compare flights", async ({ browser }) => {
+    const context = await webContext(browser, "dark", { height: 1180 });
+    const page = await context.newPage();
+    await page.goto(`${WEB_URL}/trips/${SEED.ids.lisbon}`);
+    await page.getByRole("button", { name: "Add flights to the chart" }).click({ timeout: 90_000 });
+    await page.getByRole("button", { name: /^Show all/ }).click();
+    for (const name of COMPARED) {
+      const option = page.getByTestId("add-flights").getByRole("button", { name });
+      await option.click();
+      await expect(option).toHaveAttribute("aria-pressed", "true");
+    }
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shoot(page, "web-compare-flights-dark");
+    // The phone shots start without them.
+    const removes = page.getByRole("button", { name: /^Remove .* from the chart$/ });
+    for (let left = COMPARED.length; left > 0; left -= 1) {
+      await removes.first().click();
+      await expect(removes).toHaveCount(left - 1);
+    }
+    await context.close();
+  });
+
+  test("web: Best Week Finder", async ({ browser }) => {
+    const context = await webContext(browser, "dark", { height: 960, user: SEED.ids.finder });
+    const page = await context.newPage();
+    await page.goto(`${WEB_URL}/trips/compare`);
+    await expect(page.getByRole("heading", { name: "Best Week Finder" })).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("3 verified")).toBeVisible();
+    await shoot(page, "web-best-week-dark");
+    await context.close();
+  });
+
+  test("web: Nearby Dates", async ({ browser }) => {
+    const context = await webContext(browser, "light");
+    const page = await context.newPage();
+    await page.goto(`${WEB_URL}/trips/${SEED.ids.maui}/nearby`);
+    await expect(page.getByText("3 verified")).toBeVisible({ timeout: 90_000 });
+    // `next dev` mounts twice, and the first round opens the search sheet over the results.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await page.getByRole("button", { name: "Change dates" }).blur();
+    await shoot(page, "web-nearby-dates-light");
+    await context.close();
+  });
+
   test("web: hotels", async ({ browser }) => {
     const context = await webContext(browser, "light");
     const page = await context.newPage();
@@ -245,9 +294,23 @@ test.describe("README screenshots", () => {
     await expect(page.getByText("Round-trip flights")).toBeVisible({ timeout: 30_000 });
     await shoot(page, "mobile-trip-detail");
 
+    await page.getByTestId("compare-add").click();
+    await page.getByTestId("compare-all").click();
+    for (const [i, name] of COMPARED.entries()) {
+      await page.getByTestId("add-flights").getByLabel(name).click();
+      await expect(page.getByTestId(`line-${"AB"[i]}`)).toBeVisible();
+    }
+    await page.getByTestId("compare-done").click();
     await page.getByTestId("price-history").click();
     await expect(page.getByTestId("reading")).toBeVisible();
-    await shoot(page, "mobile-trip-history");
+    await shoot(page, "mobile-compare-flights");
+    await page.goBack();
+
+    await page.getByText("Maui with the family", { exact: true }).click();
+    await page.getByText("Compare nearby dates").click();
+    await expect(page.getByText("3 verified")).toBeVisible({ timeout: 30_000 });
+    await shoot(page, "mobile-nearby-dates");
+    await page.goBack();
 
     await page.goBack();
     await page.getByText("Chat", { exact: true }).last().click();

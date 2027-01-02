@@ -101,3 +101,5 @@ class SnapshotTicketFares(SQLModel, table=True):
         sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False),
     )
     fares: dict[str, str] = Field(default_factory=dict, sa_column=Column(_JSON, nullable=False))
+    # When the flights the sweep found fly, by pick key: the boards list only what follows one outbound.
+    flights: dict[str, dict[str, Any]] | None = Field(default=None, sa_column=Column(_JSON_OR_NULL, nullable=True))

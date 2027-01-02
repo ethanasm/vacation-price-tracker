@@ -50,6 +50,7 @@ def fixed_id(name: str) -> uuid.UUID:
 LIVE_FLAGS = (
     FeatureFlags.TRIP_DETAIL_V2,
     FeatureFlags.JOURNEYS_V2,
+    FeatureFlags.COMPARE_WEEKS,
     FeatureFlags.TRIP_RECEIPT,
     FeatureFlags.HOTEL_CANCELLATION_REMINDERS,
 )

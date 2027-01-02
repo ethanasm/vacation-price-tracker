@@ -184,7 +184,8 @@ A check looks up few combinations, so `PriceCheckWorkflow` starts a
 `FareSweepWorkflow` after the save (`workflows/fare_sweep.py`, id
 `fare-sweep-{ticket_id}`, abandoned so the check doesn't wait,
 `workflow.patched("fare-sweep-v1")`). `price_more_combinations_activity` follows the
-picks first and then the cheapest listed flights. Answers the check just got are
+picks first, then the flights the trip's chart compares, and then the cheapest listed
+flights, all within the same number of searches. Answers the check just got are
 reused and don't count. Not every combination has a price every day; one it did not
 reach has no entry.
 

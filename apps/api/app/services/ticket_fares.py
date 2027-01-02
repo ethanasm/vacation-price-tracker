@@ -147,14 +147,19 @@ async def current_fares(session: AsyncSession, shape: TripShape) -> CurrentFares
         return CurrentFares()
     trip_id = shape.tickets[0].trip_id
     search = (await current_searches(session, [trip_id]))[trip_id]
+    return await fares_of(session, {t.id: picks_key(shape.legs_of(t.id)) for t in shape.tickets}, search)
+
+
+async def fares_of(session: AsyncSession, picks: Mapping[uuid.UUID, str], search: str) -> CurrentFares:
+    """What every check found for one picks key on each of a trip's tickets, added up."""
     total: dict[uuid.UUID, Decimal | None] | None = None
     other: dict[uuid.UUID, str] = {}
-    for ticket in shape.tickets:
-        fare = SnapshotTicketFares.fares[picks_key(shape.legs_of(ticket.id))].as_string()  # type: ignore[index]
+    for ticket_id, key in picks.items():
+        fare = SnapshotTicketFares.fares[key].as_string()  # type: ignore[index]
         asked = SnapshotTicketFares.fares[SEARCH].as_string()  # type: ignore[index]
         rows = await session.execute(
             select(SnapshotTicketFares.snapshot_id, fare, asked).where(  # type: ignore[call-overload]
-                SnapshotTicketFares.ticket_id == ticket.id
+                SnapshotTicketFares.ticket_id == ticket_id
             )
         )
         found: dict[uuid.UUID, Decimal | None] = {}

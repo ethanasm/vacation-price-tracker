@@ -21,6 +21,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.snapshot_ticket import SnapshotTicketFares
 from app.models.trip import Trip
 from app.services.checks_due import searches_due, tracked_trips
+from app.services.compared_flights import compared_rows, picks_of
 from app.services.flight_memory import RECENT, FlightMemory
 from app.services.searchapi_sweep import Sweep
 from app.services.ticket_fares import SEARCH
@@ -133,11 +134,20 @@ async def _newest_check(ticket_id: str, search: str) -> uuid.UUID | None:
     return newest[0] if newest is not None and newest[1].get(SEARCH) == search else None
 
 
+async def _compared(trip: TripDetails, leg_ids: list[str]) -> list[tuple[str, ...]]:
+    """The flights the trip's chart compares, as picks of one ticket's legs."""
+    async with AsyncSessionLocal() as session:
+        rows = await compared_rows(session, uuid.UUID(trip["trip_id"]))
+    every_leg = {leg["leg_id"] for ticket in trip.get("tickets") or [] for leg in ticket["legs"]}
+    return [tuple(picks[leg_id] for leg_id in leg_ids) for picks in map(picks_of, rows) if picks.keys() == every_leg]
+
+
 @activity.defn
 async def price_more_combinations_activity(payload: FareSweepInput) -> None:
     """Look up what other flight combinations of a ticket cost, for the check just saved.
 
-    Once a day per ticket and search, cheapest combinations first, within a
+    Once a day per ticket and search, the flights on the trip's chart first and then the
+    cheapest combinations, within a
     share of the day's searches. Best effort: each round is saved as it is found.
     """
     trip = await load_trip_details(payload["trip_id"])
@@ -182,10 +192,13 @@ async def price_more_combinations_activity(payload: FareSweepInput) -> None:
         limit=await _searchapi_share(subject),
         may_search=_may_search,
         reused=lambda: memory.reused,
+        compared=await _compared(trip, [leg["leg_id"] for leg in legs]),
     )
     async with billed_to(subject):
         async for fares in sweep.run():
-            await save_fares(snapshot_id, uuid.UUID(payload["ticket_id"]), fares, search)
+            named = {key for combination in fares for key in combination.split("|")} & sweep.flights.keys()
+            facts = {key: sweep.flights[key] for key in named}
+            await save_fares(snapshot_id, uuid.UUID(payload["ticket_id"]), fares, search, facts)
     logger.log(
         logging.WARNING if sweep.stopped == "failures" else logging.INFO,
         "Looked up more flight combinations",

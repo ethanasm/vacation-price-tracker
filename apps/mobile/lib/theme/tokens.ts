@@ -77,6 +77,10 @@ interface Palette {
   boardSign: string;
   boardUp: string;
   boardGo: string;
+  /** The flights compared with the tracked ones on the price chart. */
+  boardA: string;
+  boardB: string;
+  boardC: string;
   /** Under white letters: the sample board's BUY NOW. */
   boardBuy: string;
 }
@@ -92,6 +96,9 @@ const BOARD = {
   boardSign: '#FFD327',
   boardUp: '#FFBC94',
   boardGo: '#7FE0B4',
+  boardA: '#4C9AFF',
+  boardB: '#8FE3D0',
+  boardC: '#E8609A',
   boardBuy: '#006B46',
 };
 
@@ -278,6 +285,9 @@ function buildTokens(p: Palette) {
       boardSign: p.boardSign,
       boardUp: p.boardUp,
       boardGo: p.boardGo,
+      boardA: p.boardA,
+      boardB: p.boardB,
+      boardC: p.boardC,
       boardBuy: p.boardBuy,
     }),
     radius: RADIUS,

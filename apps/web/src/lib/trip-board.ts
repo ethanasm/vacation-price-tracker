@@ -161,14 +161,15 @@ export function chartShape(
 /** About how wide and tall "Target $12,345.67" is on the chart. */
 const LABEL = { width: 112, above: 8, below: 17, middle: 5 };
 
-/** Where the target's label goes: over or under its line, at the end where the price line is farthest from it. */
+/** Where the target's label goes: over or under its line, at the end where the price lines are farthest from it. */
 export function targetLabel(
-  { dots, targetY }: ChartShape,
+  { dots: first, targetY }: Pick<ChartShape, "dots" | "targetY">,
   { width, height, pad = 7 }: { width: number; height: number; pad?: number },
+  others: readonly ChartShape["dots"][] = [],
 ): { x: number; y: number; anchor: "start" | "end" } | null {
   if (targetY === null) return null;
-  // The price line's height at `x`, between the two days around it.
-  const lineAt = (x: number) => {
+  // A price line's height at `x`, between the two days around it.
+  const lineAt = (dots: ChartShape["dots"], x: number) => {
     const next = dots.findIndex((dot) => dot.x >= x);
     if (next <= 0) return dots[next === 0 ? 0 : dots.length - 1].y;
     const [a, b] = [dots[next - 1], dots[next]];
@@ -180,8 +181,10 @@ export function targetLabel(
     for (const y of [targetY - LABEL.above, targetY + LABEL.below]) {
       if (y < LABEL.below || y > height - 4) continue;
       const from = anchor === "start" ? pad : width - pad - LABEL.width;
-      const gaps = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((step) =>
-        Math.abs(lineAt(from + (step / 8) * LABEL.width) - (y - LABEL.middle)),
+      const gaps = [first, ...others].flatMap((dots) =>
+        [0, 1, 2, 3, 4, 5, 6, 7, 8].map((step) =>
+          Math.abs(lineAt(dots, from + (step / 8) * LABEL.width) - (y - LABEL.middle)),
+        ),
       );
       const room = Math.min(...gaps);
       if (room > most) {

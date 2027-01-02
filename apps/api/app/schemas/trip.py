@@ -452,6 +452,67 @@ class PickedHotel(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ComparedFlightPick(BaseModel):
+    """One leg's flight, by its pick key."""
+
+    leg_id: uuid.UUID
+    key: str = Field(min_length=1, max_length=128)
+
+
+class ComparedFlightsCreate(BaseModel):
+    """A set of flights for the chart: one for every leg of the trip."""
+
+    flights: list[ComparedFlightPick] = Field(min_length=1, max_length=6)
+
+
+class ComparedFlight(ComparedFlightPick):
+    """A flight of a compared set. Its times are null when no saved list names them."""
+
+    label: str
+    departure_time: str | None = None
+    arrival_time: str | None = None
+    duration_minutes: int | None = None
+    stops: int | None = None
+    carriers: list[str] = Field(default_factory=list)
+
+
+class ComparedFlightsOut(BaseModel):
+    """A set of flights the chart draws beside the tracked ones."""
+
+    id: uuid.UUID
+    # 0, 1 or 2: its letter and color.
+    slot: int
+    # In the trip's leg order.
+    flights: list[ComparedFlight]
+    # The flights' price by the id of the check that found it. A check that isn't here found none.
+    prices: dict[uuid.UUID, Decimal] = Field(default_factory=dict)
+
+
+class ComparedFlightsOption(BaseModel):
+    """A set of flights that could be drawn, at the fare the newest check that found it has."""
+
+    keys: list[str] = Field(description="Pick keys in the trip's leg order.")
+    price: Decimal
+    # The check that found the price: its hotel price goes with it.
+    check_id: uuid.UUID
+    priced_at: datetime
+    first_priced_at: datetime
+
+
+class ComparedFlightsLeg(BaseModel):
+    leg_id: uuid.UUID
+    flights: list[ComparedFlight]
+
+
+class ComparedFlightsOptions(BaseModel):
+    """What can be added to the chart, the newest prices first and the cheapest first among them."""
+
+    legs: list[ComparedFlightsLeg]
+    options: list[ComparedFlightsOption]
+    # There are more than are listed here; choosing a flight narrows them.
+    more: bool = False
+
+
 class LegGroupingUpdate(BaseModel):
     """Book this leg on its own ticket (true) or with the trip's other flights (false)."""
 
@@ -548,6 +609,8 @@ class TripDetail(TripResponse):
             "picked then (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date."
         ),
     )
+    # The flights the chart draws beside the tracked ones, by slot.
+    compared_flights: list[ComparedFlightsOut] = Field(default_factory=list)
     # The last price of the ticket a split replaced, once the new tickets are priced.
     separated_from_price: Decimal | None = None
     # The same verdict the trips list shows; None once everything is booked.

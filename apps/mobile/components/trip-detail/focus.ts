@@ -1,7 +1,7 @@
 import React from 'react';
 import { AccessibilityInfo, Platform, type View } from 'react-native';
 
-type Node = React.ComponentRef<typeof View>;
+export type Node = React.ComponentRef<typeof View>;
 
 /** A ref for the control named `id`, so a screen reader can be sent back to it. */
 export type FocusTarget = (id: string) => (node: Node | null) => void;

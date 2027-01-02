@@ -45,6 +45,7 @@ from app.routers import (
     booking,
     bundle,
     chat,
+    compared_flights,
     comparisons,
     device_tokens,
     extra_costs,
@@ -198,6 +199,7 @@ app.include_router(chat.router, tags=["chat"], dependencies=_LOCKED)
 app.include_router(sse.router, tags=["sse"], dependencies=_LOCKED)
 app.include_router(trips.router, tags=["trips"], dependencies=_LOCKED)
 app.include_router(trip_legs.router, dependencies=_LOCKED)
+app.include_router(compared_flights.router, dependencies=_LOCKED)
 app.include_router(extra_costs.router, dependencies=_LOCKED)
 app.include_router(hotel_cancellation.router, dependencies=_LOCKED)
 app.include_router(comparisons.router, tags=["comparisons"], dependencies=_LOCKED)
