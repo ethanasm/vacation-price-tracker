@@ -681,7 +681,8 @@ and the app call the page Best Week Finder, and Nearby Dates when it starts from
   day after the comparison, what each price check priced. `comparison.mismatch` (error, `alert: urgent`) means a
   bug showed the traveler something else; `differs` names what. A price that moved, sold-out flights and a trip
   its owner changed are not mismatches. A price counts only when it is about double or half within an hour for the
-  same fare. `comparison.matched` (info) carries how many times the compared price the new one is.
+  same fare. `comparison.matched` (info) carries how many times the compared price the new one is, and
+  `comparison.unpriced` (info) names a side without a price.
 
 ## Trips as legs and tickets
 
