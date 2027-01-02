@@ -10,6 +10,7 @@ import { problemText } from '@/components/compare/use-comparison';
 import { usePush } from '@/components/push-toggle-row';
 import { SubscriptionDetails } from '@/components/subscription-card';
 import { MODAL_CLOSE_MS, useFocusTargets } from '@/components/trip-detail/focus';
+import { PressRow } from '@/components/trip-detail/press-row';
 import { Note, Save, Sheet } from '@/components/trip-detail/sheets';
 import { T } from '@/components/trip-detail/text';
 import { useBoardLayout } from '@/components/trip-detail/use-board-layout';
@@ -236,7 +237,7 @@ function Row({
 }): React.JSX.Element {
   const c = useTheme().tokens.color;
   return (
-    <Pressable
+    <PressRow
       ref={ref}
       testID={testID}
       accessibilityRole={link ? 'link' : 'button'}
@@ -245,7 +246,7 @@ function Row({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { borderColor: c.soft, opacity: pressed ? 0.6 : 1 }]}
+      style={[styles.row, { borderColor: c.soft }]}
     >
       <View style={styles.shrink}>
         <T size={16} weight={700}>
@@ -258,7 +259,7 @@ function Row({
         ) : null}
       </View>
       <ChevronRight size={18} color={c.ink} />
-    </Pressable>
+    </PressRow>
   );
 }
 

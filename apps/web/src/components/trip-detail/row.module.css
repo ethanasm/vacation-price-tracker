@@ -1,0 +1,49 @@
+/* A row someone can press, in a list with a line between its rows. What shows that it is pointed at,
+   pressed or focused is one rounded shape that reaches past the words on both sides, so the words
+   stay in line with the headings above them. */
+
+.row {
+  position: relative;
+  isolation: isolate;
+}
+
+.row::before {
+  position: absolute;
+  inset: 4px -10px;
+  z-index: -1;
+  border-radius: 12px;
+  content: "";
+  transition: background-color 0.12s;
+}
+
+/* A tap leaves :hover behind on a touch screen. */
+@media (hover: hover) {
+  .row:hover::before {
+    background: var(--wf-tint);
+  }
+}
+
+.row:active::before {
+  background: var(--wf-tint);
+}
+
+.row:disabled::before,
+.row[aria-disabled="true"]::before {
+  background: none;
+}
+
+/* Over the page's and the sheets' own ring, which would be square. */
+.row.row.row:focus-visible {
+  outline: none;
+}
+
+.row:focus-visible::before {
+  outline: 3px solid var(--wf-blue);
+  outline-offset: -1px;
+}
+
+@media (min-width: 700px) {
+  .row::before {
+    inset: 4px -14px;
+  }
+}

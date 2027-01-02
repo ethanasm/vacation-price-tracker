@@ -42,6 +42,7 @@
   --wf-band-tile: #1B1D21;
   --wf-band-tile-ink: #FFCE00;
   --wf-surface-alt: #F6F7F9;
+  --wf-tint: color-mix(in srgb, var(--wf-ink) 6%, transparent); /* a row that is pointed at or pressed */
   --wf-go-bg: #E3F5ED;
   --wf-hold-bg: #FCECE4;
   --wf-sign-tint: #FFF8D6;
