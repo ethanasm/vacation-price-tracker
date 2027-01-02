@@ -45,7 +45,7 @@ async def test_list_feature_flags_merges_registry_and_state(test_session):
     assert {f["name"] for f in flags} == {spec.name for spec in KNOWN_FLAGS}
     by_name = {f["name"]: f for f in flags}
     assert by_name[FeatureFlags.EMAIL_NOTIFICATIONS]["enabled"] is True
-    assert by_name[FeatureFlags.BETA_OPTIMIZER]["enabled"] is False  # default
+    assert by_name[FeatureFlags.TRIP_RECEIPT]["enabled"] is False  # default
     assert by_name[FeatureFlags.EMAIL_NOTIFICATIONS]["description"]
 
 
@@ -65,9 +65,9 @@ def test_canonical_flag_name_returns_registry_constant():
     # Build the lookup key at runtime so it's a distinct string object; the
     # resolved value must be the registry's own constant, never the input —
     # that's what lets callers log it without touching request-supplied text.
-    request_value = "".join(["beta", "_", "optimizer"])
+    request_value = "".join(["trip", "_", "receipt"])
     resolved = canonical_flag_name(request_value)
-    assert resolved == FeatureFlags.BETA_OPTIMIZER
+    assert resolved == FeatureFlags.TRIP_RECEIPT
     assert resolved is not request_value
 
 

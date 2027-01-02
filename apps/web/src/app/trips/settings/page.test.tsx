@@ -108,7 +108,7 @@ it("navigates back to the dashboard", async () => {
   expect(mockPush).toHaveBeenCalledWith("/trips");
 });
 
-const FLAG = { name: "beta_optimizer", enabled: true, description: "Optimizer beta." };
+const FLAG = { name: "trip_receipt", enabled: true, description: "Trip receipt." };
 
 function mockAdminData() {
   mockFlagList.mockResolvedValue({ flags: [FLAG] });
@@ -128,15 +128,15 @@ it("toggles a flag and toasts, and toasts an error on failure", async () => {
   mockFlagSet.mockResolvedValueOnce({ ...FLAG, enabled: false });
   render(<SettingsPage />);
 
-  const flagSwitch = await screen.findByRole("switch", { name: /beta optimizer flag/i });
+  const flagSwitch = await screen.findByRole("switch", { name: /trip receipt flag/i });
   await user.click(flagSwitch);
   await waitFor(() => {
-    expect(mockFlagSet).toHaveBeenCalledWith("beta_optimizer", false);
+    expect(mockFlagSet).toHaveBeenCalledWith("trip_receipt", false);
   });
-  expect(toast.success).toHaveBeenCalledWith("Beta optimizer disabled");
+  expect(toast.success).toHaveBeenCalledWith("Trip receipt disabled");
 
   mockFlagSet.mockRejectedValueOnce(new Error("boom"));
-  await user.click(screen.getByRole("switch", { name: /beta optimizer flag/i }));
+  await user.click(screen.getByRole("switch", { name: /trip receipt flag/i }));
   await waitFor(() => {
     expect(toast.error).toHaveBeenCalledWith("Failed to update flag", expect.anything());
   });

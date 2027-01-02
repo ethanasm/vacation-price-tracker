@@ -183,7 +183,7 @@ def test_health_digest_uses_wayfinding_palette_and_keeps_content():
     _, html = render_health_digest(
         status="warn",
         checks=_checks("ok", "warn", "fail", "bogus"),
-        flags=[{"name": "beta_optimizer", "description": "x", "enabled": False}],
+        flags=[{"name": "trip_receipt", "description": "x", "enabled": False}],
         run_at="2026-06-24 07:00 UTC",
         app_url="https://app.test",
     )
@@ -197,7 +197,7 @@ def test_health_digest_uses_wayfinding_palette_and_keeps_content():
         "2026-06-24 07:00 UTC",
         "summary 3",
         "check_3",
-        "beta_optimizer: <strong>off</strong>",
+        "trip_receipt: <strong>off</strong>",
     ):
         assert expected in html, expected
     # An unrecognised check status falls back to the muted UNKNOWN chip.

@@ -119,8 +119,8 @@ library below.
 
 ### 3. Temporal Web UI — workflow/activity failures
 
-Price tracking runs in Temporal (`PriceCheckWorkflow`, `RefreshAllTripsWorkflow`,
-`RunOptimizerWorkflow`). When a refresh "does nothing", a trip is stuck, or the
+Price tracking runs in Temporal (`PriceCheckWorkflow`, `RefreshAllTripsWorkflow`
+and others). When a refresh "does nothing", a trip is stuck, or the
 worker throws, the UI has the full history (inputs, retries, and the failure
 stack on the failed activity). In prod the Temporal frontend is on loopback
 `127.0.0.1:7235`; the Web UI is not published by the prod compose, so tunnel to

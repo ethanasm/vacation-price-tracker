@@ -45,8 +45,8 @@ jest.mock("@/components/admin-users-card", () => ({
 
 const FLAGS = [
   {
-    name: "beta_optimizer",
-    description: "Enable the flexible-date optimizer (beta).",
+    name: "trip_receipt",
+    description: "A trip's receipt with the user's own added costs.",
     enabled: false,
   },
   {
@@ -99,27 +99,27 @@ describe("Settings admin flags card", () => {
     authAs(true);
     render(<SettingsPage />);
     expect(await screen.findByText("Admin")).toBeInTheDocument();
-    expect(await screen.findByText("Beta optimizer")).toBeInTheDocument();
-    const optimizer = screen.getByRole("switch", { name: "Beta optimizer flag" });
-    expect(optimizer).not.toBeChecked();
+    expect(await screen.findByText("Trip receipt")).toBeInTheDocument();
+    const receipt = screen.getByRole("switch", { name: "Trip receipt flag" });
+    expect(receipt).not.toBeChecked();
     expect(screen.getByRole("switch", { name: "Email notifications flag" })).toBeChecked();
   });
 
   it("toggles a flag and reflects the server response", async () => {
     authAs(true);
     mockSet.mockResolvedValue({
-      name: "beta_optimizer",
+      name: "trip_receipt",
       description: FLAGS[0].description,
       enabled: true,
     });
     render(<SettingsPage />);
 
-    const optimizer = await screen.findByRole("switch", { name: "Beta optimizer flag" });
-    await userEvent.click(optimizer);
+    const receipt = await screen.findByRole("switch", { name: "Trip receipt flag" });
+    await userEvent.click(receipt);
 
-    expect(mockSet).toHaveBeenCalledWith("beta_optimizer", true);
+    expect(mockSet).toHaveBeenCalledWith("trip_receipt", true);
     await waitFor(() =>
-      expect(screen.getByRole("switch", { name: "Beta optimizer flag" })).toBeChecked(),
+      expect(screen.getByRole("switch", { name: "Trip receipt flag" })).toBeChecked(),
     );
   });
 
@@ -135,11 +135,11 @@ describe("Settings admin flags card", () => {
     mockSet.mockRejectedValue(new Error("500"));
     render(<SettingsPage />);
 
-    const optimizer = await screen.findByRole("switch", { name: "Beta optimizer flag" });
-    await userEvent.click(optimizer);
+    const receipt = await screen.findByRole("switch", { name: "Trip receipt flag" });
+    await userEvent.click(receipt);
 
     await waitFor(() => expect(mockSet).toHaveBeenCalled());
-    expect(screen.getByRole("switch", { name: "Beta optimizer flag" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Trip receipt flag" })).not.toBeChecked();
   });
 });
 

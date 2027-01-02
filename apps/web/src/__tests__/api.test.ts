@@ -2285,7 +2285,7 @@ describe("API Client", () => {
 
   describe("api.featureFlags", () => {
     it("lists flags", async () => {
-      const payload = { flags: [{ name: "beta_optimizer", description: "d", enabled: false }] };
+      const payload = { flags: [{ name: "trip_receipt", description: "d", enabled: false }] };
       mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => payload });
 
       const result = await api.featureFlags.list();
@@ -2308,14 +2308,14 @@ describe("API Client", () => {
     });
 
     it("PATCHes a flag and returns the updated item", async () => {
-      const updated = { name: "beta_optimizer", description: "d", enabled: true };
+      const updated = { name: "trip_receipt", description: "d", enabled: true };
       mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => updated });
 
-      const result = await api.featureFlags.set("beta_optimizer", true);
+      const result = await api.featureFlags.set("trip_receipt", true);
 
       expect(result).toEqual(updated);
       expect(mockFetch).toHaveBeenCalledWith(
-        "https://localhost:8000/v1/feature-flags/beta_optimizer",
+        "https://localhost:8000/v1/feature-flags/trip_receipt",
         expect.objectContaining({
           method: "PATCH",
           body: JSON.stringify({ enabled: true }),

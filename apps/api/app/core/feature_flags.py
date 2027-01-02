@@ -22,7 +22,6 @@ class FeatureFlags:
 
     EMAIL_NOTIFICATIONS = "email_notifications"
     PUSH_NOTIFICATIONS = "push_notifications"
-    BETA_OPTIMIZER = "beta_optimizer"
     MULTI_CITY_TRIPS = "multi_city_trips"
     # Kill switches: on by default, turned off to stop a cost or abuse problem
     # without a deploy.
@@ -53,11 +52,6 @@ KNOWN_FLAGS: tuple[FeatureFlagSpec, ...] = (
     FeatureFlagSpec(
         FeatureFlags.PUSH_NOTIFICATIONS,
         "Send Expo push notifications to mobile devices on price drops.",
-        False,
-    ),
-    FeatureFlagSpec(
-        FeatureFlags.BETA_OPTIMIZER,
-        "Enable the flexible-date optimizer (beta).",
         False,
     ),
     FeatureFlagSpec(
