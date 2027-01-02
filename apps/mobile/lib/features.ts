@@ -3,6 +3,8 @@ export interface ClientFeatures {
   multiCityTrips: boolean;
   /** The redesigned trip page. */
   tripDetailV2: boolean;
+  /** Saving a booked hotel's cancellation deadline. */
+  cancellationReminders: boolean;
   /** The Best Week Finder and Nearby Dates. */
   compareWeeks: boolean;
 }
@@ -11,6 +13,7 @@ export interface ClientFeatures {
 export interface FeaturesResponse {
   multi_city_trips: boolean;
   trip_detail_v2?: boolean;
+  hotel_cancellation_reminders?: boolean;
   compare_weeks?: boolean;
 }
 
@@ -21,6 +24,7 @@ export function featuresFromResponse(data: FeaturesResponse | undefined): Client
   return {
     multiCityTrips: data?.multi_city_trips === true,
     tripDetailV2: data?.trip_detail_v2 === true,
+    cancellationReminders: data?.hotel_cancellation_reminders === true,
     compareWeeks: data?.compare_weeks === true,
   };
 }

@@ -18,6 +18,7 @@ from app.core.cache_keys import CacheKeys, CacheTTL
 from app.core.constants import SEARCHAPI, NotificationStatus, ThresholdType, TripStatus
 from app.core.errors import (
     AlreadyBought,
+    AppError,
     ConflictError,
     DuplicateTripName,
     ExcludedOfferLimitExceeded,
@@ -78,7 +79,7 @@ from app.schemas.trip import (
     TripUpdate,
 )
 from app.services import accounts, capacity, guards
-from app.services.alert_reach import alert_blocked_reason
+from app.services.alert_reach import alert_blocked_reason, open_channels
 from app.services.excluded_offers import (
     EMPTY_EXCLUSIONS,
     MAX_EXCLUSIONS_PER_TRIP,
@@ -87,7 +88,7 @@ from app.services.excluded_offers import (
     load_exclusions,
     load_trip_exclusions,
 )
-from app.services.hotel_cancellation import trip_cancellation
+from app.services.hotel_cancellation import trip_cancellation, write_cancellation
 from app.services.hotel_search import (
     asked_other_hotels,
     awaits_hotel_check,
@@ -328,6 +329,15 @@ async def _excluded_offer_rows(db: AsyncSession, trip_id: uuid.UUID) -> list[Tri
 
 def _excluded_offers(rows: Sequence[TripExcludedOffer]) -> list[ExcludedOffer]:
     return [ExcludedOffer.model_validate(row) for row in rows]
+
+
+async def _add_cancellation(
+    db: AsyncSession, detail: TripDetail, user_id: uuid.UUID, purchase_rows: list[TripPurchase]
+) -> None:
+    """The booked hotel's cancellation deadline, and how its reminders would arrive."""
+    detail.hotel_cancellation = await trip_cancellation(db, purchase_rows)
+    if detail.hotel_cancellation or await is_feature_enabled(db, FeatureFlags.HOTEL_CANCELLATION_REMINDERS):
+        detail.reminder_channels = await open_channels(db, user_id)
 
 
 async def _purchase_rows(db: AsyncSession, trip_id: uuid.UUID) -> list[TripPurchase]:
@@ -937,6 +947,7 @@ async def update_trip(
     )
     if detail.alert is not None:
         detail.alert_blocked = await alert_blocked_reason(db, trip.user_id)
+    await _add_cancellation(db, detail, trip.user_id, purchase_rows)
     await add_receipts(db, trip.user_id, [(trip, snapshot, detail)], datetime.now(UTC))
     return APIResponse(data=detail)
 
@@ -1150,7 +1161,7 @@ async def trip_detail_response(
         detail.name = draft.name
     if detail.alert is not None:
         detail.alert_blocked = await alert_blocked_reason(db, trip.user_id)
-    detail.hotel_cancellation = await trip_cancellation(db, purchase_rows)
+    await _add_cancellation(db, detail, trip.user_id, purchase_rows)
     [card] = await insight_cards(db, [trip], now=datetime.now(UTC))
     detail.verdict = card.verdict
     detail.legs = view.legs
@@ -1581,7 +1592,9 @@ async def mark_bought(
     every price. The purchase is kept as a record; undo it to track the side
     again. The alert is adjusted at read time, and its dedup marker cleared so
     it re-arms against the new number. Alerts already waiting for the digest
-    were priced with the bought side, so they are dropped.
+    were priced with the bought side, so they are dropped. A hotel's
+    ``cancellation`` is saved with it: when the deadline is refused, nothing is
+    marked as bought.
     """
     trip = await _owned_trip(db, trip_id, current_user)
     await _refuse_draft(db, trip.id)
@@ -1608,17 +1621,33 @@ async def mark_bought(
     )
     db.add(row)
     try:
+        await db.flush()
+        if payload.cancellation is not None:
+            await write_cancellation(db, row, payload.cancellation, datetime.now(UTC))
         await db.commit()
     except IntegrityError as exc:
         # A concurrent mark of the same side won the unique constraint.
         await db.rollback()
         raise AlreadyBought() from exc
+    except AppError:
+        # The deadline was refused: the side stays tracked.
+        await db.rollback()
+        raise
 
     await db.refresh(row)
     logger.info(
         "Marked a side of a trip as bought",
         extra={"event": "trips.purchase.created", "trip_id": str(trip_uuid), "kind": payload.kind},
     )
+    if payload.cancellation is not None:
+        logger.info(
+            "Saved a hotel's cancellation deadline",
+            extra={
+                "event": "reminders.cancellation.saved",
+                "trip_id": str(trip_uuid),
+                "remind": payload.cancellation.remind,
+            },
+        )
     return APIResponse(data=Purchase.model_validate(row))
 
 

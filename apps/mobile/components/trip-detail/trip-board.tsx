@@ -22,10 +22,11 @@ import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import type { HotelOffer, PriceSnapshot } from '@/lib/aurora';
 import { BOOK_COPY } from '@/lib/booking';
+import { type BudgetLine, budgetLines, paymentsNote, remainingAlert } from '@/lib/bought';
 import type { PickedHotel } from '@/lib/hotel-pick';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from '@/lib/leg-board';
-import { MARK_COPY, orderedPurchases } from '@/lib/purchases';
+import { formatMoney, orderedPurchases, paidTotal, purchaseFor } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import {
   alertFollows,
@@ -46,11 +47,13 @@ import {
 } from '@/lib/trip-board';
 import { invalidateTrip, invalidateTripLists } from '@/lib/trip-queries';
 import { BoardBand, BoardTabs } from './board-band';
+import { BoughtGroup, MarkBoughtLink } from './bought-group';
 import { TextLink } from '@/components/compare/parts';
 import { FlightPicker, HotelPicker } from './compare-picker';
 import { MODAL_CLOSE_MS, useFocusTargets } from './focus';
 import { FlightGroups, HotelGroup, Pair, Rule } from './itinerary';
-import { PriceBoard } from './price-board';
+import { PaidBoard, PriceBoard } from './price-board';
+import { type PurchaseRequest, PurchaseSheet, type SideForSale } from './purchase-sheet';
 import {
   AlertSheet,
   type BillLine,
@@ -87,6 +90,7 @@ const SHEET_TITLES: Record<SheetName, string> = {
 const HOTEL = 'hotel';
 const SIDES = ['flight', 'hotel'] as const;
 const TAB_BAR = 54;
+const SAID_MS = 8_000;
 
 export interface TripBoardProps {
   /** The trip as it reads now, a pick being saved included. */
@@ -110,9 +114,16 @@ export interface TripBoardProps {
   busyLegId: string | null;
   busy: { hotel: boolean; refresh: boolean; remove: boolean };
   splitNote: React.ReactNode;
-  /** The bought sides' records. */
-  records: React.ReactNode;
-  /** Stands in for the board and itinerary: before the first price, or with everything bought. */
+  /** Nothing is left to track. */
+  allBought: boolean;
+  /** Whether a booked hotel's cancellation deadline can be saved. */
+  deadlines: boolean;
+  /** What the purchase sheet is open for, and what it knows of the sides still tracked. */
+  purchase: PurchaseRequest | null;
+  forSale: Partial<Record<PurchaseKind, SideForSale>>;
+  /** What was just removed from tracking, for a while. */
+  removedNote: React.ReactNode;
+  /** Stands in for the board and itinerary before the first price. */
   instead: React.ReactNode | null;
   canBook: (kind: PurchaseKind) => boolean;
   onPick: (legId: string, key: string | null) => void;
@@ -121,10 +132,13 @@ export interface TripBoardProps {
   onRemoveHotel: (offerKey: string) => void;
   onSaveAlert: (prefs: AlertPrefs) => Promise<boolean>;
   onRefresh: () => void;
-  /** Booking or the bought record is open over the page. */
+  /** Booking is open over the page. */
   dialogOpen: boolean;
   onBook: (kind: PurchaseKind) => void;
-  onMarkBought: (kind: PurchaseKind) => void;
+  /** Open the purchase sheet, or close it. */
+  onPurchase: (request: PurchaseRequest | null) => void;
+  /** Read the trip again. Null when that failed. */
+  onReload: () => Promise<TripDetail | null>;
 }
 
 const failed = (title: string) => (err: unknown) =>
@@ -188,13 +202,32 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   const actions = useTripActions(trip.id, () => {
     if (sheet?.name === 'rename') closeSheet();
   });
-  // Booking and the bought record open from the menu, over the page.
+  // Booking opens from the menu, over the page.
   const { dialogOpen } = props;
   const wasOpen = React.useRef(dialogOpen);
   React.useEffect(() => {
     if (wasOpen.current && !dialogOpen) returnTo('open-more');
     wasOpen.current = dialogOpen;
   }, [dialogOpen, returnTo]);
+  const closePurchase = (opener: string) => {
+    returnTo(opener);
+    props.onPurchase(null);
+  };
+  // What buying or undoing changed, said on the page for a while.
+  const [said, setSaid] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!said) return;
+    // iOS drops an announcement made while focus is still moving.
+    const tell = setTimeout(
+      () => Platform.OS === 'ios' && AccessibilityInfo.announceForAccessibility(said),
+      MODAL_CLOSE_MS * 2,
+    );
+    const clear = setTimeout(() => setSaid(null), SAID_MS);
+    return () => {
+      clearTimeout(tell);
+      clearTimeout(clear);
+    };
+  }, [said]);
 
   const legs = trip.legs ?? [];
   const tickets = sides.trackFlights ? (trip.tickets ?? []) : [];
@@ -258,11 +291,11 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   else if (points.length < 2) message = 'History starts with this selection.';
 
   // Android reads the message through its live region; iOS has to be told, and told the new total.
-  const news = instead ? null : (message ?? `Trip price ${formatPrice(prices.total)}`);
-  const said = React.useRef(news);
+  const news = instead || props.allBought ? null : (message ?? `Trip price ${formatPrice(prices.total)}`);
+  const told = React.useRef(news);
   React.useEffect(() => {
-    if (news === said.current) return;
-    said.current = news;
+    if (news === told.current) return;
+    told.current = news;
     if (news && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(news);
   }, [news]);
 
@@ -301,7 +334,6 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             onPress: then(() => props.onBook(kind)),
             disabled: !props.canBook(kind) || (kind === 'flight' ? prices.flight : prices.hotel) === null,
           },
-          { label: MARK_COPY[kind].button, onPress: then(() => props.onMarkBought(kind)) },
         ])),
     { label: 'Rename trip', onPress: swap('rename') },
     { label: 'Edit trip', onPress: then(() => router.push(`/trip/${trip.id}/edit`)) },
@@ -339,16 +371,18 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         ]
       : []),
   ];
-  const paid: BillLine[] = orderedPurchases(trip.purchases).map(({ kind, price }) => ({
-    label: kind === 'flight' ? 'Flights you bought' : 'Hotel you booked',
-    amount: Number(price),
+  const paid: BudgetLine[] = orderedPurchases(trip.purchases).map(({ kind, price }) => ({
+    label: kind === 'flight' ? 'Flights · Paid' : 'Hotel · Paid',
+    amount: formatMoney(price),
   }));
   const extras: BillLine[] = (trip.receipt?.extra_costs ?? []).map(({ label, amount }) => ({
     label,
     amount: Number(amount),
   }));
   const estimate =
-    trip.receipt?.estimated_total != null && !old && prices.total !== null ? Number(trip.receipt.estimated_total) : null;
+    trip.receipt?.estimated_total != null && !old && (prices.total !== null || props.allBought)
+      ? Number(trip.receipt.estimated_total)
+      : null;
 
   const openLeg = legs.find((leg) => leg.id === comparing?.id);
   const openTicket = tickets.find((ticket) => ticket.id === openLeg?.ticket_id);
@@ -405,9 +439,27 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     props.splitNote ? <Notice key="split">{props.splitNote}</Notice> : null,
   ].filter(Boolean);
 
+  const markLink = (kind: PurchaseKind) => (
+    <MarkBoughtLink kind={kind} focus={focus} onPress={() => props.onPurchase({ step: 'mark', kind })} />
+  );
+  const bought = (kind: PurchaseKind) => {
+    const purchase = purchaseFor(trip.purchases, kind);
+    return purchase ? (
+      <BoughtGroup
+        trip={trip}
+        purchase={purchase}
+        deadlines={props.deadlines}
+        focus={focus}
+        onUndo={() => props.onPurchase({ step: 'undo', kind })}
+        onDeadline={() => props.onPurchase({ step: 'deadline' })}
+      />
+    ) : null;
+  };
+
   const list = (
     <View testID="itinerary" style={{ gap: by(17, 30, 30, 30) }}>
-      {props.records}
+      {props.removedNote}
+      {bought('flight')}
       {sides.trackFlights ? (
         <FlightGroups
           legs={legs}
@@ -420,8 +472,10 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           onCompare={(id, opener) => setComparing({ id, opener })}
           onGrouping={props.onGrouping}
           onRetry={props.onRefresh}
+          after={markLink('flight')}
         />
       ) : null}
+      {bought('hotel')}
       {sides.trackHotels ? (
         <HotelGroup
           hotel={hotel}
@@ -440,12 +494,20 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           onOpened={showRow}
           onCompare={(opener) => setComparing({ id: HOTEL, opener })}
           onRemove={props.onRemoveHotel}
+          after={markLink('hotel')}
         />
       ) : null}
     </View>
   );
 
-  const board = (
+  const board = props.allBought ? (
+    <PaidBoard
+      paid={formatMoney(paidTotal(trip.purchases ?? []))}
+      people={people}
+      focus={focus}
+      onOpen={openSheet}
+    />
+  ) : (
     <PriceBoard
       covers={covers}
       tracking={tracking}
@@ -457,7 +519,8 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       points={points}
       typical={typical}
       target={props.target}
-      alertText={alertStatus(trip.alert, held, tracking)}
+      alertText={remainingAlert(trip, tracking) ?? alertStatus(trip.alert, held, tracking)}
+      budget={budgetLines(trip)}
       focus={focus}
       onOpen={openSheet}
     />
@@ -534,6 +597,26 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         )}
       </KeyboardScrollView>
 
+      {said ? (
+        <View pointerEvents="box-none" style={styles.saidRow}>
+          <Pressable
+            testID="purchase-said"
+            accessibilityRole="button"
+            accessibilityHint="Closes this message"
+            accessibilityLiveRegion="polite"
+            onPress={() => setSaid(null)}
+            style={[
+              styles.said,
+              { backgroundColor: c.ink, bottom: phone ? TAB_BAR + insets.bottom + 12 : insets.bottom + 24 },
+            ]}
+          >
+            <T size={15} weight={600} line={1.4} c="page">
+              {said}
+            </T>
+          </Pressable>
+        </View>
+      ) : null}
+
       <BoardTabs onTrips={toTrips} onChat={toChat} />
 
       {openLeg && openTicket && !instead ? (
@@ -590,6 +673,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
               .join(' · ')}
             lines={billLines}
             paid={paid}
+            paidNote={paymentsNote(trip, props.allBought)}
             total={old ? null : prices.total}
             follows={alertFollows(trip.alert, held, tracking)}
             extras={extras}
@@ -644,6 +728,16 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           </>
         ) : null}
       </Sheet>
+
+      <PurchaseSheet
+        trip={trip}
+        request={props.purchase}
+        forSale={props.forSale}
+        deadlines={props.deadlines}
+        onReload={props.onReload}
+        onSay={setSaid}
+        onClose={closePurchase}
+      />
     </View>
   );
 }
@@ -729,5 +823,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   noticeButton: { minHeight: 44, justifyContent: 'center' },
+  saidRow: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: 16 },
+  said: { maxWidth: 520, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 11 },
   foot: { alignItems: 'center', borderTopWidth: 1 },
 });

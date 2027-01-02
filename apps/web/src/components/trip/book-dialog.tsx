@@ -117,7 +117,7 @@ function BookContent({
   tripId,
   kind,
   onBooked,
-}: Readonly<{ tripId: string; kind: PurchaseKind; onBooked: (paid: number) => void }>) {
+}: Readonly<{ tripId: string; kind: PurchaseKind; onBooked: (paid: number, listed: string | null) => void }>) {
   const copy = BOOK_COPY[kind];
   const [answer, setAnswer] = useState<Answer>(null);
   const [attempt, setAttempt] = useState(0);
@@ -182,7 +182,7 @@ function BookContent({
         {paid !== null && <b className={styles.asked}>{copy.asked}</b>}
         <AlertDialogCancel type="button">{paid === null ? "Close" : "Not yet"}</AlertDialogCancel>
         {paid !== null && (
-          <Button type="button" onClick={() => onBooked(paid)}>
+          <Button type="button" onClick={() => onBooked(paid, opened[0]?.free_cancellation_until ?? null)}>
             Yes, I booked
           </Button>
         )}
@@ -194,7 +194,8 @@ function BookContent({
 /**
  * Who sells the trip's flights or hotel now, each with a link to the seller's
  * own page. Once a seller was opened for every ticket it asks whether the user
- * booked, and `onBooked` gets what those prices come to. Open while `kind` is set.
+ * booked, and `onBooked` gets what those prices come to and, for a hotel, the last
+ * day the listing says it can be cancelled for free. Open while `kind` is set.
  */
 export function BookDialog({
   tripId,
@@ -205,12 +206,12 @@ export function BookDialog({
   tripId: string;
   kind: PurchaseKind | null;
   onClose: () => void;
-  onBooked: (kind: PurchaseKind, paid: number) => void;
+  onBooked: (kind: PurchaseKind, paid: number, listed: string | null) => void;
 }>) {
   return (
     <AlertDialog open={kind !== null} onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent className={styles.dialog} data-testid="book-dialog">
-        {kind && <BookContent key={kind} tripId={tripId} kind={kind} onBooked={(paid) => onBooked(kind, paid)} />}
+        {kind && <BookContent key={kind} tripId={tripId} kind={kind} onBooked={(paid, listed) => onBooked(kind, paid, listed)} />}
       </AlertDialogContent>
     </AlertDialog>
   );

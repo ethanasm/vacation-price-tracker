@@ -29,10 +29,11 @@ import { T } from './text';
 import { useBoardLayout } from './use-board-layout';
 
 /** A side's or ticket's heading: what it is, its price, and how that moved. */
-function Group({
+export function Group({
   title,
   icon: Icon,
   price,
+  paid,
   waiting = false,
   move = null,
   since = null,
@@ -41,6 +42,8 @@ function Group({
   title: string;
   icon: LucideIcon;
   price: number | string | null;
+  /** What a bought side cost, to the cent, in place of a price. */
+  paid?: string;
   waiting?: boolean;
   move?: PriceMove | null;
   since?: string | null;
@@ -68,7 +71,7 @@ function Group({
           accessibilityLabel={
             waiting
               ? 'Checking'
-              : [formatPrice(price), moved ? `${moved.spoken}${since ? ` since ${since}` : ''}` : null]
+              : [paid ?? formatPrice(price), moved ? `${moved.spoken}${since ? ` since ${since}` : ''}` : null]
                   .filter(Boolean)
                   .join(', ')
           }
@@ -78,7 +81,7 @@ function Group({
             <Pill text="Checking" />
           ) : (
             <T size={size} weight={800} line={1.2} tracking={-0.02}>
-              {formatPrice(price)}
+              {paid ?? formatPrice(price)}
             </T>
           )}
           {moved ? <Pill text={moved.text} direction={moved.direction} /> : null}
@@ -287,6 +290,8 @@ export interface FlightGroupsProps {
   since: string | null;
   /** A pick is being saved: its ticket's price is still the last pick's. */
   busyLegId: string | null;
+  /** Under the last flight. */
+  after?: React.ReactNode;
   focus: FocusTarget;
   onOpened: (row: React.ComponentRef<typeof View> | null) => void;
   onCompare: (legId: string, opener: string) => void;
@@ -300,6 +305,7 @@ export function FlightGroups({
   move,
   since,
   busyLegId,
+  after,
   focus,
   onOpened,
   onCompare,
@@ -425,6 +431,7 @@ export function FlightGroups({
                 </Row>
               );
             })}
+            {index === tickets.length - 1 ? after : null}
           </Group>
         );
       })}
@@ -508,6 +515,8 @@ export interface HotelGroupProps {
   checking: boolean;
   saving: boolean;
   isRemoving: boolean;
+  /** Under the stay. */
+  after?: React.ReactNode;
   focus: FocusTarget;
   onOpened: (row: React.ComponentRef<typeof View> | null) => void;
   onCompare: (opener: string) => void;
@@ -588,6 +597,7 @@ export function HotelGroup(props: HotelGroupProps): React.JSX.Element {
         {problem ? <Warn>{problem}</Warn> : null}
         {facts ? <Facts>{facts}</Facts> : null}
       </Row>
+      {props.after}
     </Group>
   );
 }

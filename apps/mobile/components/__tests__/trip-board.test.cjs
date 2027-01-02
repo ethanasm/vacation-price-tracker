@@ -123,7 +123,11 @@ const props = (over = {}) => ({
   busyLegId: null,
   busy: { hotel: false, refresh: false, remove: false },
   splitNote: null,
-  records: null,
+  allBought: false,
+  deadlines: true,
+  purchase: null,
+  forSale: {},
+  removedNote: null,
   instead: null,
   canBook: () => true,
   dialogOpen: false,
@@ -137,7 +141,8 @@ const props = (over = {}) => ({
   },
   onRefresh: note('refresh'),
   onBook: note('book'),
-  onMarkBought: note('bought'),
+  onPurchase: note('purchase'),
+  onReload: async () => null,
   ...over,
 });
 
@@ -315,10 +320,55 @@ it('renames, pauses and deletes from the menu', async () => {
 it('opens what the menu leads to once the menu has gone', async () => {
   const page = await show();
   await page.tap('open-more');
-  await page.press(page.says(/^I bought these flights/)[0]);
+  await page.press(page.says(/^Book flights/)[0]);
   assert.deepEqual(calls, []);
   await wait(520);
-  assert.deepEqual(calls, [['bought', 'flight']]);
+  assert.deepEqual(calls, [['book', 'flight']]);
+});
+
+const bought = { id: 'p1', kind: 'hotel', price: '1850.25', purchased_on: '2027-07-14', label: 'Bayerischer Hof' };
+
+it('marks a side as bought from under it', async () => {
+  const page = await show();
+  await page.tap('purchase-flight');
+  await page.tap('purchase-hotel');
+  assert.deepEqual(calls, [['purchase', { step: 'mark', kind: 'flight' }], ['purchase', { step: 'mark', kind: 'hotel' }]]);
+});
+
+it('keeps the receipt, the budget and the alert that is left', async () => {
+  const page = await show({
+    trip: trip({
+      purchases: [bought],
+      alert: { threshold_type: 'flight_total', threshold_value: '1749.75' },
+      reminder_channels: [],
+      hotel_cancellation: {
+        date: '2099-09-18', time: '18:00:00', time_zone: 'Europe/Berlin', repeated_time: null, cutoff_at: '2099-09-18T16:00:00Z',
+        remind: true, revision: 'r1', reminders: [{ hours_before: 72, due_at: '2099-09-15T16:00:00Z', status: 'pending' }],
+      },
+    }),
+    sides: { trackFlights: true, trackHotels: false },
+    prices: { total: 1820, flight: 1820, hotel: null },
+  });
+  assert.match(page.text('price-board'), /Already paid \$1,850\.25 Trip budget \$3,600/);
+  assert.match(page.text('price-board'), /Flights under \$1,749\.75/);
+  assert.match(page.text('bought-hotel'), /Bayerischer Hof .*Bought Jul 14 · \$1,850\.25/);
+  assert.match(page.text('deadline'), /Cancel free until Sep 18, 2099, 6:00 PM .*no reminder can reach you/);
+  await page.tap('purchase-hotel');
+  await page.tap('cancellation-deadline');
+  assert.deepEqual(calls, [['purchase', { step: 'undo', kind: 'hotel' }], ['purchase', { step: 'deadline' }]]);
+});
+
+it('shows what everything came to once both are bought', async () => {
+  const page = await show({
+    trip: trip({ purchases: [bought, { ...bought, id: 'p2', kind: 'flight', price: '1820.50', label: 'UA194 / UA195' }], alert: null }),
+    sides: { trackFlights: false, trackHotels: false },
+    prices: { total: null, flight: null, hotel: null },
+    allBought: true,
+  });
+  assert.match(page.text('paid-board'), /Trip slot released All bought · Price checks stopped/);
+  assert.match(page.text('bought-flight'), /SFO MUC · Sep 18 MUC SFO · Sep 26 UA 194 \/ UA 195/);
+  await page.tap('open-bill');
+  assert.match(page.text('trip-sheet'), /Flights · Paid \$1,820\.50 Hotel · Paid \$1,850\.25 Everything is bought/);
 });
 
 it('puts Trips and Chat in a bar on a phone and in the band on an iPad', async () => {

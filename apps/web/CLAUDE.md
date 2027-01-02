@@ -32,6 +32,12 @@ out in `lib/trip-board.ts`, which the app copies (`apps/mobile/lib/trip-board.ts
 change both. `BoardBand`, `BoardTabs`, `Flaps` and `Sheet` are for other pages in the
 same design. Delete the old page's components once the flag is on for good.
 
+Buying a side is `purchase-sheet.tsx` and `bought-group.tsx` there. What they say is in
+`lib/bought.ts`, `lib/purchases.ts` and `lib/cancellation.ts`; the app keeps copies, and
+`lib/time-zones.ts` is the same file in both. A cutoff time is only ever the traveler's
+own answer: a listing's date is a hint. New deadlines need `hotel_cancellation_reminders`
+(off); one already saved can always be changed.
+
 ## Best Week Finder and Nearby Dates
 
 `/trips/compare` and `/trips/[tripId]/nearby` are one page (`components/compare/compare-page.tsx`),

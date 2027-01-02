@@ -752,9 +752,29 @@ async def hotel_deadline(api_url: str, user_id: uuid.UUID, temporal: Client, tri
     async with AsyncSessionLocal() as session:
         # The plan ended in March. Its reminders still went out, and only a plan opens the trip.
         await set_feature_flag(session, "subscriptions", False)
-    await Traveler(api_url, user_id, temporal).call("DELETE", f"/trips/{trip_id}/purchases/{hotel['id']}")
+    web = Traveler(api_url, user_id, temporal)
+    await web.call("DELETE", f"/trips/{trip_id}/purchases/{hotel['id']}")
     left = await rows("select id from cancellation_reminders union all select id from hotel_cancellations")
     expect("deadlines and reminders after undoing the purchase", len(left), 0)
+
+    # The form saves both as one: a deadline that can't be saved leaves the hotel tracked.
+    receipt_words = {"kind": "hotel", "price": "2110.25", "purchased_on": "2027-09-18", "label": "Torbräu"}
+    refused = None
+    try:
+        await web.call("POST", f"/trips/{trip_id}/purchases", **receipt_words, cancellation=berlin)
+    except AssertionError as error:
+        refused = "cutoff-passed" in str(error)
+    trip, _ = await web.trip(trip_id)
+    expect("a passed deadline refuses the purchase too", [refused, trip["purchases"], trip["track_hotels"]], [True, [], True])
+    later = {**berlin, "date": "2027-09-30"}
+    hotel = await web.call("POST", f"/trips/{trip_id}/purchases", **receipt_words, cancellation=later)
+    trip, _ = await web.trip(trip_id)
+    expect(
+        "hotel and deadline saved as one",
+        [trip["purchases"][0]["price"], trip["hotel_cancellation"]["cutoff_at"], trip["reminder_channels"]],
+        ["2110.25", "2027-09-30T16:00:00Z", ["email", "push"]],
+    )
+    await web.call("DELETE", f"/trips/{trip_id}/purchases/{hotel['id']}")
 
 
 async def settle(temporal: Client) -> None:

@@ -2,6 +2,7 @@ import type { Purchase } from "../../lib/api";
 import {
   MARKER_LINE_HEIGHT,
   PURCHASE_COPY,
+  boughtChip,
   boughtSides,
   draftErrors,
   bookedLine,
@@ -9,7 +10,9 @@ import {
   everythingBookedLine,
   formatMoney,
   localIsoDate,
+  marksLine,
   nothingLeftToTrack,
+  paidTotal,
   purchaseBody,
   purchaseDraft,
   purchaseMarkerLabel,
@@ -17,6 +20,7 @@ import {
   purchaseOf,
   purchaseRecordLine,
   syncFormPurchases,
+  undoLine,
 } from "../../lib/purchases";
 
 function purchase(kind: Purchase["kind"], overrides: Partial<Purchase> = {}): Purchase {
@@ -236,6 +240,16 @@ describe("purchaseBody", () => {
     });
   });
 
+  it.each([
+    ["185,25", "185.25"],
+    ["185,5", "185.5"],
+    ["1,850.25", "1850.25"],
+    ["1,850", "1850"],
+    ["12,345,678", "12345678"],
+  ])("reads %p as %p", (price, sent) => {
+    expect(purchaseBody("hotel", { label: "Eviva", price, purchasedOn: "2026-12-10" }, null).price).toBe(sent);
+  });
+
   it("omits a missing offer key", () => {
     expect(purchaseBody("hotel", { label: "Eviva", price: "538", purchasedOn: "2026-12-10" }, null)).toEqual({
       kind: "hotel",
@@ -374,5 +388,28 @@ describe("PURCHASE_COPY", () => {
     expect(PURCHASE_COPY.hotel.button).toBe("I booked this hotel");
     expect(PURCHASE_COPY.flight.marked).toBe("Flights marked as bought. They're no longer tracked.");
     expect(PURCHASE_COPY.hotel.undone).toBe("Hotels are tracked again.");
+  });
+});
+
+describe("the redesigned trip page's words", () => {
+  it("says what was paid and what stays tracked", () => {
+    expect(boughtChip(purchase("hotel"))).toBe("Bought Dec 10 · $1,488.50");
+    expect(paidTotal([purchase("flight", { price: "0.10" }), purchase("hotel", { price: "0.20" })])).toBe(0.3);
+    expect(marksLine(["flight"])).toBe("No booking is made. Flights stay tracked.");
+    expect(marksLine(["hotel"])).toBe("No booking is made. The hotel stays tracked.");
+    expect(marksLine([])).toBe("No booking is made. Price checks stop for this trip.");
+    expect(undoLine("hotel", "on")).toBe(
+      "This removes the hotel receipt and any cancellation reminders. Price checks resume. Your booking stays with the seller.",
+    );
+    expect(undoLine("flight", "paused")).toBe(
+      "This removes the flights receipt. This trip stays paused. Your booking stays with the seller.",
+    );
+  });
+
+  it("sends the deadline with the hotel", () => {
+    const cancellation = { date: "2027-09-18", time: "18:00", time_zone: "Europe/Berlin", remind: false, revision: null };
+    const draft = { label: "Eviva", price: "538", purchasedOn: "2026-12-10" };
+    expect(purchaseBody("hotel", draft, null, cancellation).cancellation).toEqual(cancellation);
+    expect(purchaseBody("hotel", draft, null, null)).not.toHaveProperty("cancellation");
   });
 });

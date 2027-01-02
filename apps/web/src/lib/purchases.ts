@@ -6,9 +6,10 @@
  * A bought side is absent server-side (no prices, no offers, its tracking flag
  * off), so these helpers only deal with the purchase record itself.
  */
-import type { Purchase, PurchaseCreate, PurchaseKind } from "@/lib/api";
+import type { CancellationUpdate, Purchase, PurchaseCreate, PurchaseKind } from "@/lib/api";
 import { dayNumber } from "@/lib/chart-scale";
 import { formatDayLabel } from "@/lib/price-history";
+import type { Tracking } from "@/lib/trip-board";
 
 /** Copy shared with mobile; keep identical. */
 export const PURCHASE_COPY = {
@@ -72,6 +73,50 @@ export function purchaseRecordLine(purchase: Purchase): string {
 /** `Flights bought · $512`, the chart marker's label. */
 export function purchaseMarkerLabel(purchase: Purchase): string {
   return `${PURCHASE_COPY[purchase.kind].record} · ${formatMoney(purchase.price)}`;
+}
+
+/** The redesigned trip page's words for buying a side. Shared with mobile; keep identical. */
+export const BOUGHT_COPY = {
+  flight: {
+    tab: "Flights",
+    open: "Mark flights as bought",
+    marked: "Flights marked as bought",
+    undoes: "This removes the flights receipt.",
+  },
+  hotel: {
+    tab: "Hotel",
+    open: "Mark hotel as bought",
+    marked: "Hotel marked as bought",
+    undoes: "This removes the hotel receipt and any cancellation reminders.",
+  },
+} as const satisfies Record<PurchaseKind, Record<string, string>>;
+
+const CHECKS_AFTER_UNDO: Record<Tracking, string> = {
+  on: "Price checks resume.",
+  paused: "This trip stays paused.",
+  over: "The trip's dates have passed, so price checks stay off.",
+};
+
+/** What undoing a purchase does, asked before it. */
+export function undoLine(kind: PurchaseKind, tracking: Tracking): string {
+  return `${BOUGHT_COPY[kind].undoes} ${CHECKS_AFTER_UNDO[tracking]} Your booking stays with the seller.`;
+}
+
+/** `Bought Mar 1 · $1,850`, a bought side's chip. */
+export function boughtChip(purchase: Purchase): string {
+  return `Bought ${formatDayLabel(purchase.purchased_on)} · ${formatMoney(purchase.price)}`;
+}
+
+/** What marking `kind` changes, said before it is saved. `others` are the sides still tracked after it. */
+export function marksLine(others: readonly PurchaseKind[]): string {
+  const [left] = others;
+  if (!left) return "No booking is made. Price checks stop for this trip.";
+  return `No booking is made. ${left === "flight" ? "Flights stay tracked." : "The hotel stays tracked."}`;
+}
+
+/** What was paid across every purchase. */
+export function paidTotal(purchases: readonly Purchase[]): number {
+  return paidInCents(purchases) / 100;
 }
 
 function paidInCents(purchases: readonly Purchase[]): number {
@@ -174,9 +219,13 @@ export function purchaseDraft(
   };
 }
 
-/** The typed price without a dollar sign, separators or spaces. */
+/**
+ * The typed price without a dollar sign, separators or spaces. "185,25" means 185.25:
+ * some number pads only have a comma.
+ */
 function plainPrice(price: string): string {
-  return price.replace(/[$,\s]/g, "");
+  const typed = price.replace(/[$\s]/g, "");
+  return /^\d+,\d{1,2}$/.test(typed) ? typed.replace(",", ".") : typed.replace(/,/g, "");
 }
 
 function isRealDay(day: string): boolean {
@@ -223,6 +272,7 @@ export function purchaseBody(
   kind: PurchaseKind,
   draft: PurchaseDraft,
   offerKey: string | null | undefined,
+  cancellation?: CancellationUpdate | null,
 ): PurchaseCreate {
   const body: PurchaseCreate = {
     kind,
@@ -231,6 +281,7 @@ export function purchaseBody(
     label: draft.label.trim(),
   };
   if (offerKey) body.offer_key = offerKey;
+  if (cancellation) body.cancellation = cancellation;
   return body;
 }
 

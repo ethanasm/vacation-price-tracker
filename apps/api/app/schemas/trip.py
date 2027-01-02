@@ -14,7 +14,7 @@ from app.core.constants import (
     ThresholdType,
     TripStatus,
 )
-from app.schemas.hotel_cancellation import HotelCancellationOut
+from app.schemas.hotel_cancellation import CancellationUpdate, HotelCancellationOut
 from app.schemas.insights import SideInsight
 from app.schemas.receipt import TripReceipt
 
@@ -355,6 +355,9 @@ class PurchaseCreate(BaseModel):
         max_length=512,
         description="The stable_key of the offer it was bought from, when there was one",
     )
+    cancellation: CancellationUpdate | None = Field(
+        default=None, description="A hotel's free cancellation deadline, saved together with the purchase or not at all"
+    )
 
     @field_validator("purchased_on")
     @classmethod
@@ -364,6 +367,12 @@ class PurchaseCreate(BaseModel):
         if not _EARLIEST_PURCHASE <= v <= latest:
             raise ValueError(f"purchased_on must be from {_EARLIEST_PURCHASE} to {latest}")
         return v
+
+    @model_validator(mode="after")
+    def validate_cancellation(self) -> "PurchaseCreate":
+        if self.cancellation is not None and self.kind != "hotel":
+            raise ValueError("only a hotel has a cancellation deadline")
+        return self
 
 
 class Purchase(BaseModel):
@@ -521,6 +530,8 @@ class TripDetail(TripResponse):
     alert_blocked: str | None = None
     # Until when the booked hotel can be cancelled for free, once the user saved it.
     hotel_cancellation: HotelCancellationOut | None = None
+    # How a cancellation reminder would reach the user now. Empty when nothing would, or reminders are off.
+    reminder_channels: list[Literal["email", "push"]] = Field(default_factory=list)
     # The trip's flights with each one's newest option board (None with the
     # multi_city_trips flag off, or before a check lists it).
     legs: list["TripLegDetail"] = Field(default_factory=list)  # type: ignore[assignment]

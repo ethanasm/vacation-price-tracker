@@ -138,10 +138,13 @@ today's quotes, what was paid, and the costs the user adds with `PUT /v1/trips/{
 
 `PUT` and `DELETE /v1/trips/{id}/purchases/{purchase_id}/cancellation` (`services/hotel_cancellation.py`)
 keep until when a booked hotel can be cancelled for free; trip detail carries it as `hotel_cancellation`.
-The screens wait for the design, so no client uses it yet.
+The web and mobile forms live in `components/trip-detail/purchase-sheet.tsx`, behind `trip_detail_v2`.
 
 - **Only the user's own answer counts**: day, time and the hotel's time zone. SearchApi's
   `free_cancellation_until` is a day without a time. It may be shown as a hint and never saves a deadline.
+- Marking a hotel as bought may carry its deadline (`PurchaseCreate.cancellation`). Both are saved or neither is.
+- `reminder_channels` on trip detail says what can reach the user now. The form shows it, so nobody counts on
+  a reminder that has no way out.
 - The cutoff is kept as typed (`cutoff_local`, `time_zone`) and as a moment (`cutoff_at`). A time the clocks
   skip is refused, and one that comes twice needs `repeated_time`.
 - Reminders are due 72 and 24 elapsed hours before. Times already past are never written. An edit replaces

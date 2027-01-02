@@ -3,8 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/lib/theme';
 import type { PurchaseKind } from '@/lib/api/client';
-import { MARK_COPY, PURCHASE_MIN_DATE, validatePurchaseForm, type PurchaseForm } from '@/lib/purchases';
-import { sanitizeDecimal } from '@/lib/trip-form';
+import { MARK_COPY, PURCHASE_MIN_DATE, typedPrice, validatePurchaseForm, type PurchaseForm } from '@/lib/purchases';
 import { Check } from '@/lib/icons';
 import { KeyboardScrollView } from '../keyboard-scroll';
 import { BottomSheet } from './bottom-sheet';
@@ -134,10 +133,10 @@ export function MarkBoughtSheet({
             <FormField
               label="Paid"
               value={form.price}
-              onChangeText={(v) => update('price', sanitizeDecimal(v))}
+              onChangeText={(v) => update('price', typedPrice(v))}
               testID="mark-bought-price-input"
               keyboardType="decimal-pad"
-              maxLength={9}
+              maxLength={10}
               error={errorFor('price')}
             />
             <DateField
