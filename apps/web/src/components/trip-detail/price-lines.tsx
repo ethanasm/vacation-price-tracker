@@ -342,7 +342,10 @@ function AddFlights({
 
   const names = legNames(legs);
   const full = sets.length >= MAX_COMPARED;
-  const firstDay = lines.map((line) => line.points[0]?.day).filter(Boolean).sort()[0] ?? null;
+  const firstDay =
+    lines
+      .flatMap((line) => line.points[0]?.day ?? [])
+      .sort((a, b) => a.localeCompare(b))[0] ?? null;
   const rows = found ? optionRows(found, legs, sets, { hotels, firstDay, checkedDay }) : [];
   const shown = all ? rows : rows.slice(0, FIRST_OPTIONS);
   const filtered = Object.keys(chosen).length > 0;
