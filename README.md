@@ -1,30 +1,34 @@
 # Vacation Price Tracker
 
-Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked daily, each trip gets a buy-or-wait verdict from its own price history, and you get an email or iOS push alert when it drops under your budget. It has a web app and an iOS/Android app.
+Track the flights and hotels for a trip you're planning and find out when the total is cheap enough to book. Prices are checked every morning, each trip shows today's total beside its recent low and its typical price, and you get an email or iOS push alert when it drops below your target. It has a web app and an iOS/Android app.
 
-**[vacation-price-tracker.ethanasm.me](https://vacation-price-tracker.ethanasm.me)**
+**[vacation-price-tracker.ethanasm.me](https://vacation-price-tracker.ethanasm.me)** (sign-in is limited to invited accounts for now)
 
-![Trips list with buy-or-wait verdicts for each trip](docs/screenshots/web-trips-dark.webp)
+![Trips list with each trip's tracked price and its change since the day before](docs/screenshots/web-trips-dark.webp)
 
 ## What it does
 
 - **Track a whole trip.** Flights, a hotel, or both, priced as one total. Flights can be one-way, round trip or multi-city.
-- **Pick your flights.** Choose a flight for each leg and see the price history of exactly those flights.
-- **Know when to book.** Each trip compares today's price with its own tracked low and Google's typical fares for the route.
-- **Get alerted.** A daily email digest and iOS push when a trip drops below your threshold.
+- **Review prices before you track.** A new trip is priced first, so you can compare flights and hotels and pick yours before you save it.
+- **See whether today is a good day.** Each trip shows its total, the change since the day before, the 30-day low, the typical price and a chart of its history.
+- **Pick your flights and hotel.** Choose a flight for each leg and see the price history of exactly those flights.
+- **Get alerted.** A daily email digest and iOS push when a trip drops below your target.
 - **Book with the seller.** See who sells your flights or hotel now, what each fare includes and what it costs for everyone, then book on the seller's own site.
-- **Keep tracking what's left.** Mark the flights or the hotel as bought, and the alert switches to the side you still need.
-- **Ask in plain language.** A chat assistant creates trips, changes alerts and answers from your tracked prices.
+- **Keep tracking what's left.** Mark the flights or the hotel as bought. That side stops being checked, and the trip shows what you paid and what is left to buy.
+- **Don't miss a free cancellation.** Save a booked hotel's cancellation deadline and get a reminder before it passes.
+- **Ask in plain language.** A chat assistant creates trips, changes alerts and says whether to book or wait, based on your tracked prices.
 
 ## Screenshots
 
 Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 
-**Know when a price is good.** Trip detail compares today's total with its tracked low and Google's usual fares for the route, and charts the history. The same verdict shows on the trips list, and you can ask the assistant about it from the page.
+**Know when a price is good.** The trip page puts today's total beside its 30-day low, its typical price and your target, with the flights and hotel that make it up. The breakdown shows how the total adds up.
 
-![Trip detail with verdict and price history](docs/screenshots/web-trip-detail-dark.webp)
+![Trip page with the tracked total, price history, flights and hotel](docs/screenshots/web-trip-detail-dark.webp)
 
-![Hotel options for a family trip](docs/screenshots/web-trip-hotels-light.webp)
+**Compare and switch.** Each flight and the hotel has a list of options with filters. Pick one to track it, or follow the cheapest.
+
+![Hotel options for a family trip, priced for the full stay](docs/screenshots/web-trip-hotels-light.webp)
 
 **Ask the assistant.** It answers from your tracked prices. (The reply in these shots is scripted, since the capture runs without a Groq key; its figures match the demo data.)
 
@@ -33,9 +37,9 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 **Take it with you.** The iOS and Android app has the same screens (captured from its Expo web build).
 
 <p>
-  <img src="docs/screenshots/mobile-trips.webp" width="200" alt="Mobile trip list with buy-now verdicts">
-  <img src="docs/screenshots/mobile-trip-detail.webp" width="200" alt="Mobile trip detail at its lowest price">
-  <img src="docs/screenshots/mobile-trip-history.webp" width="200" alt="Mobile price history and flight offers">
+  <img src="docs/screenshots/mobile-trips.webp" width="200" alt="Mobile trips list with tracked prices">
+  <img src="docs/screenshots/mobile-trip-detail.webp" width="200" alt="Mobile trip page with the tracked total, flights and hotel">
+  <img src="docs/screenshots/mobile-trip-history.webp" width="200" alt="Mobile price history with the lowest and typical price">
   <img src="docs/screenshots/mobile-chat.webp" width="200" alt="Mobile assistant chat">
 </p>
 
@@ -50,6 +54,7 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 | Storage | PostgreSQL (trips and price history), Redis (idempotency keys, rate limits, spend counters, sessions) |
 | Assistant | Groq (GPT OSS 120B) calling the app's own tools |
 | Sign-in | Google or Apple, no local passwords |
+| Subscriptions | RevenueCat, with Stripe on the web and in-app purchase on iOS |
 | Delivery | Resend (email), Expo Push (iOS) |
 | Logs | Structured logs to stdout, shipped to Axiom when configured |
 | Tests and quality | pytest, Jest, Playwright, Maestro, Ruff, Biome, SonarCloud |
@@ -83,7 +88,7 @@ flowchart LR
 Flights and hotels come from one paid source, [SearchApi](https://www.searchapi.io), which returns what Google Flights and Google Hotels list. Every price is a fare or rate listed for exactly what you track. Nothing is estimated.
 
 - **Flights.** One-way, round-trip and multi-city tickets are each priced as one ticket. A price check finds who sells your flights and at which fares, then uses the cheapest fare your settings allow.
-- **Fare settings.** By default VPT tracks the airline's own fare and leaves out basic fares, where choosing a seat costs extra or isn't offered. Two switches per trip include basic fares or travel agencies. When a seller doesn't say what a fare includes, the trip page says "seat selection not listed".
+- **Fare settings.** By default VPT tracks the airline's own fare and leaves out basic fares, where choosing a seat costs extra or isn't offered. Two switches per trip include basic fares or travel agencies. When a seller doesn't say what a fare includes, the app says "seat selection not listed".
 - **Hotels.** Hotels for your dates, then room rates for the cheapest ones. Vacation rentals are left out. For two or more rooms, the price is one room's rate times the number of rooms.
 - **When SearchApi can't answer.** The last price stays, with its date, and the check runs again later that day. There is no second source.
 - **Price history.** Each check keeps the fare it found for your flights, and a daily sweep looks up other flight combinations, cheapest first, so a flight you pick later usually has a history. Prices from before the move to SearchApi are never compared with prices after it.
@@ -200,7 +205,9 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    - API Docs: `https://localhost:8000/docs`
    - Temporal UI: `http://localhost:8080`
 
-9. **Turn on alerts (optional):** email and push start switched off. List your address in `ADMIN_EMAILS`, then turn on `email_notifications` or `push_notifications` in Settings. Email also needs `RESEND_API_KEY`; without it, sends are only logged.
+9. **Turn on the current screens and alerts:** a new database starts with both switched off. List your address in `ADMIN_EMAILS`, then open Settings in the app and turn on:
+   - `trip_detail_v2`, `journeys_v2`, `trip_receipt` and `hotel_cancellation_reminders` for the screens shown above
+   - `email_notifications` or `push_notifications` for alerts. Email also needs `RESEND_API_KEY`; without it, sends are only logged.
 
 ## Development
 
@@ -271,7 +278,7 @@ mcp-review --last 3
 
 ## Deployment
 
-Production runs on a Google Cloud server with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, worker, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google sign-in callback, with no port forwarding.
+Production runs on a Google Cloud server with Docker Compose ([`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml)): web, API, worker, PostgreSQL, Redis and Temporal. Every port binds to loopback, and a Cloudflare Tunnel brings in public traffic, including the Google and Apple sign-in callbacks, with no port forwarding.
 
 - **Images.** A merge to `main` builds the web, API and worker images and pushes them to GHCR. `deploy.yml` then backs up the database, runs migrations, rolls the server to that commit and waits for `/ready`. The `DEPLOY_RUNNER_LABELS` repo variable picks the runner; `*_MEM_LIMIT` settings and the `VPT_IMAGES_KEEP` repo variable cap memory and disk on a small host.
 - **First run.** Copy `.env.prod.example` to `.env.prod`, fill it in, then run `pnpm prod:up` and `pnpm prod:db:migrate`.

@@ -26,6 +26,7 @@ from decimal import Decimal
 
 import app.models  # noqa: F401  (registers every table on the metadata)
 from app.core.constants import CabinClass, RoomSelectionMode, StopsMode, ThresholdType, TripStatus
+from app.core.feature_flags import FeatureFlags, set_feature_flag
 from app.db.session import AsyncSessionLocal, async_engine
 from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
@@ -44,6 +45,14 @@ NAMESPACE = uuid.UUID("6f1c2d0e-4b7a-4e43-9a51-2f0d7c3b8e11")
 def fixed_id(name: str) -> uuid.UUID:
     return uuid.uuid5(NAMESPACE, name)
 
+
+# Switched on in production but off in a new database, so the pictures show what people see.
+LIVE_FLAGS = (
+    FeatureFlags.TRIP_DETAIL_V2,
+    FeatureFlags.JOURNEYS_V2,
+    FeatureFlags.TRIP_RECEIPT,
+    FeatureFlags.HOTEL_CANCELLATION_REMINDERS,
+)
 
 # The latest snapshot is an hour old; each earlier one is a day before it.
 LATEST = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
@@ -415,6 +424,8 @@ async def main(out_path: str) -> None:
 
     ids: dict[str, str] = {}
     async with AsyncSessionLocal() as session:
+        for flag in LIVE_FLAGS:
+            await set_feature_flag(session, flag, True)
         user = User(
             id=fixed_id("user"),
             email=USER_EMAIL,
