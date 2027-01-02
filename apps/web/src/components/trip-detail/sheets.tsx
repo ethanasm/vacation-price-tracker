@@ -42,6 +42,7 @@ export function Sheet({
   title,
   opener,
   wide = false,
+  scrollTitleWhenNarrow = false,
   onClose,
   children,
 }: Readonly<{
@@ -49,6 +50,7 @@ export function Sheet({
   opener: string;
   /** More room on a large screen, for a form with pairs of fields. */
   wide?: boolean;
+  scrollTitleWhenNarrow?: boolean;
   onClose: () => void;
   children: ReactNode;
 }>) {
@@ -57,7 +59,7 @@ export function Sheet({
       <Dialog.Portal>
         <Dialog.Overlay className={styles.veil} />
         <Dialog.Content
-          className={`${styles.sheet} ${wide ? styles.wide : ""}`}
+          className={`${styles.sheet} ${wide ? styles.wide : ""} ${scrollTitleWhenNarrow ? styles.reflowTitle : ""}`}
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
