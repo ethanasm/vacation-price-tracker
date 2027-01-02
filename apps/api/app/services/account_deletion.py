@@ -54,6 +54,7 @@ from app.models import (
     Subscription,
     Trip,
     TripDraft,
+    TripDraftConfirmation,
     TripExcludedOffer,
     TripExtraCosts,
     TripFlightPrefs,
@@ -91,6 +92,7 @@ USER_OWNED_TABLES: tuple[str, ...] = (
     HotelCancellation.__tablename__,
     TripPurchase.__tablename__,
     Trip.__tablename__,
+    TripDraftConfirmation.__tablename__,
     Message.__tablename__,
     Conversation.__tablename__,
     DeviceToken.__tablename__,
@@ -136,6 +138,7 @@ async def delete_user_rows(db: AsyncSession, user_id: uuid.UUID) -> list[uuid.UU
         delete(DeviceToken).where(DeviceToken.user_id == user_id),
         delete(UserActivityDay).where(UserActivityDay.user_id == user_id),
         delete(WeekComparison).where(WeekComparison.user_id == user_id),
+        delete(TripDraftConfirmation).where(TripDraftConfirmation.user_id == user_id),
         delete(Subscription).where(Subscription.user_id == user_id),
         delete(User).where(User.id == user_id),
     ]

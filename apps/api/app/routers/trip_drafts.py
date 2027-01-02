@@ -5,15 +5,18 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Header, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import TripStatus
 from app.core.errors import (
+    BadRequestError,
     ConflictError,
+    DraftConfirmationUsed,
     DraftExpired,
     DraftNotFound,
     NotFoundError,
@@ -23,9 +26,10 @@ from app.core.errors import (
 from app.core.feature_flags import FeatureFlags, is_feature_enabled
 from app.db.deps import get_db
 from app.db.redis import redis_client
+from app.middleware.idempotency import IDEMPOTENCY_HEADER
 from app.models.notification_rule import NotificationRule
 from app.models.trip import Trip
-from app.models.trip_draft import TripDraft
+from app.models.trip_draft import TripDraft, TripDraftConfirmation
 from app.models.trip_prefs import TripHotelPrefs
 from app.routers.auth import UserResponse, get_current_user
 from app.routers.comparisons import _free_name
@@ -39,7 +43,7 @@ from app.routers.trips import (
 )
 from app.schemas.base import APIResponse
 from app.schemas.trip import LegIn, NotificationPrefs, TripCreate, TripUpdate
-from app.schemas.trip_draft import DraftCreate, DraftOut, DraftTrack, DraftTracked, PausedTrip
+from app.schemas.trip_draft import DraftCreate, DraftOut, DraftTrack, DraftTracked, DroppedPick, PausedTrip
 from app.services import accounts, capacity, guards, trip_drafts
 from app.services.hotel_search import hotel_search_key
 from app.services.temporal import cancel_workflows, trigger_price_check_workflow, trip_workflow_ids
@@ -57,6 +61,7 @@ router = APIRouter(prefix="/v1/trip-drafts", tags=["trips"], dependencies=[Depen
 
 
 async def _describe(db: AsyncSession, trip: Trip, draft: TripDraft) -> DraftOut:
+    dropped = trip_drafts.undecided(draft, trip, await trip_drafts.picks_of(db, trip))
     return DraftOut(
         trip_id=trip.id,
         name=draft.name,
@@ -70,6 +75,10 @@ async def _describe(db: AsyncSession, trip: Trip, draft: TripDraft) -> DraftOut:
         created_at=trip_drafts.aware(draft.created_at),
         expires_at=trip_drafts.aware(draft.expires_at),
         check=await trip_drafts.check_state(db, draft, datetime.now(UTC)),
+        dropped_picks=[
+            DroppedPick(leg_id=leg.id if leg else None, label=label, filled_with=filled)
+            for leg, label, filled in dropped
+        ],
     )
 
 
@@ -122,19 +131,36 @@ async def get_draft(
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=APIResponse[DraftOut])
 async def create_draft(
     payload: DraftCreate,
+    confirmation: Annotated[str | None, Header(alias=IDEMPOTENCY_HEADER, min_length=8, max_length=128)] = None,
     db: AsyncSession = Depends(get_db),
     current_user: UserResponse = Depends(get_current_user),
 ):
-    """Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing."""
+    """Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.
+
+    With ``continues``, one that ended is opened again instead, with its picks. ``X-Idempotency-Key`` names one
+    confirmation: sent again, it gives back the draft it made, and never replaces a newer one or starts a check.
+    """
     user_id = uuid.UUID(current_user.id)
     now = datetime.now(UTC)
     expires_at = trip_drafts.ends_at(payload.source, now, payload.expires_at)
     if expires_at <= now:
         raise DraftExpired()
+    if payload.source != "vpt" and not confirmation:
+        raise BadRequestError(f"{IDEMPOTENCY_HEADER} header required")
     specs = _leg_specs(payload.legs)
     await _refuse_multi_city_when_off(db, specs)
     await accounts.hold_room_for_draft(db, user_id)
 
+    if confirmation:
+        used = await db.get(TripDraftConfirmation, (user_id, confirmation))
+        if used is not None:
+            return APIResponse(data=await _confirmed_before(db, user_id, used.trip_id))
+    again = await _own_draft(db, user_id, payload.continues) if payload.continues else None
+    if again is not None:
+        if trip_drafts.aware(again[1].expires_at) <= now:
+            again[1].created_at = now
+        _remember(db, user_id, confirmation, again[0].id, now)
+        return APIResponse(data=await _save_form(db, *again, payload))
     earlier = (await db.execute(select(TripDraft.trip_id).where(TripDraft.user_id == user_id))).scalars().first()
     running = await trip_workflow_ids(db, [earlier]) if earlier is not None else []
     if earlier is not None:
@@ -153,6 +179,7 @@ async def create_draft(
         expires_at=expires_at,
     )
     db.add(draft)
+    _remember(db, user_id, confirmation, trip.id, now)
     await _start_check(db, trip, draft)
     await cancel_workflows(running)
     logger.info(
@@ -162,6 +189,32 @@ async def create_draft(
         },
     )  # fmt: skip
     return APIResponse(data=await _describe(db, trip, draft))
+
+
+async def _confirmed_before(db: AsyncSession, user_id: uuid.UUID, trip_id: uuid.UUID) -> DraftOut:
+    """What a confirmation that is sent again made, if it is still the one under review.
+
+    Raises:
+        DraftConfirmationUsed: it was tracked, discarded or replaced by a newer choice, which stays.
+        DraftExpired: it is past its end.
+    """
+    try:
+        return await _describe(db, *await _find(db, user_id, trip_id))
+    except DraftNotFound as exc:
+        raise DraftConfirmationUsed() from exc
+
+
+def _remember(db: AsyncSession, user_id: uuid.UUID, key: str | None, trip_id: uuid.UUID, now: datetime) -> None:
+    if key:
+        db.add(TripDraftConfirmation(user_id=user_id, key=key, trip_id=trip_id, created_at=now))
+
+
+async def _own_draft(db: AsyncSession, user_id: uuid.UUID, trip_id: uuid.UUID) -> tuple[Trip, TripDraft] | None:
+    """A draft of VPT's own, also past its end. One opened again on another device is live by now."""
+    query = select(Trip, TripDraft).join(TripDraft, TripDraft.trip_id == Trip.id)
+    mine = (TripDraft.trip_id == trip_id, TripDraft.user_id == user_id, Trip.status == TripStatus.PAUSED)
+    row = (await db.execute(query.where(*mine))).first()
+    return (row[0], row[1]) if row is not None and row[1].source == "vpt" else None
 
 
 async def _delete(db: AsyncSession, trip_id: uuid.UUID) -> None:
@@ -216,10 +269,16 @@ async def edit_draft(
     user_id = uuid.UUID(current_user.id)
     await accounts.hold_room_for_draft(db, user_id)
     trip, draft = await _find(db, user_id, trip_id)
+    return APIResponse(data=await _save_form(db, trip, draft, payload))
+
+
+async def _save_form(db: AsyncSession, trip: Trip, draft: TripDraft, payload: TripCreate) -> DraftOut:
     flights_before, hotel_before = await _question(db, trip)
+    picks_before = await trip_drafts.picks_of(db, trip)
     edit = await apply_edit(db, trip, _as_edit(payload))
     await db.flush()
     flights_after, hotel_after = await _question(db, trip)
+    trip_drafts.note_dropped(draft, picks_before, await trip_drafts.picks_of(db, trip))
 
     draft.name = payload.name
     draft.notification = payload.notification_prefs.model_dump(mode="json")
@@ -232,7 +291,7 @@ async def edit_draft(
         await _start_check(db, trip, draft)
     else:
         await db.commit()
-    return APIResponse(data=await _describe(db, trip, draft))
+    return await _describe(db, trip, draft)
 
 
 async def _is_priced(db: AsyncSession, draft: TripDraft) -> bool:
@@ -262,6 +321,21 @@ async def check_again(
         if wait is not None:
             raise RefreshCooldown(wait)
         await _start_check(db, trip, draft)
+    return APIResponse(data=await _describe(db, trip, draft))
+
+
+@router.post("/{trip_id}/use-cheapest", response_model=APIResponse[DraftOut])
+async def use_cheapest(
+    trip_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Take the cheapest in place of every pick that an edit let go."""
+    user_id = uuid.UUID(current_user.id)
+    await accounts.hold_owner(db, user_id)
+    trip, draft = await _find(db, user_id, trip_id)
+    draft.dropped_picks = None
+    await db.commit()
     return APIResponse(data=await _describe(db, trip, draft))
 
 
@@ -309,6 +383,10 @@ async def track_draft(
         return APIResponse(data=_tracked(trip, other, created=False))
     _, draft = await _find(db, user_id, trip_id)
 
+    lost = trip_drafts.undecided(draft, trip, await trip_drafts.picks_of(db, trip))
+    if lost:
+        names = " and ".join(label for _, label, _ in lost)
+        raise ConflictError(f"{names} can't be kept. Choose again, or use the cheapest, before tracking this trip.")
     priced = await _is_priced(db, draft)
     room = await capacity.measure(db, user_id)
     if other is not None and other.id != trip.id and other.status in accounts.CHECKED:

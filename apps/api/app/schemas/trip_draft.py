@@ -17,6 +17,20 @@ class DraftCreate(TripCreate):
         default=None,
         description="When a draft from Pinpoints ends, counted from its arrival. Never later than the server's own limit.",
     )
+    continues: uuid.UUID | None = Field(
+        default=None,
+        description="A draft of VPT's own that ended. It is opened again with this form, and its picks are kept or named.",
+    )
+
+
+class DroppedPick(BaseModel):
+    """A flight or hotel that was picked and that an edit let go."""
+
+    leg_id: uuid.UUID | None = Field(description="The flight it was picked for. None for the hotel.")
+    label: str
+    filled_with: str | None = Field(
+        default=None, description="What came in its place with a flight picked since. Still to be agreed to."
+    )
 
 
 class DraftOut(BaseModel):
@@ -38,6 +52,10 @@ class DraftOut(BaseModel):
             "Where the price check for the trip as it is now stands. ``not_started``: today's searches are used up, "
             "so its first prices come with the daily check once it is tracked."
         )
+    )
+    dropped_picks: list[DroppedPick] = Field(
+        default_factory=list,
+        description="Picks an edit let go. Name them: the trip can't be tracked until each has an answer.",
     )
 
 

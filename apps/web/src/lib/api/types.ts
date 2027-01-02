@@ -391,7 +391,7 @@ export interface paths {
         head?: never;
         /**
          * Update Trip Status
-         * @description Pause or resume trip tracking.
+         * @description Pause or resume trip tracking. ``meta.paused_trip_id`` names the trip that is paused in its place.
          */
         patch: operations["update_trip_status_v1_trips__trip_id__status_patch"];
         trace?: never;
@@ -741,6 +741,9 @@ export interface paths {
         /**
          * Create Draft
          * @description Save a trip for review and ask for its prices. It replaces the user's earlier draft and tracks nothing.
+         *
+         *     With ``continues``, one that ended is opened again instead, with its picks. ``X-Idempotency-Key`` names one
+         *     confirmation: sent again, it gives back the draft it made, and never replaces a newer one or starts a check.
          */
         post: operations["create_draft_v1_trip_drafts_post"];
         delete?: never;
@@ -759,7 +762,9 @@ export interface paths {
         get?: never;
         /**
          * Edit Draft
-         * @description Save the form again. What it leaves as it was keeps its picks, and an unchanged form asks for no prices.
+         * @description Save the form again. What it leaves as it was keeps its picks.
+         *
+         *     An unchanged form asks for no prices, unless the last ones are old or never came.
          */
         put: operations["edit_draft_v1_trip_drafts__trip_id__put"];
         post?: never;
@@ -787,6 +792,26 @@ export interface paths {
          * @description Ask for the draft's prices again after a check that failed or found none.
          */
         post: operations["check_again_v1_trip_drafts__trip_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trip-drafts/{trip_id}/use-cheapest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use Cheapest
+         * @description Take the cheapest in place of every pick that an edit let go.
+         */
+        post: operations["use_cheapest_v1_trip_drafts__trip_id__use_cheapest_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1905,6 +1930,11 @@ export interface components {
              * @description When a draft from Pinpoints ends, counted from its arrival. Never later than the server's own limit.
              */
             expires_at?: string | null;
+            /**
+             * Continues
+             * @description A draft of VPT's own that ended. It is opened again with this form, and its picks are kept or named.
+             */
+            continues?: string | null;
         };
         /**
          * DraftOut
@@ -1954,6 +1984,11 @@ export interface components {
              * @enum {string}
              */
             check: "running" | "done" | "failed" | "not_started";
+            /**
+             * Dropped Picks
+             * @description Picks an edit let go. Name them: the trip can't be tracked until each has an answer.
+             */
+            dropped_picks?: components["schemas"]["DroppedPick"][];
         };
         /** DraftTrack */
         DraftTrack: {
@@ -1975,6 +2010,24 @@ export interface components {
             /** Created */
             created: boolean;
             paused?: components["schemas"]["PausedTrip"] | null;
+        };
+        /**
+         * DroppedPick
+         * @description A flight or hotel that was picked and that an edit let go.
+         */
+        DroppedPick: {
+            /**
+             * Leg Id
+             * @description The flight it was picked for. None for the hotel.
+             */
+            leg_id: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Filled With
+             * @description What came in its place with a flight picked since. Still to be agreed to.
+             */
+            filled_with?: string | null;
         };
         /**
          * ElicitationSubmissionRequest
@@ -3591,6 +3644,11 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "paused";
+            /**
+             * Pause Trip Id
+             * @description With 'active': a trip to pause in the same step, to make room. Nothing changes unless both work.
+             */
+            pause_trip_id?: string | null;
         };
         /**
          * TripTicketOut
@@ -4906,7 +4964,9 @@ export interface operations {
     create_draft_v1_trip_drafts_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5001,6 +5061,37 @@ export interface operations {
         };
     };
     check_again_v1_trip_drafts__trip_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_DraftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_cheapest_v1_trip_drafts__trip_id__use_cheapest_post: {
         parameters: {
             query?: never;
             header?: never;

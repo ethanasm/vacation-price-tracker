@@ -800,6 +800,10 @@ class TripStatusUpdate(BaseModel):
     status: Literal[TripStatus.ACTIVE, TripStatus.PAUSED] = Field(
         description="New status: 'active' or 'paused'",
     )
+    pause_trip_id: uuid.UUID | None = Field(
+        default=None,
+        description="With 'active': a trip to pause in the same step, to make room. Nothing changes unless both work.",
+    )
 
 
 TripDetail.model_rebuild()

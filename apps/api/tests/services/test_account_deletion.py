@@ -26,6 +26,7 @@ from app.models import (
     Subscription,
     Trip,
     TripDraft,
+    TripDraftConfirmation,
     TripExcludedOffer,
     TripExtraCosts,
     TripFlightPrefs,
@@ -56,6 +57,7 @@ USER_OWNED_MODELS = (
     TripExcludedOffer,
     TripExtraCosts,
     TripDraft,
+    TripDraftConfirmation,
     CancellationReminder,
     HotelCancellation,
     TripPurchase,
@@ -140,6 +142,7 @@ async def _seed_user(session, email: str) -> tuple[User, Trip]:
             trip_id=trip.id, user_id=user.id, name="Denver", notification={},
             created_at=datetime(2027, 1, 2, tzinfo=UTC), expires_at=datetime(2027, 1, 3, tzinfo=UTC),
         ),  # fmt: skip
+        TripDraftConfirmation(user_id=user.id, key=f"confirmed-{user.id}", trip_id=trip.id, created_at=datetime(2027, 1, 2, tzinfo=UTC)),
         _stamp(TripFlightPrefs(trip_id=trip.id)),
         _stamp(TripHotelPrefs(trip_id=trip.id)),
         _stamp(

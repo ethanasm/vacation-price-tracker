@@ -85,6 +85,9 @@ import type {
   InsightsSummary as GeneratedInsightsSummary,
   ComparisonOut,
   ComparisonCreate,
+  DraftCreate,
+  DraftOut,
+  DraftTracked,
   ComparisonCost,
   NearbyStart,
   TrackWeek,
@@ -303,6 +306,19 @@ async function compare<T>(path: string, fallbackTitle: string, body?: unknown): 
     throw problemError(response, await response.json().catch(() => ({})), fallbackTitle);
   }
   return ((await response.json()) as ApiResponse<T>).data;
+}
+
+/** One call to `/v1/trip-drafts`, unwrapped. */
+async function draftCall<T>(method: string, path: string, fallbackTitle: string, body?: unknown, headers = {}): Promise<T> {
+  const response = await fetchWithAuth(`/v1/trip-drafts${path}`, {
+    method,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw problemError(response, await response.json().catch(() => ({})), fallbackTitle);
+  }
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as ApiResponse<T>).data;
 }
 
 // Generic API response wrapper
@@ -624,6 +640,21 @@ export const api = {
       return response.json();
     },
 
+    /** Price drop emails and pushes, for all of the account's trips. */
+    async setNotifications(wanted: { email?: boolean; push?: boolean }): Promise<void> {
+      const response = await fetchWithAuth("/v1/users/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email_notifications_enabled: wanted.email,
+          push_notifications_enabled: wanted.push,
+        }),
+      });
+      if (!response.ok) {
+        throw problemError(response, await response.json().catch(() => ({})), "Failed to save your alerts");
+      }
+    },
+
     /** Save whether the AI companies may receive this user's messages and trips. */
     async setAiSharing(allowed: boolean): Promise<void> {
       const response = await fetchWithAuth("/v1/users/preferences", {
@@ -666,6 +697,28 @@ export const api = {
     track: (id: string, week: TrackWeek) => compare<TrackedWeek>(`/${id}/trips`, "Couldn't track these dates", week),
   },
 
+  /** A trip being reviewed before it is tracked (`journeys_v2`). Its prices and picks are read and saved as a trip's. */
+  drafts: {
+    current: () => draftCall<DraftOut | null>("GET", "", "Couldn't load your draft"),
+    /** The same `confirmation` again gives back the draft it made, so a lost answer costs no second check. */
+    create: (trip: DraftCreate, confirmation: string) =>
+      draftCall<DraftOut>("POST", "", "Couldn't check prices", trip, { "X-Idempotency-Key": confirmation }),
+    update: (tripId: string, trip: TripCreate) =>
+      draftCall<DraftOut>("PUT", `/${tripId}`, "Couldn't check prices", trip),
+    check: (tripId: string) => draftCall<DraftOut>("POST", `/${tripId}/check`, "Couldn't check prices"),
+    /** In place of every pick an edit let go. */
+    useCheapest: (tripId: string) => draftCall<DraftOut>("POST", `/${tripId}/use-cheapest`, "Couldn't save"),
+    discard: (tripId: string) => draftCall<void>("DELETE", `/${tripId}`, "Couldn't discard your draft"),
+    /** Starts tracking, and pauses `pauseTripId` in the same save when the plan is full. */
+    track: (tripId: string, pauseTripId?: string) =>
+      draftCall<DraftTracked>(
+        "POST",
+        `/${tripId}/track`,
+        "Couldn't save",
+        pauseTripId ? { pause_trip_id: pauseTripId } : {},
+      ),
+  },
+
   features: {
     /**
      * The flags a client reads to decide which screens to show.
@@ -675,6 +728,7 @@ export const api = {
       trip_detail_v2: boolean;
       hotel_cancellation_reminders: boolean;
       compare_weeks: boolean;
+      journeys_v2: boolean;
     }> {
       const response = await fetchWithAuth("/v1/features");
 
@@ -883,14 +937,16 @@ export const api = {
      */
     async updateStatus(
       tripId: string,
-      status: "active" | "paused"
-    ): Promise<void> {
+      status: "active" | "paused",
+      /** With "active": a trip to pause in the same save, when the plan is full. */
+      pauseTripId?: string
+    ): Promise<boolean> {
       const response = await fetchWithAuth(`/v1/trips/${tripId}/status`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(pauseTripId ? { status, pause_trip_id: pauseTripId } : { status }),
       });
 
       if (!response.ok) {
@@ -898,12 +954,12 @@ export const api = {
           throw new ApiError(404, "Trip not found");
         }
         const error = await response.json().catch(() => ({}));
-        throw new ApiError(
-          response.status,
-          error.title || "Failed to update trip status",
-          error.detail
-        );
+        throw problemError(response, error, "Failed to update trip status");
       }
+      // A trip that was tracked already needs no room, and leaves the other one alone.
+      if (!pauseTripId) return false;
+      const { meta } = (await response.json()) as ApiResponse<unknown>;
+      return meta?.paused_trip_id === pauseTripId;
     },
 
     /**

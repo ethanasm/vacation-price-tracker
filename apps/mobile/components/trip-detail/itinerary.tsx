@@ -520,13 +520,15 @@ export interface HotelGroupProps {
   focus: FocusTarget;
   onOpened: (row: React.ComponentRef<typeof View> | null) => void;
   onCompare: (opener: string) => void;
-  onRemove: (offerKey: string) => void;
+  /** Null where a hotel can't be taken off the list. */
+  onRemove: ((offerKey: string) => void) | null;
 }
 
 export function HotelGroup(props: HotelGroupProps): React.JSX.Element {
   const { hotel, pickedName, picked, count, price, nights, stay, move, since, checking, saving, isRemoving } = props;
   const { by } = useBoardLayout();
   const nightsText = `${nights} ${nights === 1 ? 'night' : 'nights'}`;
+  const { onRemove } = props;
   const name = hotel?.name ?? pickedName ?? 'Hotel';
   const missing = !hotel && !checking;
   const dates = [
@@ -578,8 +580,8 @@ export function HotelGroup(props: HotelGroupProps): React.JSX.Element {
               {hotel.description ? <Body>{hotel.description}</Body> : null}
               <Body>{CANCELLATION_UNKNOWN}</Body>
               <Body>Stay total includes taxes and fees.</Body>
-              {key ? (
-                <Quiet label="Stop tracking this hotel" disabled={isRemoving} onPress={() => props.onRemove(key)} />
+              {key && onRemove ? (
+                <Quiet label="Stop tracking this hotel" disabled={isRemoving} onPress={() => onRemove(key)} />
               ) : null}
             </>
           ) : (

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "../../../components/ui/button";
 import {
@@ -18,6 +18,7 @@ import { useTripForm } from "../../../lib/hooks/use-trip-form";
 import { api, ApiError } from "../../../lib/api";
 import type { Location } from "../../../components/trip-form";
 import { logClientEvent, errorMessage } from "../../../lib/telemetry";
+import { NewTripPage } from "../../../components/journeys/new-trip-page";
 import { SignBand } from "../../../components/shell/sign-band";
 import styles from "./page.module.css";
 
@@ -29,7 +30,33 @@ function generateIdempotencyKey(): string {
   return crypto.randomUUID();
 }
 
-export default function CreateTripPage() {
+/** The form of a new trip, in the design the `journeys_v2` switch asks for. */
+export default function NewTripRoute() {
+  const { journeysV2, ready } = useFeatures();
+  return ready ? <ChosenForm journeysV2={journeysV2} /> : null;
+}
+
+/** A switch that changes while someone is typing waits for the next visit. */
+function ChosenForm(now: Readonly<{ journeysV2: boolean }>) {
+  const [{ journeysV2 }] = useState(now);
+  if (!journeysV2) return <CreateTripPage />;
+  return (
+    <Suspense fallback={null}>
+      <NewTrip />
+    </Suspense>
+  );
+}
+
+/** `?continue=1`: the form left in this browser. `?draft=1`: the trip being reviewed. */
+function NewTrip() {
+  const query = useSearchParams();
+  let mode: "new" | "continue" | "draft" = "new";
+  if (query.has("continue")) mode = "continue";
+  else if (query.has("draft")) mode = "draft";
+  return <NewTripPage key={mode} mode={mode} />;
+}
+
+function CreateTripPage() {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showProblems, setShowProblems] = useState(false);

@@ -8,8 +8,14 @@ import styles from "./trip-detail.module.css";
 /** The chat beside the page, or null where it isn't offered. */
 type Chat = { open: boolean; toggle: (open: boolean) => void } | null;
 
-/** The yellow band over a page in the trip page's design. On a phone its links are in `BoardTabs`. */
-export function BoardBand({ chat }: Readonly<{ chat: Chat }>) {
+/**
+ * The yellow band over a page in the trip page's design. On a phone its links are in
+ * `BoardTabs`. `home` is the trips list itself, which has nothing to go back to.
+ */
+export function BoardBand({
+  chat,
+  home = false,
+}: Readonly<{ chat: Chat; home?: boolean }>) {
   return (
     <header className={styles.band}>
       <div className={styles.bandInner}>
@@ -20,8 +26,12 @@ export function BoardBand({ chat }: Readonly<{ chat: Chat }>) {
           Vacation Price Tracker
         </Link>
         <nav className={styles.nav} aria-label="Main">
-          <Link href="/trips" className={styles.navLink}>
-            <ArrowLeft size={18} aria-hidden="true" />
+          <Link
+            href="/trips"
+            className={styles.navLink}
+            aria-current={home ? "page" : undefined}
+          >
+            {!home && <ArrowLeft size={18} aria-hidden="true" />}
             Trips
           </Link>
           {chat && (

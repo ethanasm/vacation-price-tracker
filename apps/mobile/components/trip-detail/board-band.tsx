@@ -14,8 +14,8 @@ interface Places {
   onChat: () => void;
 }
 
-/** The yellow band over a page in the trip page's design. On a phone its links are in `BoardTabs`. */
-export function BoardBand({ onTrips, onChat }: Places): React.JSX.Element {
+/** The yellow band over a page in the trip page's design. On a phone its links are in `BoardTabs`. `home`: the trips list itself, which has nothing to go back to. */
+export function BoardBand({ onTrips, onChat, home = false }: Places & { home?: boolean }): React.JSX.Element {
   const { tokens, scheme } = useTheme();
   const c = tokens.color;
   const insets = useSafeAreaInsets();
@@ -50,7 +50,7 @@ export function BoardBand({ onTrips, onChat }: Places): React.JSX.Element {
           <View style={styles.inline}>
             {shape === 'phone' ? null : (
               <>
-                <BandLink icon={ArrowLeft} label="Trips" testID="board-trips" onPress={onTrips} />
+                <BandLink icon={home ? Plane : ArrowLeft} label="Trips" testID="board-trips" onPress={onTrips} />
                 <BandLink icon={MessageSquare} label="Chat" testID="board-chat" onPress={onChat} />
               </>
             )}
@@ -70,11 +70,20 @@ export function BoardBand({ onTrips, onChat }: Places): React.JSX.Element {
   );
 }
 
-/** The phone's Trips and Chat bar. Nothing on a wider screen, where the band has both. */
-export function BoardTabs({ onTrips, onChat }: Places): React.JSX.Element | null {
+/**
+ * The phone's Trips and Chat bar. Nothing on a wider screen, where the band has both,
+ * unless it is `always` wanted.
+ */
+export function BoardTabs({
+  onTrips,
+  onChat,
+  on = 'trips',
+  always = false,
+}: Places & { on?: 'trips' | 'chat'; always?: boolean }): React.JSX.Element | null {
   const c = useTheme().tokens.color;
   const insets = useSafeAreaInsets();
-  if (useBoardLayout().shape !== 'phone') return null;
+  const { shape } = useBoardLayout();
+  if (shape !== 'phone' && !always) return null;
   return (
     <View
       style={[
@@ -82,8 +91,8 @@ export function BoardTabs({ onTrips, onChat }: Places): React.JSX.Element | null
         { borderTopColor: c.soft, backgroundColor: c.surface, paddingBottom: Math.max(4, insets.bottom) },
       ]}
     >
-      <Tab icon={Plane} label="Trips" on onPress={onTrips} />
-      <Tab icon={MessageSquare} label="Chat" onPress={onChat} />
+      <Tab icon={Plane} label="Trips" on={on === 'trips'} onPress={onTrips} />
+      <Tab icon={MessageSquare} label="Chat" on={on === 'chat'} onPress={onChat} />
     </View>
   );
 }

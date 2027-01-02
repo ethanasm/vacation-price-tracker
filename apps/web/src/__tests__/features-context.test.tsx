@@ -89,7 +89,7 @@ describe("FeaturesProvider", () => {
       return <Probe />;
     }
     render(<Grab />);
-    expect(probe()).toBe("false:false");
+    expect(probe()).toBe("true:false");
     await expect(refresh?.()).resolves.toBeUndefined();
   });
 });

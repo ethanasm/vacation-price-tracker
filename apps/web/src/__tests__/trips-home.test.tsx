@@ -15,7 +15,7 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 
-const mockFeatures = { multiCityTrips: true, compareWeeks: false };
+const mockFeatures = { multiCityTrips: true, compareWeeks: false, ready: true };
 jest.mock("@/context/FeaturesContext", () => ({ useFeatures: () => mockFeatures }));
 
 // sonner toasts (avoid side effects)

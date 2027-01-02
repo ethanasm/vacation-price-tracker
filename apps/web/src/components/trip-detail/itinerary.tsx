@@ -379,7 +379,8 @@ export interface HotelGroupProps {
   /** Under the stay. */
   after?: ReactNode;
   onCompare: (opener: string) => void;
-  onRemove: (offerKey: string) => void;
+  /** Null where a hotel can't be taken off the list. */
+  onRemove: ((offerKey: string) => void) | null;
 }
 
 export function HotelGroup(props: Readonly<HotelGroupProps>) {
@@ -397,6 +398,7 @@ export function HotelGroup(props: Readonly<HotelGroupProps>) {
     saving,
     isRemoving,
   } = props;
+  const { onRemove } = props;
   const dates =
     stay && nights > 0
       ? `${daySpan(stay.from, stay.to)} · ${nights} ${nights === 1 ? "night" : "nights"}`
@@ -444,12 +446,12 @@ export function HotelGroup(props: Readonly<HotelGroupProps>) {
               {hotel.description && <p>{hotel.description}</p>}
               <p>{CANCELLATION_UNKNOWN}</p>
               <p>Stay total includes taxes and fees.</p>
-              {hotel.stable_key && (
+              {hotel.stable_key && onRemove && (
                 <button
                   type="button"
                   className={styles.quiet}
                   disabled={isRemoving}
-                  onClick={() => props.onRemove(hotel.stable_key as string)}
+                  onClick={() => onRemove(hotel.stable_key as string)}
                 >
                   Stop tracking this hotel
                 </button>

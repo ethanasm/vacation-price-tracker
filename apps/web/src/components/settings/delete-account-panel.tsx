@@ -20,6 +20,7 @@ import { Panel } from "../ui/panel";
 import { Pictogram } from "../ui/pictogram";
 import { ApiError, api } from "../../lib/api";
 import { markSignOut } from "../../lib/sign-out-mark";
+import { forgetForms } from "../../lib/trip-form-store";
 import { deletionNote, type Plan } from "../../lib/plan";
 import { redirectTo } from "../../lib/navigation";
 
@@ -61,6 +62,7 @@ export function DeleteAccountPanel({
       return;
     }
     markSignOut();
+    forgetForms();
     // A full navigation drops every in-memory copy of the account. The API has
     // already cleared the auth cookies; ?signedout=1 keeps the middleware from
     // bouncing back to /trips if the browser somehow kept them.

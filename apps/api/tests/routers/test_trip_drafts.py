@@ -85,14 +85,14 @@ def _form(**more) -> dict:
 
 
 def _draft(api, **more) -> dict:
-    response = api.post(URL, json=_form(**more))
+    response = api.post(URL, json=_form(**more), headers={"X-Idempotency-Key": str(uuid.uuid4())})
     assert response.status_code == 201, response.text
     return response.json()["data"]
 
 
-async def _munich(session, user_id) -> Trip:
+async def _munich(session, user_id, name="Munich") -> Trip:
     trip = Trip(
-        user_id=user_id, name="Munich", origin_airport="SFO", destination_code="MUC", depart_date=GO, return_date=BACK
+        user_id=user_id, name=name, origin_airport="SFO", destination_code="MUC", depart_date=GO, return_date=BACK
     )
     set_test_timestamps(trip)
     session.add(trip)
@@ -328,6 +328,149 @@ async def test_any_kind_of_trip_can_become_another(api):
     assert one_way.json()["data"]["return_date"] is None
 
 
+def _dropped(api) -> list[str]:
+    return [each["label"] for each in api.get(URL).json()["data"]["dropped_picks"]]
+
+
+async def test_a_pick_an_edit_let_go_is_named_until_it_is_answered(api, test_session):
+    draft = _draft(api)
+    await _price(test_session, draft["trip_id"])
+    await _pick(test_session, draft["trip_id"])
+    url = f"{URL}/{draft['trip_id']}"
+    moved = _form(depart_date=str(GO - timedelta(days=1)), hotel_prefs={"city": "Boulder", "rooms": 1, "adults_per_room": 2})
+    named = api.put(url, json=moved).json()["data"]["dropped_picks"]
+    assert [each["label"] for each in named] == ["Lufthansa 459", "Platzl Hotel"]
+    assert (named[0]["leg_id"] is None, named[1]["leg_id"]) == (False, None)
+    # Another device, and a second edit, still name them, and nothing is tracked meanwhile.
+    api.put(url, json=moved)
+    assert _dropped(api) == ["Lufthansa 459", "Platzl Hotel"]
+    refused = api.post(f"{url}/track", json={})
+    assert (refused.status_code, "Lufthansa 459 and Platzl Hotel" in refused.json()["detail"]) == (409, True)
+    # An answer for the flight is none for the hotel.
+    leg = f"/v1/trips/{draft['trip_id']}/legs/{named[0]['leg_id']}/pick"
+    assert api.patch(leg, json={"key": None}).status_code == 200
+    assert _dropped(api) == ["Platzl Hotel"]
+    assert api.put(f"/v1/trips/{draft['trip_id']}/hotel-pick", json={"key": None}).status_code == 200
+    assert _dropped(api) == []
+    assert api.post(f"{url}/track", json={}).status_code == 200
+
+
+async def test_the_cheapest_can_take_every_lost_picks_place_without_a_search(api, test_session):
+    draft = _draft(api)
+    await _price(test_session, draft["trip_id"])
+    await _pick(test_session, draft["trip_id"])
+    url = f"{URL}/{draft['trip_id']}"
+    api.put(url, json=_form(depart_date=str(GO - timedelta(days=1))))
+    api.checks.reset_mock()
+    assert api.post(f"{url}/use-cheapest").json()["data"]["dropped_picks"] == []
+    api.checks.assert_not_awaited()
+    # A flight that is no longer flown has no pick to answer for.
+    await _pick(test_session, draft["trip_id"])
+    api.put(url, json=_form(track_flights=False, flight_prefs=None))
+    assert _dropped(api) == []
+
+
+async def test_a_review_that_ended_opens_again_with_its_picks(api, test_session):
+    draft = _draft(api)
+    await _price(test_session, draft["trip_id"])
+    await _pick(test_session, draft["trip_id"])
+    row = await test_session.get(TripDraft, uuid.UUID(draft["trip_id"]))
+    row.expires_at = NOW - timedelta(minutes=1)
+    await test_session.commit()
+    api.checks.reset_mock()
+    key = {"X-Idempotency-Key": str(uuid.uuid4())}
+    # Sent twice because the first answer was lost, and then from another device that still shows the end.
+    for headers in (key, key, {"X-Idempotency-Key": str(uuid.uuid4())}):
+        again = api.post(URL, json=_form(continues=draft["trip_id"]), headers=headers).json()["data"]
+        assert (again["trip_id"], again["dropped_picks"]) == (draft["trip_id"], [])
+    api.checks.assert_not_awaited()
+    assert again["trip_id"] == draft["trip_id"]
+    assert datetime.fromisoformat(again["expires_at"]) > NOW + timedelta(hours=23)
+    assert await _picks(test_session, draft["trip_id"]) == (LUFTHANSA, "Platzl Hotel")
+    # Going elsewhere from there names them, as it would have before the end.
+    await _end(test_session, draft["trip_id"])
+    moved = _draft(
+        api, continues=draft["trip_id"], destination_code="ORD", hotel_prefs={"city": "Chicago", "rooms": 1, "adults_per_room": 2}
+    )
+    assert [each["label"] for each in moved["dropped_picks"]] == ["Lufthansa 459", "Platzl Hotel"]
+    # A new trip is a new trip, and so is one that continues a draft of someone else's or none.
+    await _end(test_session, draft["trip_id"])
+    assert _draft(api)["trip_id"] != draft["trip_id"]
+    assert _draft(api, continues=str(uuid.uuid4()))["dropped_picks"] == []
+
+
+def _tour(*flights) -> dict:
+    legs = [{"origin": a, "destination": b, "depart_date": str(GO + timedelta(days=day))} for a, b, day in flights]
+    return _form(legs=legs)
+
+
+async def _pick_legs(session, trip_id: str, **labels) -> None:
+    legs = (await session.execute(select(TripLeg).where(TripLeg.trip_id == uuid.UUID(trip_id)))).scalars()
+    for leg in legs:
+        if leg.retired_at is None and leg.origin in labels:
+            leg.picked_key = leg.picked_label = labels[leg.origin]
+    await session.commit()
+
+
+async def test_a_lost_pick_follows_its_flight_when_others_come_and_go(api, test_session):
+    a, b, c = ("SFO", "DEN", 0), ("DEN", "ORD", 3), ("ORD", "SFO", 6)
+    later = ("DEN", "ORD", 4)
+    front = ("LAX", "SFO", -1)
+    for edits, expected in (
+        ([(a, later, c), (later, c)], [("DEN", "UA2")]),
+        ([(later, c)], [("DEN", "UA2")]),
+        ([(a, later, c), (front, a, later, c)], [("DEN", "UA2")]),
+        ([(a, c)], []),
+        ([(("SFO", "DEN", 1), later, c)], [("SFO", "UA1"), ("DEN", "UA2")]),
+    ):
+        url = f"{URL}/{_draft(api, **_tour(a, b, c))['trip_id']}"
+        await _pick_legs(test_session, url[-36:], SFO="UA1", DEN="UA2", ORD="UA3")
+        for flights in edits:
+            named = api.put(url, json=_tour(*flights))
+            assert named.status_code == 200, named.text
+        origins = {leg["id"]: leg["origin"] for leg in api.get(f"/v1/trips/{url[-36:]}").json()["data"]["trip"]["legs"]}
+        dropped = named.json()["data"]["dropped_picks"]
+        assert [(origins[each["leg_id"]], each["label"]) for each in dropped] == expected, edits
+        assert api.post(f"{url}/track", json={}).status_code == (409 if expected else 200)
+        for trip in (await test_session.execute(select(Trip))).scalars():
+            await test_session.delete(trip)
+        await test_session.commit()
+
+
+async def test_a_flight_filled_in_with_another_is_no_answer(api, test_session):
+    draft = _draft(api)
+    await _price(test_session, draft["trip_id"])
+    await _pick(test_session, draft["trip_id"])
+    url = f"{URL}/{draft['trip_id']}"
+    api.put(url, json=_form(depart_date=str(GO - timedelta(days=1))))
+    await _pick_legs(test_session, draft["trip_id"], SFO="UA 7")
+    (named,) = api.get(URL).json()["data"]["dropped_picks"]
+    assert (named["label"], named["filled_with"]) == ("Lufthansa 459", "UA 7")
+    assert api.post(f"{url}/track", json={}).status_code == 409
+    api.post(f"{url}/use-cheapest")
+    assert api.post(f"{url}/track", json={}).status_code == 200
+
+
+@pytest.mark.parametrize("source", ["pinpoints", "pinpoints_ios"])
+async def test_a_confirmation_sent_again_makes_nothing_new(api, test_session, source):
+    key = {"X-Idempotency-Key": str(uuid.uuid4())}
+    form = _form(source=source, expires_at=(datetime.now(UTC) + timedelta(minutes=12)).isoformat())
+    assert api.post(URL, json=form).status_code == 400
+    first = api.post(URL, json=form, headers=key).json()["data"]
+    again = api.post(URL, json=form, headers=key)
+    assert (again.status_code, again.json()["data"]["trip_id"]) == (201, first["trip_id"])
+    api.checks.assert_awaited_once()
+    # A newer choice stays, and so does a trip it became.
+    newer = _draft(api, source=source, origin_airport="LAX")
+    refused = api.post(URL, json=form, headers=key)
+    assert (refused.status_code, refused.json()["type"].rsplit("/")[-1]) == (409, "draft-confirmation-used")
+    assert api.get(URL).json()["data"]["trip_id"] == newer["trip_id"]
+    assert api.checks.await_count == 2
+    # The same words from someone else are another confirmation.
+    _authorize_client(api, await _create_user(test_session, email="other@example.com"))
+    assert api.post(URL, json=form, headers=key).json()["data"]["trip_id"] not in (first["trip_id"], newer["trip_id"])
+
+
 # --- r14, first check: a failed replacement leaves the tracked trip alone --------------
 
 
@@ -407,6 +550,61 @@ async def test_someone_elses_trip_is_never_paused(trial, test_session):
     assert await _status(test_session, theirs) == TripStatus.ACTIVE
 
 
+# --- Resuming a paused trip in another's place --------------------------------------
+
+
+async def _two_trips(session, user_id):
+    """Munich is tracked; Vienna is paused."""
+    vienna = await _munich(session, user_id)
+    vienna.name, vienna.status = "Vienna", TripStatus.PAUSED
+    await session.commit()
+    return await _munich(session, user_id), vienna
+
+
+async def test_resuming_a_trip_pauses_the_one_it_replaces(trial, test_session):
+    munich, vienna = await _two_trips(test_session, trial.user_id)
+    url = f"/v1/trips/{vienna.id}/status"
+    full = trial.patch(url, json={"status": "active"})
+    assert (full.status_code, full.json()["pausing_helps"]) == (400, True)
+    done = trial.patch(url, json={"status": "active", "pause_trip_id": str(munich.id)})
+    assert done.status_code == 200, done.text
+    assert done.json()["meta"] == {"paused_trip_id": str(munich.id)}
+    assert await _status(test_session, munich) == TripStatus.PAUSED
+    assert await _status(test_session, vienna) == TripStatus.ACTIVE
+    # Munich is paused already, so it makes no room for a third.
+    again = trial.patch(url, json={"status": "active", "pause_trip_id": str(munich.id)})
+    assert again.status_code == 200
+    # Vienna is tracked already, so another trip isn't paused for it.
+    oslo = await _munich(test_session, trial.user_id, "Oslo")
+    other = trial.patch(url, json={"status": "active", "pause_trip_id": str(oslo.id)})
+    assert (other.status_code, other.json()["meta"]) == (200, None)
+    assert await _status(test_session, oslo) == TripStatus.ACTIVE
+
+
+async def test_a_resume_that_fails_pauses_nothing(trial, test_session, monkeypatch):
+    munich, vienna = await _two_trips(test_session, trial.user_id)
+
+    async def full(_self):
+        raise capacity.TripLimitExceeded("No room today.")
+
+    monkeypatch.setattr(capacity.Room, "check", full)
+    body = {"status": "active", "pause_trip_id": str(munich.id)}
+    assert trial.patch(f"/v1/trips/{vienna.id}/status", json=body).status_code == 400
+    await test_session.rollback()  # The app gives each request its own session.
+    assert await _status(test_session, munich) == TripStatus.ACTIVE
+    assert await _status(test_session, vienna) == TripStatus.PAUSED
+
+
+async def test_a_resume_never_pauses_someone_elses_trip(trial, test_session):
+    _, vienna = await _two_trips(test_session, trial.user_id)
+    other = await _create_user(test_session, email="other@example.com")
+    theirs = await _munich(test_session, other.id)
+    body = {"status": "active", "pause_trip_id": str(theirs.id)}
+    assert trial.patch(f"/v1/trips/{vienna.id}/status", json=body).status_code == 404
+    await test_session.rollback()
+    assert await _status(test_session, theirs) == TripStatus.ACTIVE
+
+
 async def test_a_taken_name_gets_a_number_and_old_prices_a_check(api, test_session):
     await _munich(test_session, api.user_id)
     draft = _draft(api, name="Munich")
@@ -481,6 +679,10 @@ async def test_expired_drafts_are_deleted_but_never_a_tracked_trip(api, test_ses
     draft = _draft(api)
     assert await trip_drafts.purge_expired(test_session) == 0
     await _end(test_session, draft["trip_id"])
+    assert await trip_drafts.purge_expired(test_session) == 0
+    row = await test_session.get(TripDraft, uuid.UUID(draft["trip_id"]))
+    row.expires_at = NOW - trip_drafts.REOPENS - timedelta(minutes=1)
+    await test_session.commit()
     assert await trip_drafts.purge_expired(test_session) == 1
     test_session.expire_all()
     assert await test_session.get(Trip, uuid.UUID(draft["trip_id"])) is None

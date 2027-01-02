@@ -628,8 +628,17 @@ pick and hotel-pick routes work on it and its picks are on the server for every 
   hours old or never came. Picks go only when what they were
   picked from changes: a flight's route or day, or the hotel's city. Other travelers, cabins or airlines drop the
   old prices and keep the picks; one that is not sold any more reads `pick_not_found`, and the app asks.
+- **A pick an edit let go is named until someone answers for it**, on every device (`trip_drafts.dropped_picks`).
+  Picking that flight or hotel answers for that one, `POST /{id}/use-cheapest` for all, and `track` is refused (409)
+  until then. Each is kept with its leg's id, not its position, and follows it through edits. A flight filled in with
+  another one's pick (`assumes`) is no answer; `filled_with` names it.
+- VPT's own draft can be opened again for a week after its end: `POST /v1/trip-drafts` with `continues`, picks included.
+- **A confirmation works once.** `X-Idempotency-Key` on `POST /v1/trip-drafts` (required from Pinpoints) is saved with
+  the draft it made. Sent again it returns that draft, or 409 `draft-confirmation-used` once the draft was tracked,
+  discarded or replaced, and never starts a check. A new confirmation of the same trip needs a new key.
 - **`POST /{id}/track` checks the draft first and saves everything at once.** With `pause_trip_id` it pauses that trip
-  in the same commit, so an expired draft or a refusal leaves it tracked. Asking twice makes one trip.
+  in the same commit, so an expired draft or a refusal leaves it tracked. Asking twice makes one trip. `PATCH /v1/trips/{id}/status` takes
+  `pause_trip_id` too, for resuming a trip in another's place, and says in `meta.paused_trip_id` whether it was paused.
 - **A draft sends no alert**: its alert settings wait in the draft row, because a trip with a rule sends it.
 - One draft per user. It lasts a day, or 30 minutes from arrival when it came from Pinpoints. The daily run deletes old ones.
 

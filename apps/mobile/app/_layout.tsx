@@ -21,6 +21,9 @@ import { lockRoute } from '@/lib/lock-route';
 import { store } from '@/lib/store';
 import { configureNotificationHandler } from '@/lib/notifications';
 import { ThankYou } from '@/components/thank-you';
+import { formStore } from '@/components/journeys/form-store';
+import { Toasts } from '@/components/journeys/toast';
+import { useFeatures } from '@/components/use-features';
 import { NotificationTapHandler, PushRegistrationProvider } from '@/components/push-registration';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -46,6 +49,7 @@ export default function RootLayout(): React.JSX.Element | null {
           <AuthProvider>
             <Providers>
               <AuthGate />
+              <Toasts />
               <NotificationTapHandler />
               <ThankYou />
               {/* Dark content in both schemes: the status bar sits over the
@@ -112,9 +116,12 @@ function AuthGate(): React.JSX.Element {
   React.useEffect(() => {
     if (!signedOut) return;
     queryClient.clear();
+    void formStore.forget();
     // The next account on this phone must not get this one's purchases.
     store?.setUser(null).catch(() => undefined);
   }, [signedOut, queryClient]);
+
+  const { journeysV2 } = useFeatures();
 
   return (
     <Stack screenOptions={{ headerShown: false, gestureEnabled: true, statusBarStyle: 'dark' }}>
@@ -125,7 +132,14 @@ function AuthGate(): React.JSX.Element {
       <Stack.Screen name="trip/[id]/chat" options={{ presentation: 'modal' }} />
       <Stack.Screen name="trip/[id]/nearby" options={{ presentation: 'card' }} />
       <Stack.Screen name="trip/compare" options={{ presentation: 'card' }} />
-      <Stack.Screen name="trip/new" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="trip/review" options={{ presentation: 'card' }} />
+      {/* The chat's form still opens over the chat. */}
+      <Stack.Screen
+        name="trip/new"
+        options={({ route }) => ({
+          presentation: journeysV2 && (route.params as { from?: string } | undefined)?.from !== 'chat' ? 'card' : 'modal',
+        })}
+      />
       <Stack.Screen name="subscribe" options={{ gestureEnabled: false }} />
       <Stack.Screen name="settings" options={{ presentation: 'card' }} />
     </Stack>
