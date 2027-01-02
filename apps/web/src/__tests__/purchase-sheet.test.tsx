@@ -181,11 +181,17 @@ describe("marking as bought", () => {
     expect(screen.getByRole("button", { name: "Flights" })).toBeDisabled();
   });
 
-  it("stays open with what was typed when it can't be saved", async () => {
+  it("stays open with what was typed when it can't be saved, and keeps the button in view", async () => {
+    const scrolled = jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     open({ step: "mark", kind: "hotel" });
     calls.markBought.mockRejectedValue(new Error("offline"));
+    screen.getByRole("button", { name: "Mark hotel as bought" }).focus();
+    expect(scrolled).not.toHaveBeenCalled();
     await press("Mark hotel as bought");
     expect(problem()).toBe("Failed to mark as bought");
+    // The line for the problem was there, empty. Its words are what moves the button.
+    expect(scrolled.mock.contexts).toEqual([screen.getByRole("button", { name: "Mark hotel as bought" })]);
+    scrolled.mockRestore();
     calls.markBought.mockRejectedValue(new ApiError(409, "Off", "Cancellation reminders are turned off right now.", "x/cancellation-reminders-off"));
     await press("Mark hotel as bought");
     expect(problem()).toBe("Cancellation reminders are turned off right now.");

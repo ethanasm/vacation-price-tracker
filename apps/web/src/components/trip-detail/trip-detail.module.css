@@ -18,6 +18,11 @@
   cursor: pointer;
 }
 
+/* Scrolled into view, a button keeps its focus ring clear of the edge and of the sheet's title. */
+.sheet button {
+  scroll-margin: 5rem 0 9px;
+}
+
 .page button:focus-visible,
 .page a:focus-visible,
 .sheet button:focus-visible,

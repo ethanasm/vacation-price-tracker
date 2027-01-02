@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { emptyTrip, tripProblem } from "../../lib/new-trip";
+import { emptyTrip, tripPayload, tripProblem } from "../../lib/new-trip";
 import {
   arrived,
   formFromRoute,
@@ -96,4 +96,22 @@ it("reads back only what it stored", () => {
   expect(readWaiting(JSON.stringify({ ...waiting, stage: "?", owner: 3 }), placeForAirport)).toEqual({ ...waiting, stage: "new", owner: null });
   for (const text of [null, "no", "{}", '{"route":{"source":"x"},"until":1}', '{"route":{},"until":"1"}'])
     expect(readWaiting(text, placeForAirport)).toBeNull();
+});
+
+it("keeps only the airline when a link also names an alliance, in the preview, the form and a kept route", () => {
+  const both = read("from=pinpoints_ios&origin=BOS&dest=DEN&nonstop=1&month=04&airline=UA&alliance=STAR_ALLIANCE");
+  const united = read("from=pinpoints_ios&origin=BOS&dest=DEN&nonstop=1&month=04&airline=UA");
+  expect(both).toEqual(united);
+  if (!both) throw new Error("no route");
+  const kept = { ...arrived(both, 0), route: { ...both, alliance: "STAR_ALLIANCE" } };
+  expect(readWaiting(JSON.stringify(kept), placeForAirport)?.route).toEqual(united);
+  const said = previewOf(both, TODAY, placeForAirport, () => "United");
+  expect(said.carried).toContain("United flights");
+  expect(said.confirm).not.toContain("No airline filter");
+  expect(tripPayload(formFromRoute(both, TODAY, placeForAirport), placeForAirport).flight_prefs?.airlines).toEqual(["UA"]);
+  // A hotel has no flights to filter.
+  expect(route("hotel_city=Denver&airline=UA&alliance=SKYTEAM")).toEqual(route("hotel_city=Denver"));
+  // An airline that isn't one leaves the hint alone.
+  expect(route("origin=BOS&airline=united&alliance=SKYTEAM")).toMatchObject({ alliance: "SKYTEAM" });
+  expect(fill("origin=BOS&airline=united&alliance=SKYTEAM").airlines).toEqual([]);
 });

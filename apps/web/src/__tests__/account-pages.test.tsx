@@ -329,6 +329,36 @@ describe("the assistant's permission", () => {
     await pressIn("Allow AI Assistant");
     expect(answer).toHaveBeenCalledWith(true);
   });
+
+  it("keeps the button in use in view when saving fails, and leaves focus alone", async () => {
+    const scrolled = jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    answer.mockRejectedValue(new Error("offline"));
+    render(<AiOptional asked={false} shown onAnswer={answer} />);
+    const button = (name: string) => sheet().getByRole("button", { name });
+    const fail = async (name: string) => {
+      scrolled.mockClear();
+      await pressIn(name);
+      expect(sheet().getByRole("alert")).toBeInTheDocument();
+    };
+    button("Not now").focus();
+    await fail("Not now");
+    expect(scrolled.mock.contexts).toEqual([button("Not now")]);
+    expect(button("Not now")).toHaveFocus();
+    // Safari leaves focus on the sheet when a button is tapped.
+    screen.getByRole("dialog").focus();
+    await fail("Allow AI Assistant");
+    expect(scrolled.mock.contexts).toEqual([button("Allow AI Assistant")]);
+    // Moved to the other answer while the first one was being saved: that is the one to keep in view.
+    button("Not now").focus();
+    await fail("Allow AI Assistant");
+    expect(scrolled.mock.contexts).toEqual([button("Not now")]);
+    // Someone who has moved out of the answers is left where they are.
+    button("Close").focus();
+    await fail("Not now");
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(button("Close")).toHaveFocus();
+    scrolled.mockRestore();
+  });
 });
 
 describe("signed out", () => {
