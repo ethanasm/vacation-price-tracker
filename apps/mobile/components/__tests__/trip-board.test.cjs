@@ -364,9 +364,11 @@ const receipt = { sides: [], extra_costs: [{ id: 'e', label: 'Airport train', am
 
 it('lists added costs under the tracked price, and what it all comes to', async () => {
   const page = await show({ trip: trip({ receipt }) });
-  assert.equal(page.text('budget').trim(), 'Airport train $80 Estimated total $3,750');
+  assert.equal(page.text('budget').trim(), 'Airport train $80 Estimated total $3,750 Costs you added don’t change the tracked price or your alert.');
   const waiting = await show({ trip: trip({ receipt }), prices: { total: null, flight: null, hotel: 1850 } });
-  assert.equal(waiting.text('budget').trim(), 'Airport train $80');
+  assert.doesNotMatch(waiting.text('budget'), /Estimated total/);
+  const saving = await show({ trip: trip({ receipt }), busy: { hotel: true, refresh: false, remove: false } });
+  assert.doesNotMatch(saving.text('budget'), /Estimated total/);
   const plain = await show();
   assert.equal(plain.host('budget').length, 0);
 });
@@ -405,6 +407,13 @@ it('reads the day under a finger, and gives way to scrolling', async () => {
   assert.match(page.text('reading'), /\$3,670/);
   await act(() => chart().onResponderRelease());
   assert.equal(page.host('reading').length, 1, 'stays a moment after the finger lifts');
+  await act(() => chart().onResponderGrant(at(5)));
+  await wait(2700);
+  assert.match(page.text('reading'), /Jul 1/, 'a second touch stops the first one’s clock');
+  await act(() => chart().onResponderRelease());
+  await wait(2700);
+  assert.equal(page.host('reading').length, 0);
+  await act(() => chart().onResponderGrant(at(335)));
   assert.equal(chart().onResponderTerminationRequest(at(335, 3)), false);
   assert.equal(chart().onResponderTerminationRequest(at(335, 400)), true);
   await act(() => chart().onResponderTerminate());

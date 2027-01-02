@@ -87,6 +87,8 @@ export function budgetLines(trip: AlertTrip): BudgetLine[] {
   ];
 }
 
+export const EXTRAS_NOTE = 'Costs you added don’t change the tracked price or your alert.';
+
 /**
  * Under the tracked price: what is paid, what the traveler added, and what it all comes to.
  * Empty for a trip with neither. With everything bought, the board's own price is what was paid.

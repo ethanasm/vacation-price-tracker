@@ -30,6 +30,7 @@ import type {
 import { BOOK_COPY } from "@/lib/booking";
 import {
   costLines,
+  EXTRAS_NOTE,
   remainingAlert,
 } from "@/lib/bought";
 import { formatDateTime } from "@/lib/format";
@@ -349,7 +350,8 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
   ];
 
   const costs = costLines(trip, {
-    complete: !old && (prices.total !== null || props.allBought),
+    // A hotel being saved moves the price at once, and the estimate only with the answer.
+    complete: !old && !busy.hotel && (prices.total !== null || props.allBought),
     allBought: props.allBought,
   });
 
@@ -477,6 +479,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                   alertStatus(trip.alert, held, tracking)
                 }
                 costs={costs}
+                costsNote={trip.receipt?.extra_costs?.length ? EXTRAS_NOTE : null}
                 onEditAlert={() => openSheet("alert", "open-alert")}
               />
             )}

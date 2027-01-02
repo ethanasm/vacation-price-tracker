@@ -14,7 +14,7 @@ import { BottomSheet } from '@/components/aurora/bottom-sheet';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { type AlertPrefs, alertDraft, alertEditProblem, alertFieldLabel, alertPrefs, parseAlertPrice } from '@/lib/alert-line';
 import type { TripDetail } from '@/lib/api/client';
-import type { BudgetLine } from '@/lib/bought';
+import { type BudgetLine, EXTRAS_NOTE } from '@/lib/bought';
 import { formatMoney } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import { formatPrice, quote } from '@/lib/trip-board';
@@ -346,7 +346,7 @@ export function BillSheet({
           ) : null}
           {extras.length > 0 ? (
             <T size={14.6} line={1.45} c="muted">
-              Costs you added don’t change the tracked price or your alert.
+              {EXTRAS_NOTE}
             </T>
           ) : null}
         </View>

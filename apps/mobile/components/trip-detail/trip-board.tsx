@@ -22,7 +22,7 @@ import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import type { HotelOffer, PriceSnapshot } from '@/lib/aurora';
 import { BOOK_COPY } from '@/lib/booking';
-import { costLines, remainingAlert } from '@/lib/bought';
+import { costLines, EXTRAS_NOTE, remainingAlert } from '@/lib/bought';
 import type { PickedHotel } from '@/lib/hotel-pick';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from '@/lib/leg-board';
@@ -341,7 +341,8 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   ];
 
   const costs = costLines(trip, {
-    complete: !old && (prices.total !== null || props.allBought),
+    // A hotel being saved moves the price at once, and the estimate only with the answer.
+    complete: !old && !busy.hotel && (prices.total !== null || props.allBought),
     allBought: props.allBought,
   });
 
@@ -484,6 +485,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       target={props.target}
       alertText={remainingAlert(trip, tracking) ?? alertStatus(trip.alert, held, tracking)}
       costs={costs}
+      costsNote={trip.receipt?.extra_costs?.length ? EXTRAS_NOTE : null}
       focus={focus}
       onEditAlert={() => openSheet('alert', 'open-alert')}
     />

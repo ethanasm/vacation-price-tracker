@@ -120,6 +120,8 @@ const SPARK = { width: 342, height: 123 };
 
 /** How long a touched day's price stays once the finger lifts, so a tap can be read. */
 const LINGER_MS = 2500;
+/** Longer after a screen reader's step: its next one starts from here. */
+const STEP_LINGER_MS = 30_000;
 
 /** The last 30 days. Touch or drag along it for a day's own price. */
 function Trend({ points, target, gap }: { points: PricePoint[]; target: number | null; gap: number }): React.JSX.Element {
@@ -134,6 +136,9 @@ function Trend({ points, target, gap }: { points: PricePoint[]; target: number |
   const show = (next: string | null) => {
     clearTimeout(linger.current);
     setDay(next);
+  };
+  const clearAfter = (ms: number) => {
+    linger.current = setTimeout(() => setDay(null), ms);
   };
   const shape = chartShape(points, target, SPARK);
   const label = targetLabel(shape, SPARK);
@@ -156,9 +161,10 @@ function Trend({ points, target, gap }: { points: PricePoint[]; target: number |
       accessibilityLabel="Price history, last 30 days"
       accessibilityValue={{ text: `${point.label}, ${formatPrice(point.value)}` }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={({ nativeEvent }) =>
-        show(points[Math.max(0, Math.min(index + (nativeEvent.actionName === 'increment' ? 1 : -1), last))].day)
-      }
+      onAccessibilityAction={({ nativeEvent }) => {
+        show(points[Math.max(0, Math.min(index + (nativeEvent.actionName === 'increment' ? 1 : -1), last))].day);
+        clearAfter(STEP_LINGER_MS);
+      }}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       onStartShouldSetResponder={() => true}
       onMoveShouldSetResponder={() => true}
@@ -169,9 +175,7 @@ function Trend({ points, target, gap }: { points: PricePoint[]; target: number |
         read(event.nativeEvent.locationX);
       }}
       onResponderMove={(event) => read(event.nativeEvent.locationX)}
-      onResponderRelease={() => {
-        linger.current = setTimeout(() => setDay(null), LINGER_MS);
-      }}
+      onResponderRelease={() => clearAfter(LINGER_MS)}
       onResponderTerminate={() => show(null)}
     >
       {/* Touches land on the box itself, so their place is measured from its edge. */}
@@ -247,7 +251,7 @@ function Trend({ points, target, gap }: { points: PricePoint[]; target: number |
 }
 
 /** What is paid or added besides the tracked price, and what it all comes to. */
-function Costs({ lines, side }: { lines: BudgetLine[]; side: number }): React.JSX.Element | null {
+function Costs({ lines, note, side }: { lines: BudgetLine[]; note: string | null; side: number }): React.JSX.Element | null {
   const c = useTheme().tokens.color;
   if (lines.length === 0) return null;
   return (
@@ -263,6 +267,11 @@ function Costs({ lines, side }: { lines: BudgetLine[]; side: number }): React.JS
           </T>
         </View>
       ))}
+      {note ? (
+        <T size={13.5} line={1.4} c="boardMuted">
+          {note}
+        </T>
+      ) : null}
     </View>
   );
 }
@@ -287,6 +296,8 @@ export interface PriceBoardProps {
   alertText: string;
   /** What is paid or added besides, and what it all comes to. Empty for most trips. */
   costs: BudgetLine[];
+  /** Said under them when the traveler added some. */
+  costsNote: string | null;
   focus: FocusTarget;
   onEditAlert: () => void;
 }
@@ -306,6 +317,7 @@ export function PriceBoard({
   target,
   alertText,
   costs,
+  costsNote,
   focus,
   onEditAlert,
 }: PriceBoardProps): React.JSX.Element {
@@ -413,7 +425,7 @@ export function PriceBoard({
           {message}
         </T>
       ) : null}
-      <Costs lines={costs} side={side} />
+      <Costs lines={costs} note={costsNote} side={side} />
       <View style={[styles.tools, rule, { marginHorizontal: side }]}>
         <Pressable
           ref={focus('open-alert')}
@@ -486,7 +498,7 @@ export function PaidBoard({
           Trip slot released
         </T>
       </View>
-      <Costs lines={costs} side={side} />
+      <Costs lines={costs} note={null} side={side} />
       <View style={[styles.tools, { marginHorizontal: side, borderTopWidth: 1, borderTopColor: c.boardLine }]}>
         <View accessible style={[styles.tool, styles.done]}>
           <Check size={18} color={c.boardSign} />

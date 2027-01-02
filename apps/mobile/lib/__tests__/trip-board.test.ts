@@ -153,6 +153,13 @@ describe('chartShape', () => {
       const y = label(shape)?.y ?? 0;
       assert.equal(y > 12 && y < box.height, true);
     }
+    const flat = [100, 100].map((value, i) => ({ day: `2027-07-0${i + 1}`, label: '', value }));
+    for (const target of [95, 99.9, 100, 105]) {
+      const shape = chartShape(flat, target, box);
+      const spot = label(shape);
+      assert.equal(Math.abs(shape.dots[0].y - ((spot?.y ?? 0) - 5)) > 7, true);
+      assert.equal((spot?.y ?? 0) > 12 && (spot?.y ?? 0) < box.height, true);
+    }
     assert.equal(targetLabel(chartShape([{ day: '2027-07-01', label: '', value: 60 }, { day: '2027-07-02', label: '', value: 80 }], null, box), box), null);
   });
 

@@ -440,6 +440,8 @@ describe("the redesigned trip page", () => {
     expect(screen.getByText("Target $3,600.25")).toBeInTheDocument();
   });
 
+  const receipt = (over = {}) => ({ sides: [], extra_costs: [{ id: "e", label: "Airport train", amount: "80" }], tracked_total: "3670", paid_total: "0", extra_costs_total: "80", estimated_total: "3750", ...over });
+
   const chart = () => {
     const graph = screen.getByTestId("price-history").querySelector("svg") as SVGSVGElement;
     graph.getBoundingClientRect = () => ({ left: 0, width: 342 }) as DOMRect;
@@ -460,6 +462,29 @@ describe("the redesigned trip page", () => {
     expect(screen.queryByTestId("reading")).not.toBeInTheDocument();
   });
 
+  it("keeps the keyboard's day while the pointer comes and goes", async () => {
+    await open();
+    const slider = screen.getByRole("slider", { name: "Price history, last 30 days" });
+    fireEvent.focus(slider);
+    fireEvent.change(slider, { target: { value: "0" } });
+    const graph = chart();
+    point(graph, "pointermove", 330, "mouse");
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,670");
+    point(graph, "pointerout", 330, "mouse");
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,610");
+    point(graph, "pointerdown", 330, "touch");
+    fireEvent.blur(slider);
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,670");
+  });
+
+  it("holds the estimate back while a hotel pick is saved", async () => {
+    await open(detail({ receipt: receipt() }));
+    press(/Compare 2 ?, hotels/);
+    calls.pickHotel.mockReturnValue(new Promise(() => {}));
+    await act(async () => press("Track cheapest"));
+    expect(screen.getByTestId("budget")).not.toHaveTextContent("Estimated total");
+  });
+
   it("dates the 30-day low, names the cabin, and has no dialog for either price", async () => {
     await open();
     expect(screen.getByTestId("price-board")).toHaveTextContent(/30-day low \$3,610 [A-Z][a-z]{2} \d+/);
@@ -469,17 +494,15 @@ describe("the redesigned trip page", () => {
     expect(screen.getByRole("dialog")).not.toHaveTextContent("Price breakdown");
   });
 
-  const receipt = (over = {}) => ({ sides: [], extra_costs: [{ id: "e", label: "Airport train", amount: "80" }], tracked_total: "3670", paid_total: "0", extra_costs_total: "80", estimated_total: "3750", ...over });
-
   it("lists added costs under the tracked price, and what it all comes to", async () => {
     await open(detail({ receipt: receipt() }));
     expect(total()).toBe("$3,670");
-    expect(screen.getByTestId("budget")).toHaveTextContent(/^Airport train\$80Estimated total\$3,750$/);
+    expect(screen.getByTestId("budget")).toHaveTextContent(/^Airport train\$80Estimated total\$3,750Costs you added don't change the tracked price or your alert\.$/);
   });
 
   it("has no estimate while a price is missing, and no extra rows without extra costs", async () => {
     await open(detail({ receipt: receipt(), total_price: null, current_flight_price: null }, { status: "failed", price: null }));
-    expect(screen.getByTestId("budget")).toHaveTextContent(/^Airport train\$80$/);
+    expect(screen.getByTestId("budget")).toHaveTextContent(/^Airport train\$80Costs you added/);
     cleanup();
     await open(detail({ receipt: receipt({ extra_costs: [], estimated_total: "3670" }) }));
     expect(screen.queryByTestId("budget")).not.toBeInTheDocument();

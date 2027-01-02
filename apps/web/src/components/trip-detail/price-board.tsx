@@ -81,13 +81,15 @@ function Trend({
   points,
   target,
 }: Readonly<{ points: PricePoint[]; target: number | null }>) {
-  // By day, so a check that lands meanwhile doesn't move the reading.
-  const [day, setDay] = useState<string | null>(null);
+  // By day, so a check that lands meanwhile doesn't move the reading. The pointer's day goes before the keyboard's.
+  const [pointed, setPointed] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const day = pointed ?? focused;
   const linger = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(linger.current), []);
   const show = (next: string | null) => {
     clearTimeout(linger.current);
-    setDay(next);
+    setPointed(next);
   };
   const shape = chartShape(points, target, SPARK);
   const label = targetLabel(shape, SPARK);
@@ -115,9 +117,12 @@ function Trend({
         min={0}
         max={last}
         value={index}
-        onChange={(event) => show(points[Number(event.target.value)].day)}
-        onFocus={() => show(point.day)}
-        onBlur={() => show(null)}
+        onChange={(event) => {
+          show(null);
+          setFocused(points[Number(event.target.value)].day);
+        }}
+        onFocus={() => setFocused(point.day)}
+        onBlur={() => setFocused(null)}
       />
       <div className={styles.plot}>
         {found !== -1 && (
@@ -139,7 +144,7 @@ function Trend({
           onPointerCancel={() => show(null)}
           onPointerLeave={(event) => {
             if (event.pointerType === "mouse") show(null);
-            else linger.current = setTimeout(() => setDay(null), LINGER_MS);
+            else linger.current = setTimeout(() => setPointed(null), LINGER_MS);
           }}
         >
           {/* Takes the pointer everywhere, not only on the line. */}
@@ -201,7 +206,7 @@ function Trend({
 }
 
 /** What is paid or added besides the tracked price, and what it all comes to. */
-function Costs({ lines }: Readonly<{ lines: BudgetLine[] }>) {
+function Costs({ lines, note }: Readonly<{ lines: BudgetLine[]; note: string | null }>) {
   if (lines.length === 0) return null;
   return (
     <div className={styles.budget} data-testid="budget">
@@ -212,6 +217,7 @@ function Costs({ lines }: Readonly<{ lines: BudgetLine[] }>) {
           <b>{amount}</b>
         </div>
       ))}
+      {note && <small>{note}</small>}
     </div>
   );
 }
@@ -236,6 +242,8 @@ export interface PriceBoardProps {
   alertText: string;
   /** What is paid or added besides, and what it all comes to. Empty for most trips. */
   costs: BudgetLine[];
+  /** Said under them when the traveler added some. */
+  costsNote: string | null;
   onEditAlert: () => void;
 }
 
@@ -255,6 +263,7 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
     target,
     alertText,
     costs,
+    costsNote,
     onEditAlert,
   } = props;
   const text = total === null ? null : quote(total, cents);
@@ -319,7 +328,7 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
           {message}
         </p>
       )}
-      <Costs lines={costs} />
+      <Costs lines={costs} note={costsNote} />
       <div className={styles.tools}>
         <button
           type="button"
@@ -374,7 +383,7 @@ export function PaidBoard({
           <span className={styles.move}>Trip slot released</span>
         </div>
       </div>
-      <Costs lines={costs} />
+      <Costs lines={costs} note={null} />
       <div className={styles.tools}>
         <span className={styles.done}>
           <Check size={18} aria-hidden="true" />

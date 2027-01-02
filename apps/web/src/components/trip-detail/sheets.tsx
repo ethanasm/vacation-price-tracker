@@ -19,7 +19,7 @@ import {
   parseAlertPrice,
 } from "@/lib/alert-line";
 import type { TripDetail } from "@/lib/api";
-import type { BudgetLine } from "@/lib/bought";
+import { type BudgetLine, EXTRAS_NOTE } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
 import { formatMoney } from "@/lib/purchases";
 import { quote } from "@/lib/trip-board";
@@ -317,7 +317,7 @@ export function BillSheet({
           )}
           {extras.length > 0 && (
             <small>
-              Costs you added don't change the tracked price or your alert.
+              {EXTRAS_NOTE}
             </small>
           )}
         </div>
