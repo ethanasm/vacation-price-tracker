@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { searchAirports } from "../../lib/airport-search";
 import { emptyTrip, tripPayload, tripProblem } from "../../lib/new-trip";
 import {
   arrived,
@@ -27,6 +28,12 @@ const route = (query: string) => {
 };
 const say = (query: string, today = TODAY) => previewOf(route(query), today, placeForAirport, () => "United");
 const fill = (query: string, today = TODAY) => formFromRoute(route(query), today, placeForAirport);
+
+it("keeps Western Sydney distinct from SYD in a Pinpoints link and typeahead", () => {
+  const trip = fill("origin=AKL&dest=WSI&nonstop=1");
+  expect(trip.destination).toBe("WSI");
+  expect(searchAirports("WSI")[0]?.code).toBe("WSI");
+});
 
 it("reads every link Pinpoints agreed to send, and writes it again", () => {
   for (const { query, draft } of contract.links) {

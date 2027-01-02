@@ -1491,6 +1491,12 @@ export const airports: Airport[] = [
     "country": "CN"
   },
   {
+    "code": "AXJ",
+    "name": "Amakusa Airport",
+    "city": "Amakusa",
+    "country": "JP"
+  },
+  {
     "code": "AXK",
     "name": "Ataq Airport",
     "city": "Ataq",
@@ -2631,6 +2637,12 @@ export const airports: Airport[] = [
     "country": "VN"
   },
   {
+    "code": "BMW",
+    "name": "Bordj Badji Mokhtar Airport",
+    "city": "Bordj Badji Mokhtar",
+    "country": "DZ"
+  },
+  {
     "code": "BNA",
     "name": "Nashville International Airport",
     "city": "Nashville",
@@ -3481,6 +3493,12 @@ export const airports: Airport[] = [
     "name": "Maya-Maya International Airport",
     "city": "Brazzaville",
     "country": "CG"
+  },
+  {
+    "code": "BZX",
+    "name": "Bazhong Enyang Airport",
+    "city": "Bazhong",
+    "country": "CN"
   },
   {
     "code": "BZY",
@@ -4785,6 +4803,12 @@ export const airports: Airport[] = [
     "country": "US"
   },
   {
+    "code": "CSW",
+    "name": "Cabo San Lucas International Airport",
+    "city": "Cabo San Lucas",
+    "country": "MX"
+  },
+  {
     "code": "CSX",
     "name": "Changsha Huanghua International Airport",
     "city": "Changsha (Changsha)",
@@ -5487,6 +5511,12 @@ export const airports: Airport[] = [
     "country": "AE"
   },
   {
+    "code": "DHH",
+    "name": "Barkol Dahe Airport",
+    "city": "Barkol",
+    "country": "CN"
+  },
+  {
     "code": "DHM",
     "name": "Kangra Airport",
     "city": "Kangra",
@@ -5605,6 +5635,12 @@ export const airports: Airport[] = [
     "name": "Daloa Airport",
     "city": null,
     "country": "CI"
+  },
+  {
+    "code": "DJT",
+    "name": "President Donald J. Trump International Airport",
+    "city": "West Palm Beach",
+    "country": "US"
   },
   {
     "code": "DKA",
@@ -6085,6 +6121,12 @@ export const airports: Airport[] = [
     "name": "Dysart Airport",
     "city": null,
     "country": "AU"
+  },
+  {
+    "code": "DYG",
+    "name": "Zhangjiajie Hehua International Airport",
+    "city": "Zhangjiajie (Yongding)",
+    "country": "CN"
   },
   {
     "code": "DYR",
@@ -9177,6 +9219,12 @@ export const airports: Airport[] = [
     "country": "US"
   },
   {
+    "code": "HNY",
+    "name": "Hengyang Nanyue Airport",
+    "city": "Hengyang",
+    "country": "CN"
+  },
+  {
     "code": "HOB",
     "name": "Lea County Regional Airport",
     "city": "Hobbs",
@@ -9625,6 +9673,12 @@ export const airports: Airport[] = [
     "name": "Merville-Calonne Airport",
     "city": "Merville, Nord",
     "country": "FR"
+  },
+  {
+    "code": "HZG",
+    "name": "Hanzhong Chenggu Airport",
+    "city": "Hanzhong (Chenggu)",
+    "country": "CN"
   },
   {
     "code": "HZH",
@@ -10725,6 +10779,12 @@ export const airports: Airport[] = [
     "country": "DJ"
   },
   {
+    "code": "JIC",
+    "name": "Jinchang Jinchuan Airport",
+    "city": "Jinchang",
+    "country": "CN"
+  },
+  {
     "code": "JIJ",
     "name": "Gerad Wilwal International Airport",
     "city": "Jijiga",
@@ -11791,6 +11851,12 @@ export const airports: Airport[] = [
     "name": "Ellison Onizuka Kona International Airport at Keāhole",
     "city": "Kailua-Kona",
     "country": "US"
+  },
+  {
+    "code": "KOE",
+    "name": "El Tari Airport",
+    "city": "Kupang",
+    "country": "ID"
   },
   {
     "code": "KOI",
@@ -15447,6 +15513,12 @@ export const airports: Airport[] = [
     "country": "TW"
   },
   {
+    "code": "MZH",
+    "name": "Amasya Merzifon Airport",
+    "city": "Amasya",
+    "country": "TR"
+  },
+  {
     "code": "MZI",
     "name": "Mopti Ambodédjo International Airport",
     "city": "Sévaré",
@@ -15577,6 +15649,12 @@ export const airports: Airport[] = [
     "name": "Rio Grande do Norte/São Gonçalo do Amarante–Governador Aluízio Alves International Airport",
     "city": "Natal",
     "country": "BR"
+  },
+  {
+    "code": "NAV",
+    "name": "Nevşehir Kapadokya Airport",
+    "city": "Nevşehir",
+    "country": "TR"
   },
   {
     "code": "NAW",
@@ -21705,6 +21783,12 @@ export const airports: Airport[] = [
     "country": "AT"
   },
   {
+    "code": "SZH",
+    "name": "Shuozhou Zirun Airport",
+    "city": "Shuozhou",
+    "country": "CN"
+  },
+  {
     "code": "SZJ",
     "name": "Siguanea Airport",
     "city": "Isla de la Juventud",
@@ -23829,6 +23913,12 @@ export const airports: Airport[] = [
     "country": "SD"
   },
   {
+    "code": "UYN",
+    "name": "Yulin Yuyang Airport",
+    "city": "Yulin",
+    "country": "CN"
+  },
+  {
     "code": "UZC",
     "name": "Ponikve Airport",
     "city": "Stapari",
@@ -23893,6 +23983,12 @@ export const airports: Airport[] = [
     "name": "Varna Airport",
     "city": "Varna",
     "country": "BG"
+  },
+  {
+    "code": "VAS",
+    "name": "Sivas Nuri Demirağ Airport",
+    "city": "Sivas",
+    "country": "TR"
   },
   {
     "code": "VAV",
@@ -24909,6 +25005,12 @@ export const airports: Airport[] = [
     "country": "GB"
   },
   {
+    "code": "WSI",
+    "name": "Western Sydney International (Nancy-Bird Walton) Airport",
+    "city": "Sydney",
+    "country": "AU"
+  },
+  {
     "code": "WST",
     "name": "Westerly State Airport",
     "city": "Westerly",
@@ -24931,6 +25033,12 @@ export const airports: Airport[] = [
     "name": "RAF Waddington",
     "city": "Lincoln, Lincolnshire",
     "country": "GB"
+  },
+  {
+    "code": "WUA",
+    "name": "Wuhai Airport",
+    "city": "Wuhai",
+    "country": "CN"
   },
   {
     "code": "WUH",
@@ -25692,6 +25800,12 @@ export const airports: Airport[] = [
     "code": "YIH",
     "name": "Yichang Sanxia Airport",
     "city": "Yichang (Xiaoting)",
+    "country": "CN"
+  },
+  {
+    "code": "YIN",
+    "name": "Ili Yining International Airport",
+    "city": "Ili (Yining / Ghulja)",
     "country": "CN"
   },
   {
