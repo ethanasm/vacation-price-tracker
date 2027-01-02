@@ -328,7 +328,7 @@ function Builder({
   const [form, setForm] = useState(opened.form);
   const { draft, ended = null } = opened;
   /** One press of See prices, its retries included. Another form is another one. */
-  const confirmation = useRef<string | null>(null);
+  const confirmation = useRef<{ of: NewTrip; key: string } | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sheet, setSheet] = useState<"leave" | { failed: string } | null>(null);
@@ -337,7 +337,6 @@ function Builder({
   const keep = (next: NewTrip) => {
     setForm(next);
     setShown(null);
-    confirmation.current = null;
     saveForm(
       userId,
       isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended } : null,
@@ -382,10 +381,11 @@ function Builder({
         }
       }
       if (!saved) {
-        confirmation.current ??= crypto.randomUUID();
+        if (confirmation.current?.of !== form)
+          confirmation.current = { of: form, key: crypto.randomUUID() };
         await api.drafts.create(
           { ...payload, source: "vpt", continues: draft?.trip_id ?? ended },
-          confirmation.current,
+          confirmation.current.key,
         );
       }
       saveForm(userId, null);

@@ -245,7 +245,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const [form, setForm] = React.useState(opened.form);
   const { draft, ended = null } = opened;
   /** One press of See prices, its retries included. Another form is another one. */
-  const confirmation = React.useRef<string | null>(null);
+  const confirmation = React.useRef<{ of: NewTrip; key: string } | null>(null);
   const [airline, setAirline] = React.useState('');
   const [more, setMore] = React.useState(false);
   const [shown, setShown] = React.useState<string | null>(null);
@@ -257,7 +257,6 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const keep = (next: NewTrip) => {
     setForm(next);
     setShown(null);
-    confirmation.current = null;
     void formStore.saveForm(userId, isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended } : null);
   };
   const set = (change: Partial<NewTrip>) => keep(editTrip(form, change, placeFor));
@@ -302,10 +301,11 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
         }
       }
       if (!saved) {
-        confirmation.current ??= makeIdempotencyKey();
+        if (confirmation.current?.of !== form)
+          confirmation.current = { of: form, key: makeIdempotencyKey() };
         await api.drafts.create(
           { ...payload, source: 'vpt', continues: draft?.trip_id ?? ended },
-          confirmation.current,
+          confirmation.current.key,
         );
       }
       await formStore.saveForm(userId, null);
