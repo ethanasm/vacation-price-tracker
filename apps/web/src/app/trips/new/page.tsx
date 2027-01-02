@@ -12,6 +12,8 @@ import {
 } from "../../../components/trip-form";
 import { FormProblems, focusFirstProblem, hasUnfinishedText } from "../../../components/trip-form/form-problems";
 import { useRevealHotelCity } from "../../../components/trip-form/hotel-prefs-section";
+import { readRoute } from "../../../lib/pinpoints";
+import { placeForAirport } from "../../../lib/trip-suggestions";
 import { stayDates } from "../../../components/trip-form/validation";
 import { useFeatures } from "../../../context/FeaturesContext";
 import { useTripForm } from "../../../lib/hooks/use-trip-form";
@@ -19,6 +21,7 @@ import { api, ApiError } from "../../../lib/api";
 import type { Location } from "../../../components/trip-form";
 import { logClientEvent, errorMessage } from "../../../lib/telemetry";
 import { NewTripPage } from "../../../components/journeys/new-trip-page";
+import { PinpointsStart } from "../../../components/journeys/pinpoints-start";
 import { SignBand } from "../../../components/shell/sign-band";
 import styles from "./page.module.css";
 
@@ -47,9 +50,11 @@ function ChosenForm(now: Readonly<{ journeysV2: boolean }>) {
   );
 }
 
-/** `?continue=1`: the form left in this browser. `?draft=1`: the trip being reviewed. */
+/** `?pinpoints=1`, or a link from there: its route. `?continue=1`: the form left in this browser. `?draft=1`: the trip being reviewed. */
 function NewTrip() {
   const query = useSearchParams();
+  const [linked] = useState(() => readRoute(new URLSearchParams(query.toString()), placeForAirport) !== null);
+  if (query.has("pinpoints") || (linked && query.has("from"))) return <PinpointsStart />;
   let mode: "new" | "continue" | "draft" = "new";
   if (query.has("continue")) mode = "continue";
   else if (query.has("draft")) mode = "draft";

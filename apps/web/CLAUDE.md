@@ -64,6 +64,12 @@ saving isn't shown when the hotel nights differ.
   the first screen, so it reads `journeys_v2` from `GET /v1/auth/options`, and shows the old one until that answers.
   Hooks both designs use: `use-checkout.ts`, `use-delete-account.ts`, `use-leave.ts`. Words about a plan are
   `lib/plan.ts` (`planStatus`, `planOffer`) on both clients.
+- **A route from Pinpoints** (same switch): `components/journeys/{pinpoints-trip,pinpoints-start}.tsx`, its words and the form
+  it fills in `lib/pinpoints.ts` (copied in mobile, tested against the API's `contract.json`), where it waits in
+  `lib/pinpoints-store.ts`. It waits in `sessionStorage`, never a cookie, for 30 minutes from its arrival, and `noteRoute`
+  takes it out of the address, so a reload doesn't start the time again. The first account that sees it owns it. Opening
+  the form uses it up; from then on the saved form's `arrival` carries the source and the end. Middleware passes only
+  `ROUTE_FIELDS` on to the landing page. There is no "Get the app" button until the app is in the App Store.
 
 ## Nx targets
 

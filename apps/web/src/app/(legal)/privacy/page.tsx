@@ -266,11 +266,12 @@ export default function PrivacyPage() {
         <li>
           <strong>Coming from Pinpoints.</strong> If a Pinpoints link brought you here, the browser
           tab remembers whether it was from the iPhone app until you close it, so we don&apos;t offer
-          a website subscription there.
+          a website subscription there. It can also keep the trip in the link, such as its airports and
+          month, until you use or discard it or close the tab. After 30 minutes it can&apos;t be used.
         </li>
         <li>
           <strong>Mobile app.</strong> Your sign-in session is kept in the phone&apos;s secure
-          storage.
+          storage, and so is a trip from a Pinpoints link until you use or discard it.
         </li>
       </ul>
       <p>

@@ -15,11 +15,13 @@ import { legalUrl } from '@/lib/legal';
 import { APPLE_SUBSCRIPTIONS_URL, offer, type Plan, planOffer } from '@/lib/plan';
 import { store } from '@/lib/store';
 import type { StoreOffer } from '@/lib/store-client';
+import { stillWaiting } from '@/lib/pinpoints';
 import { useTheme } from '@/lib/theme';
 import { useFreshPlanOnReturn } from '@/lib/use-app-return';
 import { closedText, ENDED, useBuy, useStoreOffer, useUnlock } from '@/components/use-purchase';
 import { Leave, LEAVE_TITLES, RESTORE_TITLES, RestoreResult, type RestoreProblem } from './account-sheets';
 import { Page, PageTitle } from './parts';
+import { useWaitingRoute } from './route-store';
 import { say } from './toast';
 
 const OVERLAP = 'Already paying for Pinpoints Pro? Manage it in Pinpoints Settings to avoid overlapping payments.';
@@ -85,6 +87,8 @@ export function PlanScreen(): React.JSX.Element {
     setWait(kind);
   };
   const userId = user?.id;
+  const route = useWaitingRoute();
+  const draftWaits = route !== null && !('ended' in stillWaiting(route, userId ?? null));
   const failedAt = plan.data?.payment_failed ? plan.data.store : null;
   const closed = plan.data ? closedText(plan.data) : null;
   const sells = plan.data !== undefined && closed === null && failedAt === null;
@@ -131,6 +135,7 @@ export function PlanScreen(): React.JSX.Element {
     );
   } else {
     words = planOffer(plan.data, now, { apple: true, trialDays: item.data?.trialDays ?? 0 });
+    if (!closed && draftWaits) words = { ...words, lead: 'Your draft will wait while you confirm access.' };
     if (closed) {
       box = (
         <>

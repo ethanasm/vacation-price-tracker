@@ -7,6 +7,8 @@ const React = require('react');
 const TestRenderer = require('react-test-renderer');
 
 const STUBS = {
+  'expo-router': require('./_expo-router-stub.cjs'),
+  'expo-status-bar': { StatusBar: () => null },
   'expo-secure-store': {
     getItemAsync: async () => null,
     setItemAsync: async () => undefined,

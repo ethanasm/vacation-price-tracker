@@ -52,13 +52,16 @@ import {
   tripProblem,
   windowSearch,
 } from "@/lib/new-trip";
+import { PINPOINTS_URL } from "@/lib/pinpoints";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
 import {
+  type Arrival,
   saveForm,
   savedForm,
 } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import styles from "./journeys.module.css";
+import { PinpointsEnded } from "./pinpoints-trip";
 
 const AIRLINES = Object.entries(AIRLINE_NAMES).sort(([, a], [, b]) =>
   a.localeCompare(b),
@@ -81,11 +84,14 @@ interface Opened {
   draft: TripDraft | null;
   /** The review this form was for, when that has ended: checked again, it keeps its picks. */
   ended?: string | null;
+  /** It began as a Pinpoints route, whose half hour is running. */
+  arrival?: Arrival | null;
 }
 
 type Start =
   | { kind: "loading" }
   | { kind: "failed"; why: string }
+  | { kind: "over"; arrival: Arrival }
   /** There is a trip left unfinished: continue it, or start another. */
   | { kind: "ask"; draft: TripDraft | null; form: NewTrip | null }
   | ({ kind: "open" } & Opened);
@@ -111,7 +117,15 @@ export function NewTripPage({
     setStart({ kind: "loading" });
     void (async () => {
       const today = localToday();
-      const kept = savedForm(userId, today);
+      let kept = savedForm(userId, today);
+      if (kept?.arrival && Date.now() >= kept.arrival.until) {
+        saveForm(userId, null);
+        if (mode === "continue") {
+          settle({ kind: "over", arrival: kept.arrival });
+          return;
+        }
+        kept = null;
+      }
       try {
         const draft = await api.drafts.current();
         if (mode === "new" && ((kept && isStarted(kept.form)) || draft)) {
@@ -125,6 +139,7 @@ export function NewTripPage({
             form: kept?.form ?? emptyTrip(today),
             draft: null,
             ended: kept?.draftId,
+            arrival: kept?.arrival,
           });
           return;
         }
@@ -137,7 +152,7 @@ export function NewTripPage({
       } catch (error) {
         // A form kept here doesn't need the server to be filled in.
         if (kept && mode === "continue" && !kept.draftId)
-          settle({ kind: "open", form: kept.form, draft: null });
+          settle({ kind: "open", form: kept.form, draft: null, arrival: kept.arrival });
         else settle({ kind: "failed", why: problemText(error) });
       }
     })();
@@ -160,6 +175,8 @@ export function NewTripPage({
         </button>
       </div>
     );
+  else if (start.kind === "over")
+    body = <Over arrival={start.arrival} />;
   else if (start.kind === "ask" && userId)
     body = (
       <ContinueAsk
@@ -179,11 +196,25 @@ export function NewTripPage({
     return <Builder key={attempt} userId={userId} opened={start} />;
   return (
     <BoardPage testId="new-trip" chatKey="vacation-tracker-new-chat-expanded">
-      <div className={shared.title}>
-        <h1 className={shared.name}>New trip</h1>
-      </div>
+      {start.kind !== "over" && (
+        <div className={shared.title}>
+          <h1 className={shared.name}>New trip</h1>
+        </div>
+      )}
       {body}
     </BoardPage>
+  );
+}
+
+/** The half hour of a Pinpoints route is over, or its trip was confirmed already. */
+function Over({ arrival }: Readonly<{ arrival: Arrival }>) {
+  const router = useRouter();
+  return (
+    <PinpointsEnded
+      ended={{ ended: true, back: arrival.back || PINPOINTS_URL }}
+      signedIn
+      onward={() => router.push("/trips")}
+    />
   );
 }
 
@@ -312,6 +343,10 @@ function Segments<Key extends string>({
   );
 }
 
+/** The server says that a Pinpoints route can't be used any more. */
+const isSpent = (error: unknown) =>
+  error instanceof ApiError && (error.status === 410 || Boolean(error.type?.endsWith("draft-confirmation-used")));
+
 const EXACT = [
   ["exact", "Exact dates"],
   ["window", "Flexible window"],
@@ -326,7 +361,8 @@ function Builder({
   const today = localToday();
   const latest = addDays(today, HORIZON_DAYS);
   const [form, setForm] = useState(opened.form);
-  const { draft, ended = null } = opened;
+  const { draft, ended = null, arrival = null } = opened;
+  const [over, setOver] = useState(false);
   /** One press of See prices, its retries included. Another form is another one. */
   const confirmation = useRef<{ of: NewTrip; key: string } | null>(null);
   const [shown, setShown] = useState<string | null>(null);
@@ -339,7 +375,7 @@ function Builder({
     setShown(null);
     saveForm(
       userId,
-      isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended } : null,
+      isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended, arrival } : null,
     );
   };
   const set = (change: Partial<NewTrip>) =>
@@ -384,7 +420,9 @@ function Builder({
         if (confirmation.current?.of !== form)
           confirmation.current = { of: form, key: crypto.randomUUID() };
         await api.drafts.create(
-          { ...payload, source: "vpt", continues: draft?.trip_id ?? ended },
+          arrival
+            ? { ...payload, source: arrival.source, expires_at: new Date(arrival.until).toISOString() }
+            : { ...payload, source: "vpt", continues: draft?.trip_id ?? ended },
           confirmation.current.key,
         );
       }
@@ -392,6 +430,11 @@ function Builder({
       router.push("/trips/review");
     } catch (error) {
       setSending(false);
+      if (arrival && isSpent(error)) {
+        saveForm(userId, null);
+        setOver(true);
+        return;
+      }
       if (error instanceof ApiError && error.status < 500)
         confirmation.current = null;
       setSheet({ failed: problemText(error) });
@@ -588,6 +631,12 @@ function Builder({
     ...AIRLINES,
   ];
 
+  if (over && arrival)
+    return (
+      <BoardPage testId="new-trip" chatKey="vacation-tracker-new-chat-expanded">
+        <Over arrival={arrival} />
+      </BoardPage>
+    );
   return (
     <BoardPage
       testId="new-trip"

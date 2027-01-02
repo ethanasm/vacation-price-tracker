@@ -23,6 +23,7 @@ import { configureNotificationHandler } from '@/lib/notifications';
 import { ThankYou } from '@/components/thank-you';
 import { restoreLook } from '@/components/journeys/appearance';
 import { formStore } from '@/components/journeys/form-store';
+import { routeStore } from '@/components/journeys/route-store';
 import { Toasts } from '@/components/journeys/toast';
 import { useFeatures } from '@/components/use-features';
 import { NotificationTapHandler, PushRegistrationProvider } from '@/components/push-registration';
@@ -34,7 +35,7 @@ export default function RootLayout(): React.JSX.Element | null {
   // Behind the splash screen, so a chosen look doesn't show as a change.
   const [dressed, setDressed] = React.useState(false);
   React.useEffect(() => {
-    void restoreLook().finally(() => setDressed(true));
+    void Promise.all([restoreLook(), routeStore.load()]).finally(() => setDressed(true));
   }, []);
 
   React.useEffect(() => {
@@ -123,6 +124,7 @@ function AuthGate(): React.JSX.Element {
     if (!signedOut) return;
     queryClient.clear();
     void formStore.forget();
+    void routeStore.forgetOwned();
     // The next account on this phone must not get this one's purchases.
     store?.setUser(null).catch(() => undefined);
   }, [signedOut, queryClient]);

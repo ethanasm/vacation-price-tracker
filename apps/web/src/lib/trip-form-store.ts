@@ -3,6 +3,8 @@
  * someone signs out. Only the account that wrote it gets it back. Never sent anywhere.
  */
 import { type NewTrip, readForm } from "./new-trip";
+import type { PinpointsSource } from "./pinpoints";
+import { forgetOwnedRoute } from "./pinpoints-store";
 
 const FORM = "vpt:new-trip";
 
@@ -28,6 +30,20 @@ export interface SavedForm {
   form: NewTrip;
   /** The draft on the server it changes, if it does. */
   draftId: string | null;
+  arrival?: Arrival | null;
+}
+
+/** For a form that began as a Pinpoints route: where from, when it ends (ms), and the way back. */
+export interface Arrival {
+  source: PinpointsSource;
+  until: number;
+  back: string;
+}
+
+function readArrival(saved: unknown): Arrival | null {
+  const { source, until, back } = (saved ?? {}) as Partial<Arrival>;
+  if ((source !== "pinpoints" && source !== "pinpoints_ios") || typeof until !== "number") return null;
+  return { source, until, back: back ?? "" };
 }
 
 export function savedForm(userId: string, today: string): SavedForm | null {
@@ -37,6 +53,7 @@ export function savedForm(userId: string, today: string): SavedForm | null {
   return {
     form,
     draftId: typeof saved?.draftId === "string" ? saved.draftId : null,
+    arrival: readArrival(saved?.arrival),
   };
 }
 
@@ -46,4 +63,5 @@ export function saveForm(userId: string, saved: SavedForm | null): void {
 
 export function forgetForms(): void {
   write(FORM, null);
+  forgetOwnedRoute();
 }

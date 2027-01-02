@@ -49,9 +49,12 @@ import {
 } from '@/lib/new-trip';
 import { logClientEvent } from '@/lib/telemetry';
 import { useTheme } from '@/lib/theme';
+import { PINPOINTS_URL } from '@/lib/pinpoints';
 import { todayIso } from '@/lib/trip-form';
+import type { Arrival } from '@/lib/trip-form-store';
 import { formStore } from './form-store';
 import { DarkCard, Kicker, Line, Lines, Notice, Page, PageTitle, Toggle, useSideBySide } from './parts';
+import { PinpointsEnded } from './pinpoints-trip';
 import { say } from './toast';
 
 const PARTY = numbers(1, 9);
@@ -82,11 +85,14 @@ interface Opened {
   draft: TripDraft | null;
   /** The review this form was for, when that has ended: checked again, it keeps its picks. */
   ended?: string | null;
+  /** It began as a Pinpoints route, whose half hour is running. */
+  arrival?: Arrival | null;
 }
 
 type Start =
   | { kind: 'loading' }
   | { kind: 'failed'; why: string }
+  | { kind: 'over'; arrival: Arrival }
   /** There is a trip left unfinished: continue it, or start another. */
   | { kind: 'ask'; draft: TripDraft | null; form: NewTrip | null }
   | ({ kind: 'open' } & Opened);
@@ -111,7 +117,15 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
     const settle = (next: Start) => !stopped && setStart(next);
     void (async () => {
       const today = todayIso();
-      const kept = await formStore.savedForm(userId, today);
+      let kept = await formStore.savedForm(userId, today);
+      if (kept?.arrival && Date.now() >= kept.arrival.until) {
+        await formStore.saveForm(userId, null);
+        if (mode === 'continue') {
+          settle({ kind: 'over', arrival: kept.arrival });
+          return;
+        }
+        kept = null;
+      }
       try {
         const draft = await api.drafts.current();
         if (mode === 'new' && ((kept && isStarted(kept.form)) || draft)) {
@@ -120,7 +134,7 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
         }
         const edits = kept !== null && kept.draftId === (draft?.trip_id ?? null);
         if (!draft || (kept && !edits && mode === 'continue')) {
-          settle({ kind: 'open', form: kept?.form ?? emptyTrip(today), draft: null, ended: kept?.draftId });
+          settle({ kind: 'open', form: kept?.form ?? emptyTrip(today), draft: null, ended: kept?.draftId, arrival: kept?.arrival });
           return;
         }
         const { trip } = await api.getTrip(draft.trip_id);
@@ -128,7 +142,7 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
       } catch (error) {
         // A form kept here doesn't need the server to be filled in.
         if (kept && mode === 'continue' && !kept.draftId)
-          settle({ kind: 'open', form: kept.form, draft: null });
+          settle({ kind: 'open', form: kept.form, draft: null, arrival: kept.arrival });
         else settle({ kind: 'failed', why: problemText(error) });
       }
     })();
@@ -143,6 +157,7 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
   };
 
   if (start.kind === 'open' && userId) return <Builder userId={userId} opened={start} />;
+  if (start.kind === 'over') return <Over arrival={start.arrival} />;
   return (
     <Page testID="new-trip">
       <PageTitle>New trip</PageTitle>
@@ -165,6 +180,20 @@ export function NewTripScreen({ mode }: { mode: FormMode }): React.JSX.Element {
     </Page>
   );
 }
+
+/** The half hour of a Pinpoints route is over, or its trip was confirmed already. */
+function Over({ arrival }: { arrival: Arrival }): React.JSX.Element {
+  const router = useRouter();
+  return (
+    <Page testID="new-trip">
+      <PinpointsEnded ended={{ ended: true, back: arrival.back || PINPOINTS_URL }} signedIn onward={() => router.dismissTo('/')} />
+    </Page>
+  );
+}
+
+/** The server says that a Pinpoints route can't be used any more. */
+const isSpent = (error: unknown) =>
+  error instanceof ApiError && (error.status === 410 || Boolean(error.type?.endsWith('draft-confirmation-used')));
 
 /** "Continue your draft?" One trip is filled in or reviewed at a time. */
 function ContinueAsk({
@@ -243,7 +272,8 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const today = todayIso();
   const latest = addDays(today, HORIZON_DAYS);
   const [form, setForm] = React.useState(opened.form);
-  const { draft, ended = null } = opened;
+  const { draft, ended = null, arrival = null } = opened;
+  const [spent, setSpent] = React.useState(false);
   /** One press of See prices, its retries included. Another form is another one. */
   const confirmation = React.useRef<{ of: NewTrip; key: string } | null>(null);
   const [airline, setAirline] = React.useState('');
@@ -257,7 +287,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   const keep = (next: NewTrip) => {
     setForm(next);
     setShown(null);
-    void formStore.saveForm(userId, isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended } : null);
+    void formStore.saveForm(userId, isStarted(next) ? { form: next, draftId: draft?.trip_id ?? ended, arrival } : null);
   };
   const set = (change: Partial<NewTrip>) => keep(editTrip(form, change, placeFor));
   const window = form.kind === 'round_trip' && form.flexible && compareWeeks;
@@ -304,7 +334,9 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
         if (confirmation.current?.of !== form)
           confirmation.current = { of: form, key: makeIdempotencyKey() };
         await api.drafts.create(
-          { ...payload, source: 'vpt', continues: draft?.trip_id ?? ended },
+          arrival
+            ? { ...payload, source: arrival.source, expires_at: new Date(arrival.until).toISOString() }
+            : { ...payload, source: 'vpt', continues: draft?.trip_id ?? ended },
           confirmation.current.key,
         );
       }
@@ -312,6 +344,11 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
       router.dismissTo('/trip/review');
     } catch (error) {
       setSending(false);
+      if (arrival && isSpent(error)) {
+        await formStore.saveForm(userId, null);
+        setSpent(true);
+        return;
+      }
       if (error instanceof ApiError && error.status < 500) confirmation.current = null;
       setSheet({ asked: { name: 'failed', why: problemText(error) }, open: true });
       logClientEvent('draft.save.failed', {
@@ -656,6 +693,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
   ) : null;
 
   const asked = sheet?.asked;
+  if (spent && arrival) return <Over arrival={arrival} />;
   return (
     <Page
       testID="new-trip"

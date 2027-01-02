@@ -17,6 +17,8 @@ const call = (name, run) => async (key, value) => {
   return run(key, value);
 };
 const STUBS = {
+  'expo-router': require('./_expo-router-stub.cjs'),
+  'expo-status-bar': { StatusBar: () => null },
   'expo-secure-store': {
     getItemAsync: call('get', (k) => storage.get(k) ?? null),
     setItemAsync: call('set', (k, v) => void storage.set(k, v)),

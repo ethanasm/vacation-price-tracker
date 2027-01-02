@@ -467,8 +467,9 @@ describe("Auth Middleware", () => {
 
 describe("where someone came from", () => {
   it.each([
-    ["/trips/new?from=pinpoints_ios&origin=SFO", "http://localhost:3000/?from=pinpoints_ios"],
-    ["/trips/new?from=pinpoints&origin=SFO", "http://localhost:3000/?from=pinpoints"],
+    ["/trips/new?from=pinpoints_ios&origin=SFO", "http://localhost:3000/?from=pinpoints_ios&origin=SFO"],
+    ["/trips/new?from=pinpoints&origin=SFO", "http://localhost:3000/?from=pinpoints&origin=SFO"],
+    ["/trips/new?from=pinpoints&origin=SFO&dest=LIS&token=x", "http://localhost:3000/?from=pinpoints&origin=SFO&dest=LIS"],
     ["/trips/settings?from=billing", "http://localhost:3000/"],
   ])("goes with a signed-out visitor to the landing page: %s", async (link, landing) => {
     mockRedirect.mockClear();

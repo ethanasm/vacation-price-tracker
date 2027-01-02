@@ -22,14 +22,20 @@ export function ProviderMark({ provider }: Readonly<{ provider: SignInProvider }
 export function ProviderButton({
   provider,
   className,
+  onPress,
   children,
 }: Readonly<{
   provider: SignInProvider;
   className?: string;
+  /** Before leaving. */
+  onPress?: () => void;
   children: ReactNode;
 }>) {
   return (
-    <Button variant="outline" className={className} onClick={() => redirectTo(signInUrl(provider))}>
+    <Button variant="outline" className={className} onClick={() => {
+        onPress?.();
+        redirectTo(signInUrl(provider));
+      }}>
       <ProviderMark provider={provider} />
       {children}
     </Button>

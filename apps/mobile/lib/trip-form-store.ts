@@ -4,6 +4,7 @@
  * Twin of apps/web/src/lib/trip-form-store.ts; the storage is handed in.
  */
 import { type NewTrip, readForm } from './new-trip';
+import type { PinpointsSource } from './pinpoints';
 
 export interface TextStorage {
   read(key: string): Promise<string | null>;
@@ -15,6 +16,20 @@ export interface SavedForm {
   form: NewTrip;
   /** The draft on the server it changes, if it does. */
   draftId: string | null;
+  arrival?: Arrival | null;
+}
+
+/** For a form that began as a Pinpoints route: where from, when it ends (ms), and the way back. */
+export interface Arrival {
+  source: PinpointsSource;
+  until: number;
+  back: string;
+}
+
+function readArrival(saved: unknown): Arrival | null {
+  const { source, until, back } = (saved ?? {}) as Partial<Arrival>;
+  if ((source !== 'pinpoints' && source !== 'pinpoints_ios') || typeof until !== 'number') return null;
+  return { source, until, back: back ?? '' };
 }
 
 const FORM = 'vpt.new-trip';
@@ -48,7 +63,9 @@ export function createTripFormStore(storage: TextStorage): TripFormStore {
     async savedForm(userId, today) {
       const saved = await read(FORM, userId);
       const form = readForm(JSON.stringify(saved?.form ?? null), today);
-      return form && { form, draftId: typeof saved?.draftId === 'string' ? saved.draftId : null };
+      if (!form) return null;
+      const draftId = typeof saved?.draftId === 'string' ? saved.draftId : null;
+      return { form, draftId, arrival: readArrival(saved?.arrival) };
     },
     saveForm: (userId, saved) => write(FORM, saved && { user: userId, ...saved }),
     forget: () => write(FORM, null),

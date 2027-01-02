@@ -9,6 +9,12 @@ const FROM_IPHONE = "pinpoints_ios";
 /** Our own links use `from` too (`from=billing`), and say nothing about where someone came from. */
 const SOURCES = new Set([FROM_IPHONE, "pinpoints"]);
 
+/** What else a Pinpoints link may say: the route it was made from. `lib/pinpoints.ts` reads it. */
+export const ROUTE_FIELDS = [
+  "type", "origin", "dest", "nonstop", "airline", "alliance", "month", "name",
+  "hotel_city", "hotel_name", "hotel_program", "return_to",
+] as const; // prettier-ignore
+
 /** What this page load said, the newest word there is. All there is in a browser that refuses storage. */
 let noted: string | null = null;
 

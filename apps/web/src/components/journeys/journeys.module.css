@@ -925,3 +925,75 @@
     margin-top: 28px;
   }
 }
+
+/* ---------- a route from Pinpoints ---------- */
+
+.cardLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wf-board-sign);
+  font-size: 0.95rem;
+  font-weight: 720;
+}
+
+/* The list of airports opens under the box. */
+.originForm {
+  align-content: start;
+  min-height: min(400px, 56vh);
+}
+
+.carried p {
+  margin: 12px 0;
+  line-height: 1.45;
+}
+
+.onward {
+  margin-top: 20px;
+}
+
+.onward .agree {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+}
+
+.providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.2rem), 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.providers .provider {
+  min-width: 0;
+  min-height: 52px;
+  padding-inline: 6px;
+  border-radius: 9px;
+  background: var(--wf-paper);
+  color: var(--wf-sign-ink);
+  gap: 7px;
+  font-size: clamp(0.78rem, 3.5vw, 0.92rem);
+  font-weight: 750;
+  white-space: normal;
+}
+
+.handoff {
+  max-width: 530px;
+}
+
+.handoff h1 {
+  outline: 0;
+}
+
+.handoff > .textLink {
+  margin-top: 6px;
+}
+
+.wrong {
+  margin: 8px 0;
+  font-weight: 760;
+}

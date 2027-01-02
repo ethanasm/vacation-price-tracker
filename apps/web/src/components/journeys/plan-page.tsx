@@ -12,6 +12,8 @@ import { useCheckAgain, useCheckout } from "@/hooks/use-checkout";
 import { usePlan } from "@/hooks/use-plan";
 import { APPLE_SUBSCRIPTIONS_URL, notSold, offer, type Plan, planOffer, STRIPE_FIX } from "@/lib/plan";
 import styles from "./journeys.module.css";
+import { useWaitingRoute } from "@/lib/pinpoints-store";
+import { stillWaiting } from "@/lib/pinpoints";
 import { LeaveSheet } from "./leave-sheet";
 
 const YELLOW = `${compare.yellow} ${compare.fill}`;
@@ -24,6 +26,8 @@ export function PlanPage() {
   const { plan, failed, reload } = usePlan();
   const { checking, checkAgain } = useCheckAgain(plan);
   const [leaving, setLeaving] = useState(false);
+  const route = useWaitingRoute();
+  const draftWaits = route !== null && !("ended" in stillWaiting(route, user?.id ?? null));
 
   const again = (
     <button type="button" className={BORDER} aria-disabled={checking || undefined} onClick={() => !checking && void checkAgain()}>
@@ -35,6 +39,7 @@ export function PlanPage() {
   if (plan) {
     const problem = trouble(plan);
     words = problem ?? planOffer(plan, Date.now());
+    if (!problem && draftWaits) words = { ...words, lead: "Your draft will wait while you confirm access." };
     box = problem ? (
       <>
         {problem.action}

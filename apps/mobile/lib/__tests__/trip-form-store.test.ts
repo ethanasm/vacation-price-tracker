@@ -19,7 +19,10 @@ const form = { ...emptyTrip(TODAY), destination: 'MUC' };
 it('gives the form back only to the account that wrote it', async () => {
   const { store } = phone();
   await store.saveForm('u1', { form, draftId: 'd1' });
-  assert.deepEqual(await store.savedForm('u1', TODAY), { form, draftId: 'd1' });
+  assert.deepEqual(await store.savedForm('u1', TODAY), { form, draftId: 'd1', arrival: null });
+  const arrival = { source: 'pinpoints' as const, until: 5, back: 'https://pinpoints.ethanasm.me' };
+  await store.saveForm('u1', { form, draftId: null, arrival });
+  assert.deepEqual((await store.savedForm('u1', TODAY))?.arrival, arrival);
   assert.equal(await store.savedForm('u2', TODAY), null);
   await store.saveForm('u1', { form, draftId: null });
   assert.equal((await store.savedForm('u1', TODAY))?.draftId, null);

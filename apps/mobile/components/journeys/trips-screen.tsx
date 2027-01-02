@@ -34,7 +34,7 @@ import {
 import { refreshErrorCopy } from '@/lib/limits';
 import { isStarted, pauseProblem } from '@/lib/new-trip';
 import { formatMoney, nothingLeftToTrack } from '@/lib/purchases';
-import { PINPOINTS_URL } from '@/lib/pinpoints';
+import { PINPOINTS_URL, previewOf, stillWaiting } from '@/lib/pinpoints';
 import { useTheme } from '@/lib/theme';
 import { alertFollows, trackingOf } from '@/lib/trip-board';
 import { todayIso } from '@/lib/trip-form';
@@ -51,6 +51,7 @@ import {
 import { AlertsForm } from './alerts-form';
 import { Capacity } from './capacity';
 import { formStore } from './form-store';
+import { useWaitingRoute } from './route-store';
 import { Notice, Page, PageTitle } from './parts';
 import { say } from './toast';
 
@@ -97,8 +98,22 @@ export function TripsHome(): React.JSX.Element {
   const insights = useQuery({ queryKey: INSIGHTS_KEY, queryFn: () => api.getInsights(), enabled: trips.length > 0 }).data;
   const plan = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan(), enabled }).data ?? null;
 
+  const held = useWaitingRoute();
+  const route = held && userId ? stillWaiting(held, userId) : null;
+  const waits = route && !('ended' in route) ? route : null;
+  // Reviewed before signing in: its form is next.
+  const accepted = held?.stage === 'accepted' && enabled;
+  // Not before it is known whether the account has a plan: without one, the route waits behind the plan page.
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api.getMe(), enabled: accepted }).data;
+  const open = accepted && me?.locked === false;
+  React.useEffect(() => {
+    if (open) router.push('/trip/new?pinpoints=1');
+  }, [open, router]);
+
   /** Where the form left on this phone goes, or null without one. */
   const [local, setLocal] = React.useState<string | null>(null);
+  /** It began as a Pinpoints route. */
+  const [fromPinpoints, setFromPinpoints] = React.useState(false);
   useFocusEffect(
     React.useCallback(() => {
       if (!userId) return;
@@ -107,6 +122,7 @@ export function TripsHome(): React.JSX.Element {
       void formStore.savedForm(userId, todayIso()).then((kept) => {
         if (!here) return;
         const form = kept && isStarted(kept.form) ? kept.form : null;
+        setFromPinpoints(Boolean(kept?.arrival));
         setLocal(form && (form.kind === 'multi_city' ? (form.flights[0]?.destination ?? '') : form.destination));
       });
       return () => {
@@ -316,11 +332,20 @@ export function TripsHome(): React.JSX.Element {
             onPress={() => router.push('/trip/compare')}
           />
         ) : null}
+        {waits && !accepted ? (
+          <RowLink
+            testID="continue-route-row"
+            icon={Pencil}
+            title="Continue your Pinpoints draft"
+            about={previewOf(waits.route, todayIso(), placeFor, String).title}
+            onPress={() => router.push('/trip/new?pinpoints=1')}
+          />
+        ) : null}
         {loaded && continues ? (
           <RowLink
             testID="continue-draft-row"
             icon={Pencil}
-            title={`Continue your ${draft && local === null && draft.source !== 'vpt' ? 'Pinpoints ' : ''}draft`}
+            title={`Continue your ${(local === null ? draft && draft.source !== 'vpt' : fromPinpoints) ? 'Pinpoints ' : ''}draft`}
             about={
               local !== null
                 ? local

@@ -7,6 +7,7 @@ import { useFeatures } from "../../context/FeaturesContext";
 import { usePageRestored } from "../../hooks/use-page-restored";
 import { noteArrival } from "../../lib/arrival";
 import { leaveApp } from "../../lib/navigation";
+import { noteRoute } from "../../lib/pinpoints-store";
 import { SubscribeScreen } from "../../components/billing/subscribe-screen";
 import { PlanPage } from "../../components/journeys/plan-page";
 import { ThankYou } from "../../components/billing/thank-you";
@@ -25,6 +26,10 @@ export default function DashboardLayout({
   const pathname = usePathname();
   // Before the plan is read, so no offer shows first.
   useEffect(noteArrival, []);
+  // Here too: an account with no plan doesn't get the New trip page, and its route waits.
+  useEffect(() => {
+    if (journeysV2 && pathname === "/trips/new") noteRoute();
+  }, [journeysV2, pathname]);
 
   // Middleware redirects visitors with no live session, but it only inspects
   // the cookies — a refresh token the server has revoked (rotated elsewhere,
