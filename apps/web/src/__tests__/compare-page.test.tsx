@@ -1,11 +1,14 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import NearbyDatesPage from "@/app/trips/[tripId]/nearby/page";
+import BestWeekPage from "@/app/trips/compare/page";
 import { CompareGate } from "@/components/compare/compare-gate";
 import { POLL_MS } from "@/lib/compare";
 
@@ -268,6 +271,20 @@ describe("the Best Week Finder", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/trips/t7"));
   });
 
+  it("closes each sheet and leaves the comparison as it was", async () => {
+    calls.track.mockRejectedValue(
+      new ApiError(409, "Full", "Full.", undefined, { pausingHelps: true }),
+    );
+    await open();
+    for (const name of ["Edit search", "Price details", "How it works", "Track Sep 12–20"]) {
+      await press(name);
+      await press("Close", await screen.findByRole("dialog"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    expect(card()).toHaveTextContent("Sep 12–20");
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("says why other dates couldn't be saved", async () => {
     calls.track.mockRejectedValue(
       new ApiError(
@@ -346,6 +363,95 @@ describe("the Best Week Finder", () => {
     );
   });
 
+  it("sends every choice in the form, and keeps the days when dates turn exact", async () => {
+    calls.start.mockRejectedValue(new ApiError(409, "Busy", "You're already comparing dates."));
+    await open();
+    await press("Edit search");
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change("Last departure", "2027-09-20");
+    change("Nights away", "9");
+    change("Adults", "3");
+    change("Hotel", "sample");
+    change("Hotel city", "Dachau");
+    change("Rooms", "2");
+    change("Cabin", "business");
+    change("Stops", "nonstop");
+    fireEvent.click(screen.getByLabelText("Include basic fares"));
+    fireEvent.click(screen.getByLabelText("Include travel agencies"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Compare dates" })).toBeEnabled(),
+    );
+    await press("Compare dates");
+    expect(calls.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        last_day: "2027-09-20",
+        nights: 9,
+        adults: 3,
+        // No name or token: it is a sample of the city's hotels now.
+        hotel: { city: "Dachau", rooms: 2, adults_per_room: 2 },
+        flight_prefs: expect.objectContaining({
+          cabin: "business",
+          stops_mode: "nonstop",
+          include_basic_fares: true,
+          include_agency_fares: true,
+        }),
+      }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("already comparing");
+    await press("Exact dates");
+    expect(screen.getByLabelText("Depart")).toHaveValue("2027-09-11");
+    expect(screen.getByLabelText("Return")).toHaveValue("2027-09-20");
+    change("Hotel", "off");
+    expect(screen.queryByLabelText("Rooms")).toBeNull();
+  });
+
+  it("leaves a named hotel behind when the city changes", async () => {
+    await open();
+    await press("Edit search");
+    expect(screen.getByLabelText("Hotel")).toHaveDisplayValue("Hof");
+    fireEvent.change(screen.getByLabelText("To"), { target: { value: "VIE" } });
+    fireEvent.blur(screen.getByLabelText("To"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Hotel")).toHaveDisplayValue("Sample up to 3 hotels"),
+    );
+  });
+
+  it("offers another try when what a search uses can't be read", async () => {
+    calls.cost.mockRejectedValueOnce(new TypeError("down"));
+    await open();
+    await press("Edit search");
+    await waitFor(() =>
+      expect(screen.getByTestId("compare-cost")).toHaveTextContent("Check your connection"),
+    );
+    await press("Try again");
+    await waitFor(() =>
+      expect(screen.getByTestId("compare-cost")).toHaveTextContent("Uses 1 comparison"),
+    );
+  });
+
+  it("turns the calendar a month at a time, and back to the picked day's month", async () => {
+    const two = made();
+    two.result.days.push({
+      depart: "2027-10-02",
+      back: "2027-10-10",
+      total: "3000",
+      status: "estimated",
+    });
+    calls.newest.mockResolvedValue(two);
+    await open();
+    await press("Departure calendar");
+    expect(screen.getByRole("button", { name: "Departure calendar" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await press("Next month");
+    expect(screen.getByText("October 2027")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
+    await press("Previous month");
+    expect(screen.getByText("September 2027")).toBeInTheDocument();
+  });
+
   it("starts with the question when there is no comparison", async () => {
     calls.newest.mockResolvedValue(null);
     await open();
@@ -393,9 +499,35 @@ describe("while it runs", () => {
     await wait(POLL_MS * 10);
     expect(calls.get).toHaveBeenCalledTimes(asked);
   });
+
+  it("says so when its day ends while it is watched", async () => {
+    calls.newest.mockResolvedValue(
+      made({ status: "running" }, [week("2027-09-12", null, "checking")]),
+    );
+    calls.get.mockRejectedValue(
+      new ApiError(404, "Gone", "This comparison isn't here any more."),
+    );
+    await open();
+    await wait(POLL_MS * 2);
+    expect(screen.getByRole("alert")).toHaveTextContent("isn't here any more");
+  });
 });
 
 describe("Nearby dates", () => {
+  it("has its own address, and so has the Best Week Finder", async () => {
+    await act(async () => {
+      render(await NearbyDatesPage({ params: Promise.resolve({ tripId: "t1" }) }));
+    });
+    expect(calls.nearby).toHaveBeenCalledWith("t1");
+    cleanup();
+    calls.nearby.mockClear();
+    await act(async () => {
+      render(<BestWeekPage />);
+    });
+    expect(calls.nearby).not.toHaveBeenCalled();
+    expect(card()).toBeInTheDocument();
+  });
+
   it("compares with the trip's own price and leaves its days alone", async () => {
     await open("t1");
     expect(screen.getByRole("link", { name: "Original trip" })).toHaveAttribute(
