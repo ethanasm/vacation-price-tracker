@@ -152,7 +152,7 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: "disabled" });
 }
 
-/** The scripted reply quotes these, so a change in the demo's prices stops the run. */
+/** The scripted reply quotes these totals and gaps, so a change in them stops the run. Its other claims aren't checked. */
 async function checkQuotedPrices(context: BrowserContext) {
   const response = await context.request.get(`${API_URL}/v1/insights`);
   expect(response.ok()).toBe(true);

@@ -9,7 +9,7 @@ Track the flights and hotels for a trip you're planning and find out when the to
 ## What it does
 
 - **Track a whole trip.** Flights, a hotel, or both, priced as one total. Flights can be one-way, round trip or multi-city.
-- **Review prices before you track.** A new trip is priced first, so you can compare flights and hotels and pick yours before you save it.
+- **Review prices before you track.** A trip you set up in the New trip form is priced first, so you can compare flights and hotels and pick yours before you save it.
 - **See whether today is a good day.** Each trip shows its total, the change since the day before, the 30-day low, the typical price and a chart of its history.
 - **Pick your flights and hotel.** Choose a flight for each leg and see the price history of exactly those flights.
 - **Get alerted.** A daily email digest and iOS push when a trip drops below your target.
@@ -205,9 +205,9 @@ See [`apps/worker/CLAUDE.md`](apps/worker/CLAUDE.md) for details.
    - API Docs: `https://localhost:8000/docs`
    - Temporal UI: `http://localhost:8080`
 
-9. **Turn on the current screens and alerts:** a new database starts with both switched off. List your address in `ADMIN_EMAILS`, then open Settings in the app and turn on:
+9. **Turn on the current screens and alerts:** a new database starts with both switched off. List your address in `ADMIN_EMAILS` in `.env` and restart the API. Then open Settings in the app and, under Admin, turn on (Settings shows the names without underscores):
    - `trip_detail_v2`, `journeys_v2`, `trip_receipt` and `hotel_cancellation_reminders` for the screens shown above
-   - `email_notifications` or `push_notifications` for alerts. Email also needs `RESEND_API_KEY`; without it, sends are only logged.
+   - `email_notifications` or `push_notifications` for alerts. Email also needs `RESEND_API_KEY` in `.env` and a worker restart; without it, sends are only logged.
 
 ## Development
 
