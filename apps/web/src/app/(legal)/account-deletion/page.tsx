@@ -70,8 +70,12 @@ export default function AccountDeletionPage() {
         </li>
         <li>
           <strong>Your trips.</strong> Every trip, with its flight and hotel preferences, price
-          targets, removed offers, purchases you marked as bought, and hotel cancellation deadlines
-          with their reminders.
+          targets, removed offers, purchases you marked as bought, costs you added, and hotel
+          cancellation deadlines with their reminders. A trip you priced but didn&apos;t track goes too.
+        </li>
+        <li>
+          <strong>Date comparisons.</strong> What you searched for, the prices found, and the record
+          that you made one.
         </li>
         <li>
           <strong>Price history.</strong> Every price and search result saved for your trips.
@@ -141,7 +145,8 @@ export default function AccountDeletionPage() {
         </li>
       </ul>
       <p>
-        Nothing else is kept. The <Link href="/privacy">privacy policy</Link> describes everything
+        A new trip you left unfinished in another browser or phone stays on that device until you
+        sign out there. We never had it. Nothing else is kept. The <Link href="/privacy">privacy policy</Link> describes everything
         the service collects.
       </p>
 
