@@ -233,6 +233,22 @@ describe('the plan page', () => {
     assert.ok(!screen.host('purchase-turned-down'));
   });
 
+  it('hears of the purchase in a restore that began before it', async () => {
+    for (const outcome of ['pending', 'bought']) {
+      item.buy = note('buy', () => outcome);
+      let answer;
+      shop.store.restore = () => new Promise((resolve) => (answer = resolve));
+      const screen = await page();
+      await TestRenderer.act(async () => void screen.host('subscribe-restore').props.onPress());
+      await TestRenderer.act(async () => void screen.host('subscribe-buy').props.onPress());
+      await pause(60);
+      answer();
+      await pause(60);
+      assert.doesNotMatch(screen.all(), /No purchases found/);
+      assert.match(screen.all(), outcome === 'pending' ? /Purchase pending/ : /Your purchase went through/);
+    }
+  });
+
   it('says a purchase went through before the server has heard of it', async () => {
     const screen = await page();
     await screen.tap('subscribe-buy');

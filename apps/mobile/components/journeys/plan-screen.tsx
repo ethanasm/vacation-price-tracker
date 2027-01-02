@@ -64,11 +64,17 @@ export function PlanScreen(): React.JSX.Element {
   };
   // Until this screen goes, a purchase Apple may have taken can't be made twice.
   const [waiting, setWaiting] = React.useState<Waiting | null>(null);
+  /** The same, for a restore that began before the purchase and ends after it. */
+  const waitingNow = React.useRef<Waiting | null>(null);
+  const setWait = (kind: Waiting | null) => {
+    waitingNow.current = kind;
+    setWaiting(kind);
+  };
   const restore = useMutation({
     mutationFn: unlocking.restore,
     onSuccess: (found) => {
       if (found) setSheet((was) => ({ ...was, open: false }));
-      else if (waiting) show(waiting);
+      else if (waitingNow.current) show(waitingNow.current);
       else show(plan.data?.payment_failed ? 'unpaid' : 'none');
     },
     onError: () => show('failed'),
@@ -76,7 +82,7 @@ export function PlanScreen(): React.JSX.Element {
   /** What was checked before this purchase says nothing about it. */
   const wait = (kind: Waiting) => {
     restore.reset();
-    setWaiting(kind);
+    setWait(kind);
   };
   const userId = user?.id;
   const failedAt = plan.data?.payment_failed ? plan.data.store : null;
@@ -201,7 +207,7 @@ export function PlanScreen(): React.JSX.Element {
           <View style={styles.choices}>
             <Note>
               {nothingYet
-                ? 'We checked, and there is still nothing from Apple. Don’t buy it again. Look again later.'
+                ? `We checked, and there is still nothing from Apple. Don’t buy it again${sheet.kind === 'pending' ? ' unless it was declined' : ''}. Look again later.`
                 : WAITING[sheet.kind]}
             </Note>
             <Save
@@ -217,7 +223,7 @@ export function PlanScreen(): React.JSX.Element {
                 testID="purchase-turned-down"
                 size={16}
                 onPress={() => {
-                  setWaiting(null);
+                  setWait(null);
                   close();
                 }}
               />
