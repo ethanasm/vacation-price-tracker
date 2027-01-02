@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowLeft,
   Calendar,
   ChevronDown,
   Clock,
@@ -57,6 +58,7 @@ import {
   typicalOf,
   watchedSide,
 } from "@/lib/trip-board";
+import { wayBackFrom } from "@/lib/way-back";
 import { BoardBand, BoardTabs } from "./board-band";
 import { BoughtGroup, MarkBoughtLink } from "./bought-group";
 import { FlightPicker, HotelPicker } from "./compare-picker";
@@ -205,6 +207,8 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
   const comparison = useComparison();
   const opener = useRef("trip-title");
   const closeSheet = () => setSheet(null);
+  const [pinpoints, setPinpoints] = useState<string | null>(null);
+  useEffect(() => setPinpoints(wayBackFrom(trip.id)), [trip.id]);
 
   const legs = trip.legs ?? [];
   const tickets = sides.trackFlights ? (trip.tickets ?? []) : [];
@@ -307,6 +311,14 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
         Compare nearby dates
       </Link>
     );
+
+  /** A trip that began there. The website is another app, so it is an ordinary link. */
+  const toPinpoints = pinpoints && (
+    <a href={pinpoints} className={`${styles.nearby} ${styles.toPinpoints}`}>
+      <ArrowLeft size={17} aria-hidden="true" />
+      Return to Pinpoints
+    </a>
+  );
 
   const openSides = PURCHASE_KINDS.filter((kind) =>
     kind === "flight" ? sides.trackFlights : sides.trackHotels,
@@ -424,7 +436,12 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
           </div>
         </div>
 
-        {props.instead ?? (
+        {props.instead ? (
+          <>
+            {props.instead}
+            {toPinpoints}
+          </>
+        ) : (
           <div className={styles.columns}>
             <div className={styles.notices}>
               {(trip.status === "error" || trip.status === "expired") && (
@@ -455,34 +472,37 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                 <div className={styles.notice}>{props.splitNote}</div>
               )}
             </div>
-            {props.allBought ? (
-              <PaidBoard
-                paid={formatMoney(paidTotal(trip.purchases ?? []))}
-                people={people}
-                costs={costs}
-              />
-            ) : (
-              <PriceBoard
-                covers={covers}
-                tracking={tracking}
-                total={prices.total}
-                cents={cents.total}
-                old={old}
-                message={message}
-                move={old ? null : priceMove(prices.total, before?.value)}
-                since={since}
-                points={points}
-                typical={typical}
-                target={props.target}
-                alertText={
-                  remainingAlert(trip, tracking) ??
-                  alertStatus(trip.alert, held, tracking)
-                }
-                costs={costs}
-                costsNote={trip.receipt?.extra_costs?.length ? EXTRAS_NOTE : null}
-                onEditAlert={() => openSheet("alert", "open-alert")}
-              />
-            )}
+            <div>
+              {props.allBought ? (
+                <PaidBoard
+                  paid={formatMoney(paidTotal(trip.purchases ?? []))}
+                  people={people}
+                  costs={costs}
+                />
+              ) : (
+                <PriceBoard
+                  covers={covers}
+                  tracking={tracking}
+                  total={prices.total}
+                  cents={cents.total}
+                  old={old}
+                  message={message}
+                  move={old ? null : priceMove(prices.total, before?.value)}
+                  since={since}
+                  points={points}
+                  typical={typical}
+                  target={props.target}
+                  alertText={
+                    remainingAlert(trip, tracking) ??
+                    alertStatus(trip.alert, held, tracking)
+                  }
+                  costs={costs}
+                  costsNote={trip.receipt?.extra_costs?.length ? EXTRAS_NOTE : null}
+                  onEditAlert={() => openSheet("alert", "open-alert")}
+                />
+              )}
+              {toPinpoints}
+            </div>
             <div className={styles.list} data-testid="itinerary">
               {bought("flight")}
               {sides.trackFlights && (

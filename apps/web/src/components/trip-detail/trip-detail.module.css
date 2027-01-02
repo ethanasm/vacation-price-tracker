@@ -246,6 +246,11 @@
   display: inline-flex;
 }
 
+.toPinpoints {
+  display: inline-flex;
+  margin-top: 8px;
+}
+
 .nearbyBeside {
   display: none;
   padding: 0 14px;

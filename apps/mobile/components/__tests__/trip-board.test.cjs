@@ -13,6 +13,15 @@ Module._resolveFilename = function patched(request, ...rest) {
 const api = {};
 const PROVIDER = path.resolve(__dirname, '../../lib/api/provider.tsx');
 require.cache[PROVIDER] = { id: PROVIDER, filename: PROVIDER, loaded: true, exports: { useApiClient: () => api } };
+const { createWayBackStore } = require('../../lib/way-back.ts');
+const kept = new Map();
+const wayBackStore = createWayBackStore({
+  read: async (key) => kept.get(key) ?? null,
+  write: async (key, value) => void kept.set(key, value),
+  remove: async (key) => void kept.delete(key),
+});
+const FORM_STORE = path.resolve(__dirname, '../journeys/form-store.ts');
+require.cache[FORM_STORE] = { id: FORM_STORE, filename: FORM_STORE, loaded: true, exports: { wayBackStore } };
 
 const { it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -489,6 +498,18 @@ it('shows what everything came to once both are bought', async () => {
   assert.match(page.text('paid-board'), /Trip slot released All bought · Price checks stopped/);
   assert.match(page.text('bought-flight'), /SFO MUC · Sep 18 MUC SFO · Sep 26 UA 194 \/ UA 195/);
   assert.equal(page.host('budget').length, 0);
+});
+
+it('leads a trip that began in Pinpoints back to its map, and no other', async () => {
+  const back = 'https://pinpoints.ethanasm.me/?fly=BOS';
+  const opened = [];
+  RN.Linking = { openURL: async (url) => void opened.push(url) };
+  assert.equal((await show()).host('return-to-pinpoints').length, 0);
+  await wayBackStore.keep('trip1', back);
+  const states = [{}, { instead: React.createElement('rn-text', null, 'First check') }, { allBought: true, sides: { trackFlights: false, trackHotels: false } }];
+  for (const state of states) await (await show(state)).tap('return-to-pinpoints');
+  assert.deepEqual(opened, [back, back, back]);
+  await wayBackStore.forget();
 });
 
 it('puts Trips and Chat in a bar on a phone and in the band on an iPad', async () => {

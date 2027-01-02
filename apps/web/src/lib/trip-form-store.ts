@@ -5,6 +5,7 @@
 import { isStarted, type NewTrip, readForm } from "./new-trip";
 import type { PinpointsSource } from "./pinpoints";
 import { forgetOwnedRoute } from "./pinpoints-store";
+import { forgetWaysBack } from "./way-back";
 
 const FORM = "vpt:new-trip";
 
@@ -72,4 +73,5 @@ export function saveForm(userId: string, saved: SavedForm | null): void {
 export function forgetForms(): void {
   write(FORM, null);
   forgetOwnedRoute();
+  forgetWaysBack();
 }

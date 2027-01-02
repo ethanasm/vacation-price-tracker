@@ -9,6 +9,7 @@ import { MODAL_CLOSE_MS, useFocusTargets } from '@/components/trip-detail/focus'
 import { Sheet } from '@/components/trip-detail/sheets';
 import { T } from '@/components/trip-detail/text';
 import { useBoardLayout } from '@/components/trip-detail/use-board-layout';
+import { wayBackStore } from '@/components/journeys/form-store';
 import { PageWait } from '@/components/journeys/page-wait';
 import { useFeatures } from '@/components/use-features';
 import type { Comparison } from '@/lib/api/client';
@@ -127,7 +128,8 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
         name: weekName(place, wanted),
         notification_prefs: alertPayload(DEFAULT_ALERT),
       }),
-    onSuccess: ({ trip_id }) => {
+    onSuccess: ({ trip_id }, { id }) => {
+      void wayBackStore.pass(id, trip_id);
       void invalidateTripLists(queryClient);
       void queryClient.invalidateQueries({ queryKey: COMPARISON_KEY });
       router.push(`/trip/${trip_id}`);
@@ -148,6 +150,8 @@ export function CompareScreen({ tripId }: { tripId: string | null }): React.JSX.
     track.reset();
   };
   const started = (next: Comparison) => {
+    // Other dates for the same place are still the trip from Pinpoints.
+    if (next.search.destination === search?.destination) void wayBackStore.pass(tripId ?? comparison?.id, next.id);
     closeSheet();
     setPicked(null);
     track.reset();

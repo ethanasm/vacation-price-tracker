@@ -57,6 +57,7 @@ import { redirectTo } from "@/lib/navigation";
 import { arrived, readRoute, WAIT_MS, type Waiting } from "@/lib/pinpoints";
 import { keepRoute, rereadRoute, waitingRoute } from "@/lib/pinpoints-store";
 import { forgetForms, savedForm, saveForm } from "@/lib/trip-form-store";
+import { wayBackFrom } from "@/lib/way-back";
 
 type Mocks = Record<string, jest.Mock>;
 const drafts = api.drafts as unknown as Mocks;
@@ -377,6 +378,8 @@ describe("the form it became", () => {
       expect.any(String),
     );
     expect(drafts.create.mock.calls[0][0]).not.toHaveProperty("continues");
+    // The draft is the trip it becomes, so that trip's page can lead back to the map.
+    expect(wayBackFrom("d1")).toBe(BACK);
     expect(mockRouter.push).toHaveBeenCalledWith("/trips/review");
   });
 

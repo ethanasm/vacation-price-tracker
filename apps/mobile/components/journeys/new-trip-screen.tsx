@@ -52,7 +52,7 @@ import { useTheme } from '@/lib/theme';
 import { PINPOINTS_URL } from '@/lib/pinpoints';
 import { todayIso } from '@/lib/trip-form';
 import { type Arrival, inTheWay } from '@/lib/trip-form-store';
-import { formStore } from './form-store';
+import { formStore, wayBackStore } from './form-store';
 import { DarkCard, Kicker, Line, Lines, Notice, Page, PageTitle, Toggle, useSideBySide } from './parts';
 import { PinpointsEnded } from './pinpoints-trip';
 import { say } from './toast';
@@ -310,6 +310,9 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
     setSheet((was) => was && { ...was, open: false });
     if (run) setTimeout(run, MODAL_CLOSE_MS);
   };
+  /** What this form becomes leads back to Pinpoints, if it began there. */
+  const leadBack = (id: string) =>
+    arrival ? wayBackStore.keep(id, arrival.back || PINPOINTS_URL) : wayBackStore.pass(draft?.trip_id ?? ended, id);
   const submit = async () => {
     if (sending || window) return;
     if (problem) {
@@ -332,12 +335,13 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
       if (!saved) {
         if (confirmation.current?.of !== form)
           confirmation.current = { of: form, key: makeIdempotencyKey() };
-        await api.drafts.create(
+        const made = await api.drafts.create(
           arrival
             ? { ...payload, source: arrival.source, expires_at: new Date(arrival.until).toISOString() }
             : { ...payload, source: 'vpt', continues: draft?.trip_id ?? ended },
           confirmation.current.key,
         );
+        await leadBack(made.trip_id);
       }
       await formStore.saveForm(userId, null);
       router.dismissTo('/trip/review');
@@ -680,6 +684,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
         wanted={problem ? { problem } : readDraft(windowSearch(trip), null, today)}
         runLabel="Compare dates"
         onStarted={(comparison) => {
+          void leadBack(comparison.id);
           void formStore.saveForm(userId, null);
           queryClient.setQueryData([...COMPARISON_KEY, 'newest'], comparison);
           router.replace('/trip/compare');

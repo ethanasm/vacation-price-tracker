@@ -45,6 +45,7 @@ jest.mock("@/lib/api", () => {
 import TripDetailPage from "@/app/trips/[tripId]/page";
 import { ApiError, api } from "@/lib/api";
 import { SLOW_PRICING_MS, SLOW_PRICING_TEXT } from "@/lib/leg-board";
+import { forgetWaysBack, keepWayBack } from "@/lib/way-back";
 import { toast } from "sonner";
 
 const calls = api.trips as unknown as Record<string, jest.Mock>;
@@ -651,6 +652,7 @@ describe("the redesigned trip page", () => {
   });
 
   it("shows what everything came to once both are bought, and undoes one", async () => {
+    keepWayBack("t1", "https://pinpoints.ethanasm.me/?fly=BOS");
     await open(
       detail({
         ...oneBought,
@@ -663,6 +665,8 @@ describe("the redesigned trip page", () => {
     );
     expect(total()).toBe("$3,670.50");
     expect(screen.getByTestId("paid-board")).toHaveTextContent("Paid · 2 adults");
+    expect(screen.getByRole("link", { name: "Return to Pinpoints" })).toBeInTheDocument();
+    forgetWaysBack();
     expect(screen.getByTestId("paid-board")).toHaveTextContent("All bought · Price checks stopped");
     expect(screen.getByTestId("bought-flight")).toHaveTextContent("SFO to MUC · Sep 18MUC to SFO · Sep 26UA 194 / UA 195");
     expect(screen.queryByTestId("budget")).not.toBeInTheDocument();
@@ -826,6 +830,22 @@ describe("the redesigned trip page", () => {
     );
     expect(total()).toBe("$1,820.74");
     expect(screen.getByTestId("itinerary")).toHaveTextContent("Round-trip flights$1,820.74");
+  });
+
+  it("leads a trip that began in Pinpoints back to its map, and no other", async () => {
+    const link = () => screen.queryByRole("link", { name: "Return to Pinpoints" });
+    await open();
+    expect(link()).toBeNull();
+    cleanup();
+    const back = "https://pinpoints.ethanasm.me/?fly=BOS";
+    keepWayBack("t1", back);
+    await open();
+    expect(link()).toHaveAttribute("href", back);
+    cleanup();
+    // Its first prices aren't in yet.
+    await open(detail({ current_flight_price: null, current_hotel_price: null, total_price: null, last_refreshed: null }, {}, []));
+    expect(link()).toHaveAttribute("href", back);
+    forgetWaysBack();
   });
 
   it("says what an alert on one side is for", async () => {

@@ -40,12 +40,16 @@ const fake = (file, exports) => {
 fake('../../lib/api/provider.tsx', { useApiClient: () => api });
 const { createTripFormStore } = require('../../lib/trip-form-store.ts');
 const kept = new Map();
-const formStore = createTripFormStore({
+const textStorage = {
   read: async (key) => kept.get(key) ?? null,
   write: async (key, value) => void kept.set(key, value),
   remove: async (key) => void kept.delete(key),
-});
-fake('../journeys/form-store.ts', { formStore });
+};
+const formStore = createTripFormStore(textStorage);
+const { createWayBackStore } = require('../../lib/way-back.ts');
+const wayBackStore = createWayBackStore(textStorage);
+const MAP = 'https://pinpoints.ethanasm.me/?fly=BOS';
+fake('../journeys/form-store.ts', { formStore, wayBackStore });
 
 const { it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -300,8 +304,14 @@ it('pauses nothing when the review ended while deciding, and starts again with t
   assert.deepEqual(router.pushed, ['replace /trip/new?continue=1']);
   assert.equal((await formStore.savedForm('u1', TODAY)).form.destination, 'MUC');
   draft = null;
+  await wayBackStore.keep('d1', MAP);
+  api.drafts.create = async (...args) => {
+    calls.push(['create', ...args]);
+    return { trip_id: 'd2' };
+  };
   await (await form('continue')).tap('see-prices');
   assert.equal(named('create')[0][1].continues, 'd1');
+  assert.equal(await wayBackStore.from('d2'), MAP);
 });
 
 for (const outcome of [true, false])
@@ -326,6 +336,21 @@ it(`resumes a paused trip in another one's place in one save, and says whether t
   ]);
   assert.match(page.all(), /Tracking Maui/);
   assert.equal(/Lisbon is paused/.test(page.all()), outcome);
+});
+
+it('hands the way back to a comparison of its dates', async () => {
+  draft = null;
+  await wayBackStore.keep('ended', MAP);
+  const sent = { ...emptyTrip(TODAY), origin: 'SFO', destination: 'MUC', city: 'Munich', flexible: true };
+  await formStore.saveForm('u1', { form: { ...sent, first: addDays(TODAY, 60), last: addDays(TODAY, 70) }, draftId: 'ended' });
+  const LEFT = { used: 0, left: 2, resets_at: '2027-04-01T12:00:00Z' };
+  api.comparisons = { ...api.comparisons, cost: async () => ({ days: 4, repeat: null, blocked: null, comparisons: LEFT }), start: async () => ({ id: 'c9' }) };
+  const page = await form('continue');
+  // The pause before the cost is asked for, then its answer.
+  for (const ms of [290, 20]) await TestRenderer.act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+  await page.tap('start-comparison');
+  assert.deepEqual(router.pushed, ['replace /trip/compare']);
+  assert.equal(await wayBackStore.from('c9'), MAP);
 });
 
 it('shows one highlight behind a whole trip while it is pressed', async () => {

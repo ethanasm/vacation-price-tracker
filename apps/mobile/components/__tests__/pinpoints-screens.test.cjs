@@ -48,7 +48,8 @@ const textStorage = {
   remove: async (key) => void kept.delete(key),
 };
 const formStore = createTripFormStore(textStorage);
-fake('../journeys/form-store.ts', { formStore, textStorage });
+const wayBackStore = require('../../lib/way-back.ts').createWayBackStore(textStorage);
+fake('../journeys/form-store.ts', { formStore, textStorage, wayBackStore });
 require('react-native').Linking = { openURL: async (url) => void opened.push(url) };
 
 const { it, beforeEach, afterEach } = require('node:test');
@@ -298,6 +299,8 @@ it('is priced as a Pinpoints draft that ends when the link does', async () => {
   assert.equal(sent.source, 'pinpoints_ios');
   assert.equal(sent.expires_at, new Date(end).toISOString());
   assert.ok(!('continues' in sent));
+  // The draft is the trip it becomes, so that trip's page can lead back to the map.
+  assert.equal(await wayBackStore.from('d1'), BACK);
 });
 
 it('starts again when the route ended or was confirmed already', async () => {
