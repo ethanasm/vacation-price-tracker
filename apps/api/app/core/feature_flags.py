@@ -113,6 +113,7 @@ CLIENT_VISIBLE_FLAGS: tuple[str, ...] = (
     FeatureFlags.HOTEL_CANCELLATION_REMINDERS,
     FeatureFlags.TRIP_RECEIPT,
     FeatureFlags.TRIP_DETAIL_V2,
+    FeatureFlags.COMPARE_WEEKS,
 )
 
 # Flags that change which flight prices a trip is compared against. Flipping one

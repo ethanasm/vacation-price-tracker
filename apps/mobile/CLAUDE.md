@@ -238,6 +238,10 @@ Buying a side and a booked hotel's cancellation deadline are `purchase-sheet.tsx
 `lib/purchases.ts` and `lib/cancellation.ts`, copies of the web's. Only the app has
 `lib/cutoff-time.ts`: it reads a time typed on a number pad and finds a time zone by city.
 
+**Best Week Finder and Nearby Dates** (`trip/compare.tsx`, `trip/[id]/nearby.tsx`) are one screen,
+`components/compare/compare-screen.tsx`, behind `compare_weeks` (off). Columns are
+`lib/layout/compare-layout.ts`; words, dates and sums are `lib/compare.ts`, a copy of the web's: change both.
+
 ## Maestro E2E flows
 
 E2E flows live under `e2e/flows/` (added by P4). Maestro selects elements by

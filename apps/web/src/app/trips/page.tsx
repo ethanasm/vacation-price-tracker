@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from "react";
 
-import { RefreshCw, Plane, AlertTriangle, Plus } from "lucide-react";
+import { RefreshCw, Plane, AlertTriangle, CalendarSearch, Plus } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
@@ -116,6 +116,17 @@ function NewTripLink() {
   );
 }
 
+function BestWeekLink() {
+  return (
+    <Button asChild variant="outline">
+      <Link href="/trips/compare">
+        <CalendarSearch className="h-4 w-4" aria-hidden="true" />
+        Best Week Finder
+      </Link>
+    </Button>
+  );
+}
+
 function FailedState({ onRetry }: Readonly<{ onRetry: () => void }>) {
   return (
     <EmptyState
@@ -134,7 +145,7 @@ function FailedState({ onRetry }: Readonly<{ onRetry: () => void }>) {
 }
 
 export default function DashboardPage() {
-  const { multiCityTrips } = useFeatures();
+  const { multiCityTrips, compareWeeks } = useFeatures();
   const [trips, setTrips] = useState<DisplayTrip[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -477,6 +488,7 @@ export default function DashboardPage() {
         {refreshLabel}
       </Button>
       <ChatToggle isExpanded={isChatExpanded} onToggle={setChatExpanded} />
+      {compareWeeks && <BestWeekLink />}
       <NewTripLink />
     </>
   );

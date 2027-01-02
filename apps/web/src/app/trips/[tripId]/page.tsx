@@ -127,6 +127,8 @@ import { MarkBoughtDialog, type MarkBoughtRequest } from "@/components/aurora/ma
 import { PurchaseRecord } from "@/components/aurora/purchase-record";
 import { PurchaseSheet, type PurchaseRequest, type SideForSale } from "@/components/trip-detail/purchase-sheet";
 import { TripBoard } from "@/components/trip-detail/trip-board";
+import { localToday } from "@/components/compare/search-sheet";
+import { offersNearby } from "@/lib/compare";
 import { SignBand } from "@/components/shell/sign-band";
 import menu from "@/components/shell/menu.module.css";
 import TripDetailLoading from "./loading";
@@ -2104,6 +2106,7 @@ export default function TripDetailPage({
     return (
       <TripBoard
         trip={pendingPick ? withPick(trip, pendingPick.legId, pendingPick.key) : trip}
+        nearby={features.compareWeeks && offersNearby(trip, localToday())}
         sides={{ trackFlights, trackHotels }}
         prices={{ total: effectiveTotalPrice, flight: effectiveFlightPrice, hotel: effectiveHotelPrice }}
         old={lastPicksPrice}

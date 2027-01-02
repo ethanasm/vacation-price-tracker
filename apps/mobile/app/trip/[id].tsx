@@ -38,6 +38,7 @@ import { OnSignProvider } from '@/components/aurora/sign-band';
 import { PriceChart } from '@/components/aurora/price-chart';
 import { alertPrices, type AlertPrefs } from '@/lib/alert-line';
 import { alertPrice } from '@/lib/chart-scale';
+import { offersNearby } from '@/lib/compare';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { AlertLine } from '@/components/aurora/alert-line';
 import { isRechecking, noPriceYet, ticketIds } from '@/lib/first-check';
@@ -1133,6 +1134,7 @@ function TripDetailBody({
         {markSheet}
         <TripBoard
           trip={rowsTrip}
+          nearby={features.compareWeeks && offersNearby(trip, todayIso())}
           sides={{ trackFlights: trackFlights && !nothingLeft, trackHotels: trackHotels && !nothingLeft }}
           prices={{ total: heroTotal, flight: trackFlights ? ticketFlightPrice : null, hotel: selectedHotel ? hotelPrice : null }}
           old={lastPicksPrice}

@@ -227,6 +227,30 @@
   color: var(--wf-ink);
 }
 
+.nearby {
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--wf-blue);
+  font-weight: 720;
+}
+
+.nearby:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nearbyLow {
+  display: inline-flex;
+}
+
+.nearbyBeside {
+  display: none;
+  padding: 0 14px;
+  border: 1px solid var(--wf-line);
+  border-radius: 9px;
+}
+
 .foot {
   display: flex;
   justify-content: center;
@@ -1769,8 +1793,13 @@
     font-size: 1.07rem;
   }
 
-  .actions .schedule {
+  .actions .schedule,
+  .nearbyBeside {
     display: inline-flex;
+  }
+
+  .nearbyLow {
+    display: none;
   }
 
   .page .schedule {

@@ -19,6 +19,8 @@ interface FeaturesContextType {
   tripDetailV2: boolean;
   /** Saving a booked hotel's cancellation deadline. */
   cancellationReminders: boolean;
+  /** The Best Week Finder and Nearby Dates. */
+  compareWeeks: boolean;
   ready: boolean;
   refresh: () => Promise<void>;
 }
@@ -29,6 +31,7 @@ const OFF: FeaturesContextType = {
   multiCityTrips: false,
   tripDetailV2: false,
   cancellationReminders: false,
+  compareWeeks: false,
   ready: false,
   refresh: async () => {},
 };
@@ -41,6 +44,7 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
   const [multiCityTrips, setMultiCityTrips] = useState(false);
   const [tripDetailV2, setTripDetailV2] = useState(false);
   const [cancellationReminders, setCancellationReminders] = useState(false);
+  const [compareWeeks, setCompareWeeks] = useState(false);
   const [ready, setReady] = useState(false);
   const [failures, setFailures] = useState(0);
 
@@ -50,6 +54,7 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
       setMultiCityTrips(features.multi_city_trips);
       setTripDetailV2(features.trip_detail_v2);
       setCancellationReminders(features.hotel_cancellation_reminders);
+      setCompareWeeks(features.compare_weeks);
       setFailures(0);
     } catch {
       setFailures((count) => count + 1);
@@ -70,8 +75,8 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
   }, [isAuthenticated, failures, refresh]);
 
   const value = useMemo(
-    () => ({ multiCityTrips, tripDetailV2, cancellationReminders, ready, refresh }),
-    [multiCityTrips, tripDetailV2, cancellationReminders, ready, refresh],
+    () => ({ multiCityTrips, tripDetailV2, cancellationReminders, compareWeeks, ready, refresh }),
+    [multiCityTrips, tripDetailV2, cancellationReminders, compareWeeks, ready, refresh],
   );
   return <FeaturesContext.Provider value={value}>{children}</FeaturesContext.Provider>;
 }

@@ -38,6 +38,14 @@ Buying a side is `purchase-sheet.tsx` and `bought-group.tsx` there. What they sa
 own answer: a listing's date is a hint. New deadlines need `hotel_cancellation_reminders`
 (off); one already saved can always be changed.
 
+## Best Week Finder and Nearby Dates
+
+`/trips/compare` and `/trips/[tripId]/nearby` are one page (`components/compare/compare-page.tsx`),
+behind `compare_weeks` (off). Its words, dates and sums are in `lib/compare.ts`, which the app copies
+(`apps/mobile/lib/compare.ts`): change both. Show the plan's remaining comparisons only as the server
+gives them (`comparisons.left`), never as a promised number. Only a verified week can be tracked. A
+saving isn't shown when the hotel nights differ.
+
 ## Nx targets
 
 | Command | What it does |

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, Alert } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from '@/lib/icons';
+import { Calendar, CircleAlert, Plane, Plus, RefreshCw, type LucideIcon } from '@/lib/icons';
 import { AuroraCard, Button, Pictogram, SignBand, type PictogramTone } from '@/components/aurora';
 import { SettingsCog } from '@/components/aurora/settings-cog';
 import { TripCard } from '@/components/aurora/trip-card';
@@ -78,7 +78,7 @@ export default function TripsScreen(): React.JSX.Element {
   const glass = useGlassEnabled();
   const router = useRouter();
   const api = useApiClient();
-  const { multiCityTrips } = useFeatures();
+  const { multiCityTrips, compareWeeks } = useFeatures();
   const queryClient = useQueryClient();
   const { user, isLoading: signInLoading } = useAuth();
   const query = useQuery({
@@ -182,6 +182,16 @@ export default function TripsScreen(): React.JSX.Element {
     />
   );
 
+  const finder = (
+    <Button
+      label="Best Week Finder"
+      icon={Calendar}
+      variant="secondary"
+      testID="best-week-finder"
+      onPress={() => router.push('/trip/compare')}
+    />
+  );
+
   function renderBody(): React.JSX.Element {
     // Initial load: skeletons.
     if (query.isPending) {
@@ -222,6 +232,7 @@ export default function TripsScreen(): React.JSX.Element {
             body="Track a vacation’s flight and hotel prices to get started."
           >
             <Button label="New trip" icon={Plus} testID="new-trip-fab" onPress={() => router.push('/trip/new')} />
+            {compareWeeks ? <View style={styles.finder}>{finder}</View> : null}
           </EmptyPanel>
         </View>
       );
@@ -233,7 +244,12 @@ export default function TripsScreen(): React.JSX.Element {
         style={styles.fill}
         data={trips}
         keyExtractor={(t) => t.id}
-        ListHeaderComponent={<InsightsSection api={api} />}
+        ListHeaderComponent={
+          <>
+            {compareWeeks ? <View style={styles.finderRow}>{finder}</View> : null}
+            <InsightsSection api={api} />
+          </>
+        }
         ListFooterComponent={
           verdicts.size > 0 ? (
             <View style={styles.footnote}>
@@ -324,6 +340,8 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 22, textAlign: 'center' },
   emptyBody: { fontSize: 15, lineHeight: 21, textAlign: 'center', maxWidth: 360 },
   emptyCta: { marginTop: 6 },
+  finder: { marginTop: 10 },
+  finderRow: { alignItems: 'flex-start', marginBottom: 12 },
   fab: { position: 'absolute', bottom: 16 },
   footnote: { marginTop: 12 },
 });

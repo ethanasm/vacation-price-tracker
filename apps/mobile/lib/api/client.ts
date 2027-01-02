@@ -46,6 +46,13 @@ export type CancellationUpdate = components['schemas']['CancellationUpdate'];
 /** How the trip's alert applies now that a side is bought (read-time, display only). */
 export type AlertAdjustment = components['schemas']['AlertAdjustment'];
 
+export type Comparison = components['schemas']['ComparisonOut'];
+export type ComparisonSearch = components['schemas']['ComparisonCreate'];
+export type ComparisonCost = components['schemas']['ComparisonCost'];
+export type NearbyStart = components['schemas']['NearbyStart'];
+export type TrackWeek = components['schemas']['TrackWeek'];
+export type TrackedWeek = components['schemas']['TrackedWeek'];
+
 export type DeviceTokenRegister = components['schemas']['DeviceTokenRegister'];
 
 export type InsightsResponse = components['schemas']['InsightsResponse'];
@@ -106,6 +113,15 @@ export interface ApiClient {
   saveCancellation(tripId: string, purchaseId: string, body: CancellationUpdate): Promise<void>;
   /** Forget the deadline that `revision` names, and its reminders. */
   removeCancellation(tripId: string, purchaseId: string, revision: string): Promise<void>;
+  /** Comparing dates (`compare_weeks`). Only `start` can spend anything. */
+  comparisons: {
+    newest(): Promise<Comparison | null>;
+    get(id: string): Promise<Comparison>;
+    nearby(tripId: string): Promise<NearbyStart>;
+    cost(search: ComparisonSearch): Promise<ComparisonCost>;
+    start(search: ComparisonSearch): Promise<Comparison>;
+    track(id: string, week: TrackWeek): Promise<TrackedWeek>;
+  };
   getInsights(): Promise<InsightsResponse>;
   getInsightsSummary(): Promise<InsightsSummary>;
   sendChatMessage(body: { message: string; thread_id?: string; trip_id?: string }): Promise<Response>;
@@ -239,6 +255,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         type?: string;
         limit?: unknown;
         retry_after?: unknown;
+        pausing_helps?: unknown;
       };
       // The cost-cap problems (daily-limit-reached, refresh-cooldown) say how
       // long to wait: `retry_after` in the body, else the Retry-After header.
@@ -255,6 +272,7 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
       throw new ApiError(res.status, body.title ?? `Request failed (${res.status})`, body.detail, body.type, {
         limit: typeof body.limit === 'string' ? body.limit : undefined,
         retryAfter: Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined,
+        pausingHelps: body.pausing_helps === true,
       });
     }
   }
@@ -263,6 +281,21 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     const res = await request(path, init);
     await ensureOk(res, path);
     return (await res.json()) as T;
+  }
+
+  /** One call to `/v1/comparisons`, unwrapped. */
+  async function compare<T>(path: string, body?: unknown): Promise<T> {
+    const env = await requestJson<Envelope<T>>(
+      `/v1/comparisons${path}`,
+      body === undefined
+        ? { method: 'GET', headers: buildHeaders() }
+        : {
+            method: 'POST',
+            headers: buildHeaders({ 'content-type': 'application/json' }),
+            body: JSON.stringify(body),
+          },
+    );
+    return env.data;
   }
 
   /** POST registers, DELETE unregisters; both take the same body. */
@@ -290,6 +323,15 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
   }
 
   return {
+    comparisons: {
+      newest: () => compare('/newest'),
+      get: (id) => compare(`/${encodeURIComponent(id)}`),
+      nearby: (tripId) => compare(`/nearby/${encodeURIComponent(tripId)}`),
+      cost: (search) => compare('/cost', search),
+      start: (search) => compare('', search),
+      track: (id, week) => compare(`/${encodeURIComponent(id)}/trips`, week),
+    },
+
     async listTrips(params) {
       const q = new URLSearchParams();
       q.set('page', String(params?.page ?? 1));

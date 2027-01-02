@@ -48,6 +48,7 @@ import {
 import { invalidateTrip, invalidateTripLists } from '@/lib/trip-queries';
 import { BoardBand, BoardTabs } from './board-band';
 import { BoughtGroup, MarkBoughtLink } from './bought-group';
+import { TextLink } from '@/components/compare/parts';
 import { FlightPicker, HotelPicker } from './compare-picker';
 import { MODAL_CLOSE_MS, useFocusTargets } from './focus';
 import { FlightGroups, HotelGroup, Pair, Rule } from './itinerary';
@@ -94,6 +95,8 @@ const SAID_MS = 8_000;
 export interface TripBoardProps {
   /** The trip as it reads now, a pick being saved included. */
   trip: TripDetail;
+  /** Offers "Compare nearby dates". */
+  nearby?: boolean;
   sides: { trackFlights: boolean; trackHotels: boolean };
   prices: { total: number | null; flight: number | null; hotel: number | null };
   /** The flights' price is the last pick's until the new one is checked. */
@@ -390,6 +393,17 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   const checked = trip.last_refreshed
     ? `Checked ${formatDateTime(trip.last_refreshed).replace(', ', ' at ')}`
     : 'Not checked yet';
+  /** Under the dates on a phone, beside the name on anything wider. */
+  const nearby = props.nearby ? (
+    <TextLink
+      testID="compare-nearby"
+      label="Compare nearby dates"
+      size={phone ? 15 : 16}
+      before={Calendar}
+      boxed={!phone}
+      onPress={() => router.push(`/trip/${trip.id}/nearby`)}
+    />
+  ) : null;
   const schedule = (id: string) => (
     <Pressable
       ref={focus(id)}
@@ -547,8 +561,10 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
               <When icon={Calendar}>{dates}</When>
               <When icon={Users}>{people}</When>
             </View>
+            {phone ? nearby : null}
           </View>
           <View style={[styles.inline, styles.shrink, { gap: 8 }]}>
+            {phone ? null : nearby}
             {tracked && !phone ? schedule('open-schedule') : null}
             <Pressable
               ref={focus('open-more')}

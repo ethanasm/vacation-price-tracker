@@ -2475,4 +2475,29 @@ describe("API Client", () => {
       await expect(api.insights.get()).rejects.toMatchObject({ status: 500 });
     });
   });
+
+  describe("api.comparisons", () => {
+    it("reads with GET, asks with POST, and says when pausing a trip would help", async () => {
+      const search = { origin: "SFO" } as Parameters<typeof api.comparisons.cost>[0];
+      mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: { id: "c1" } }) });
+      await api.comparisons.newest();
+      await api.comparisons.nearby("t1");
+      await api.comparisons.cost(search);
+      await api.comparisons.start(search);
+      expect(await api.comparisons.get("c1")).toEqual({ id: "c1" });
+      const seen = mockFetch.mock.calls.map(([url, init]) => `${init.method} ${url.split("/v1/comparisons")[1]}`);
+      expect(seen).toEqual(["GET /newest", "GET /nearby/t1", "POST /cost", "POST ", "GET /c1"]);
+
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({ detail: "No room.", pausing_helps: true }),
+      });
+      await expect(
+        api.comparisons.track("c1", { depart: "2027-09-13" } as Parameters<typeof api.comparisons.track>[1]),
+      ).rejects.toMatchObject({ status: 409, detail: "No room.", pausingHelps: true });
+      expect(mockFetch.mock.lastCall[0]).toMatch(/\/v1\/comparisons\/c1\/trips$/);
+      mockFetch.mockReset();
+    });
+  });
 });

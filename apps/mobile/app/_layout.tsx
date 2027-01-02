@@ -123,6 +123,8 @@ function AuthGate(): React.JSX.Element {
       <Stack.Screen name="trip/[id]" options={{ presentation: 'card' }} />
       <Stack.Screen name="trip/[id]/edit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="trip/[id]/chat" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="trip/[id]/nearby" options={{ presentation: 'card' }} />
+      <Stack.Screen name="trip/compare" options={{ presentation: 'card' }} />
       <Stack.Screen name="trip/new" options={{ presentation: 'modal' }} />
       <Stack.Screen name="subscribe" options={{ gestureEnabled: false }} />
       <Stack.Screen name="settings" options={{ presentation: 'card' }} />

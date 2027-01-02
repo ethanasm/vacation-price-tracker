@@ -124,6 +124,10 @@ class TripLimitExceeded(BadRequestError):
     detail = "Trip limit exceeded."
 
 
+#: On a trip limit that pausing another trip gets under, so a client can offer that.
+PAUSING_HELPS: dict[str, Any] = {"pausing_helps": True}
+
+
 class SubscriptionRequired(ForbiddenError):
     """The account has no trial or subscription, so the app is locked. Any trips and history are kept."""
 

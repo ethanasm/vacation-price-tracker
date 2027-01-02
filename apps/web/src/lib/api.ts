@@ -83,6 +83,12 @@ import type {
   BookingOptions as GeneratedBookingOptions,
   InsightsResponse as GeneratedInsightsResponse,
   InsightsSummary as GeneratedInsightsSummary,
+  ComparisonOut,
+  ComparisonCreate,
+  ComparisonCost,
+  NearbyStart,
+  TrackWeek,
+  TrackedWeek,
 } from "./api/index";
 
 /** Until when a booked hotel can be cancelled for free, as the user saved it. */
@@ -148,6 +154,8 @@ export interface ProblemExtras {
   limit?: string;
   /** Seconds until the caller may try again. */
   retryAfter?: number;
+  /** A full plan that pausing one of the user's trips would make room in. */
+  pausingHelps?: boolean;
 }
 
 export class ApiError extends Error {
@@ -157,6 +165,7 @@ export class ApiError extends Error {
   type?: string;
   limit?: string;
   retryAfter?: number;
+  pausingHelps: boolean;
 
   constructor(status: number, message: string, detail?: string, type?: string, extras?: ProblemExtras) {
     super(message);
@@ -166,6 +175,7 @@ export class ApiError extends Error {
     this.type = type;
     this.limit = extras?.limit;
     this.retryAfter = extras?.retryAfter;
+    this.pausingHelps = extras?.pausingHelps ?? false;
   }
 }
 
@@ -181,6 +191,7 @@ function problemError(response: Response, body: Record<string, unknown>, fallbac
   return new ApiError(response.status, str(body.title) ?? fallbackTitle, str(body.detail), str(body.type), {
     limit: str(body.limit),
     retryAfter: Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined,
+    pausingHelps: body.pausing_helps === true,
   });
 }
 
@@ -279,6 +290,19 @@ async function sendBilling<T>(path: string, body?: unknown): Promise<T> {
     throw problemError(response, await response.json().catch(() => ({})), "The payment service didn't answer");
   }
   return response.status === 204 ? (undefined as T) : response.json();
+}
+
+/** One call to `/v1/comparisons`, unwrapped. */
+async function compare<T>(path: string, fallbackTitle: string, body?: unknown): Promise<T> {
+  const response = await fetchWithAuth(`/v1/comparisons${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw problemError(response, await response.json().catch(() => ({})), fallbackTitle);
+  }
+  return ((await response.json()) as ApiResponse<T>).data;
 }
 
 // Generic API response wrapper
@@ -632,11 +656,26 @@ export const api = {
     },
   },
 
+  /** Comparing dates (`compare_weeks`). Only `start` can spend anything. */
+  comparisons: {
+    newest: () => compare<ComparisonOut | null>("/newest", "Couldn't load your last comparison"),
+    get: (id: string) => compare<ComparisonOut>(`/${id}`, "Couldn't load this comparison"),
+    nearby: (tripId: string) => compare<NearbyStart>(`/nearby/${tripId}`, "Couldn't load this trip's dates"),
+    cost: (search: ComparisonCreate) => compare<ComparisonCost>("/cost", "Couldn't check what this uses", search),
+    start: (search: ComparisonCreate) => compare<ComparisonOut>("", "Couldn't compare these dates", search),
+    track: (id: string, week: TrackWeek) => compare<TrackedWeek>(`/${id}/trips`, "Couldn't track these dates", week),
+  },
+
   features: {
     /**
      * The flags a client reads to decide which screens to show.
      */
-    async get(): Promise<{ multi_city_trips: boolean; trip_detail_v2: boolean; hotel_cancellation_reminders: boolean }> {
+    async get(): Promise<{
+      multi_city_trips: boolean;
+      trip_detail_v2: boolean;
+      hotel_cancellation_reminders: boolean;
+      compare_weeks: boolean;
+    }> {
       const response = await fetchWithAuth("/v1/features");
 
       if (!response.ok) {

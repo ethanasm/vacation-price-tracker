@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, status
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError, UnprocessableEntityError
@@ -17,15 +18,16 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
 from app.models.week_comparison import WeekComparison
 from app.routers.auth import UserResponse, get_current_user
-from app.routers.trips import add_trip
+from app.routers.trips import _owned_trip, add_trip
 from app.schemas.base import APIResponse
-from app.schemas.comparison import ComparisonCreate, ComparisonOut, TrackedWeek, TrackWeek
+from app.schemas.comparison import ComparisonCost, ComparisonCreate, ComparisonOut, NearbyStart, TrackedWeek, TrackWeek
 from app.schemas.trip import HotelPrefs, TripCreate
 from app.services import comparisons
 from app.services.compare_dates import WindowError
 from app.services.compare_weeks import Week
 from app.services.hotel_identity import property_key
 from app.services.leg_boards import label_from_key
+from app.services.nearby_dates import nearby_start
 from app.services.temporal import start_comparison_workflow
 from app.services.trip_legs import TripShape
 
@@ -40,6 +42,15 @@ async def _switched_on(db: AsyncSession = Depends(get_db)) -> None:
 router = APIRouter(prefix="/v1/comparisons", dependencies=[Depends(_switched_on)])
 
 
+def _check_window(payload: ComparisonCreate) -> None:
+    try:
+        payload.week_search().window.check()
+        if payload.first_day < date.today():  # A trip can't be made for it, though the calendar still has it.
+            raise WindowError("Pick days that haven't passed.")
+    except WindowError as exc:
+        raise UnprocessableEntityError(str(exc)) from exc
+
+
 @router.post("", response_model=APIResponse[ComparisonOut], status_code=status.HTTP_202_ACCEPTED)
 async def start_comparison(
     payload: ComparisonCreate,
@@ -47,12 +58,7 @@ async def start_comparison(
     current_user: UserResponse = Depends(get_current_user),
 ):
     """Start comparing, or return the running or recent comparison for the same request."""
-    try:
-        payload.week_search().window.check()
-        if payload.first_day < date.today():  # A trip can't be made for it, though the calendar still has it.
-            raise WindowError("Pick days that haven't passed.")
-    except WindowError as exc:
-        raise UnprocessableEntityError(str(exc)) from exc
+    _check_window(payload)
     row, new = await comparisons.start(db, uuid.UUID(current_user.id), current_user.email, payload)
     if new:
         try:
@@ -61,6 +67,27 @@ async def start_comparison(
             await comparisons.close(db, row.id)
             raise
     return APIResponse(data=await comparisons.describe(db, row))
+
+
+@router.post("/cost", response_model=APIResponse[ComparisonCost])
+async def get_comparison_cost(
+    payload: ComparisonCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """Whether this comparison is free or uses one, and whether it can start. Sends no search."""
+    _check_window(payload)
+    return APIResponse(data=await comparisons.cost(db, uuid.UUID(current_user.id), current_user.email, payload))
+
+
+@router.get("/nearby/{trip_id}", response_model=APIResponse[NearbyStart])
+async def get_nearby_start(
+    trip_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: UserResponse = Depends(get_current_user),
+):
+    """A trip's own search with the days around it, and what the trip costs now to compare with."""
+    return APIResponse(data=await nearby_start(db, await _owned_trip(db, trip_id, current_user)))
 
 
 @router.get("/newest", response_model=APIResponse[ComparisonOut | None])
@@ -93,7 +120,8 @@ async def track_week(
 ):
     """Save a verified week as an ordinary trip with its flights and hotel picked. Asking twice makes one trip.
 
-    A refusal (no room in the plan, a name already used) leaves the comparison as it was, to try again.
+    Nobody types the name here, so one that is taken gets a number. A refusal (no room in the plan) leaves
+    the comparison as it was, to try again.
     """
     user_id = uuid.UUID(current_user.id)
     row = await comparisons.find(db, user_id, comparison_id, lock=True)
@@ -105,6 +133,7 @@ async def track_week(
         _pick(week, shape, hotel_prefs)
         row.trips = {**row.trips, week.depart.isoformat(): str(trip.id)}
 
+    payload = payload.model_copy(update={"name": await _free_name(db, user_id, payload.name)})
     try:
         wanted = _trip_of(row, week, payload)
     except ValidationError as exc:
@@ -121,6 +150,17 @@ async def track_week(
         },
     )
     return APIResponse(data=TrackedWeek(trip_id=trip.id, created=True))
+
+
+async def _free_name(db: AsyncSession, user_id: uuid.UUID, name: str) -> str:
+    """``name``, or the first of "name (2)", "name (3)" that none of the user's trips has."""
+    taken = set((await db.execute(select(Trip.name).where(Trip.user_id == user_id))).scalars())
+    free, number = name, 1
+    while free in taken:
+        number += 1
+        ending = f" ({number})"
+        free = name[: 100 - len(ending)] + ending
+    return free
 
 
 def _trip_of(row: WeekComparison, week: Week, payload: TrackWeek) -> TripCreate:
