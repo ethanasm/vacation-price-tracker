@@ -705,14 +705,24 @@ describe("the trips list", () => {
   });
 
   it.each([
-    ["near the alert", "3166.75", "Flights$1,324.74Hotel$1,842", "$3,166.74"],
-    ["far from it", "3000", "Flights$1,325Hotel$1,842", "$3,167"],
-  ])("breaks a price %s down as the trip page does", async (_, target, lines, total) => {
-    const alert = { threshold_type: "trip_total", threshold_value: target, notify_without_threshold: false };
-    await open(listed({ current_flight_price: "1324.74", current_hotel_price: "1842", total_price: "3166.74", alert }));
+    ["near its trip alert", "trip", "3166.75", "active", "Flights$1,324.74Hotel$1,842.50", "$3,167.24"],
+    ["near its flight alert", "flight", "1324.75", "active", "Flights$1,324.74Hotel$1,842.50", "$3,167.24"],
+    ["near its hotel alert", "hotel", "1842.49", "active", "Flights$1,324.74Hotel$1,842.50", "$3,167.24"],
+    ["far from its alert", "trip", "3000", "active", "Flights$1,325Hotel$1,843", "$3,167"],
+    ["near its alert while paused", "trip", "3166.75", "paused", "Flights$1,325Hotel$1,843", "$3,167"],
+  ])("breaks a price %s down as the trip page does", async (_, side, target, status, lines, total) => {
+    const alert = { threshold_type: `${side}_total`, threshold_value: target, notify_without_threshold: false };
+    await open(listed({ current_flight_price: "1324.74", current_hotel_price: "1842.50", total_price: "3167.24", alert, status }));
     await menu(/Price breakdown/);
     expect(sheet()).toHaveTextContent(lines);
     expect(within(sheet()).getByText(total)).toBeInTheDocument();
+  });
+
+  it("gives no total while a tracked price is missing", async () => {
+    await open(listed({ current_flight_price: null, total_price: "500" }));
+    await menu(/Price breakdown/);
+    expect(sheet()).toHaveTextContent("FlightsNo priceHotel$500");
+    expect(sheet()).toHaveTextContent("No total");
   });
 
   it("renames, deletes, breaks down the price and compares nearby dates", async () => {

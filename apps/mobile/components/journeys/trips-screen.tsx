@@ -716,7 +716,7 @@ function Bill({ trip }: { trip: TripSummary }): React.JSX.Element {
         amount: formatMoney(price),
       }))}
       paidNote={paymentsNote(trip, all)}
-      total={all ? null : prices.total}
+      total={all ? null : held.total}
       cents={cents.total || cents.flight || cents.hotel}
       follows={alertFollows(trip.alert, held, tracking)}
       extras={(trip.receipt?.extra_costs ?? []).map(({ label, amount }) => ({ label, amount: Number(amount) }))}
