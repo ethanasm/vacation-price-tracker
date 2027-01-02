@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -23,6 +24,8 @@ from app.core.config import settings
 from app.core.pinpoints import link_on
 from app.models.user import User
 from app.services.accounts import as_utc, load_account
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -78,13 +81,19 @@ async def tell_ended(session: AsyncSession, before: list[str]) -> None:
     """Tell Pinpoints which of ``before`` include nothing any more. Call it after the commit that changed them.
 
     Asked by address and not by account: a second subscription, or another account that proved the
-    address since, still includes it.
+    address since, still includes it. A plan that only got shorter is left to Pinpoints' daily question.
+    Never raises: the change is saved, and what the caller does next (an email, revoking tokens) has to happen.
     """
     if not before:
         return
-    ended = [one for one in before if not (await entitlement(session, one)).active]
-    # Lets go of the connection: what follows may wait for a store.
-    await session.commit()
+    try:
+        ended = [one for one in before if not (await entitlement(session, one)).active]
+        # Lets go of the connection: what follows may wait for a store.
+        await session.commit()
+    except Exception as exc:
+        await session.rollback()
+        logger.warning("Could not see which plans ended early", exc_info=exc, extra={"event": "bundle.revoked.failed"})
+        return
     # Read after the change was saved, so that no answer from before it is newer.
     now = int(datetime.now(UTC).timestamp())
     for one in ended:

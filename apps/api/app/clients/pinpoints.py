@@ -35,7 +35,7 @@ async def _send(email_hash: str, revoked_at: int) -> None:
         if status == 200:
             logger.info("Told Pinpoints that a plan ended early", extra={"event": "bundle.revoked.sent"})
             return
-        if status is not None and status < 500:
+        if status is not None and status < 500 and status not in (408, 429):
             break
     # Never the hash: it stands for an address.
     logger.warning("Pinpoints was not told that a plan ended early", extra={"event": "bundle.revoked.failed", "status": status})
@@ -50,6 +50,6 @@ async def _post(body: dict[str, str | int]) -> int | None:
                 headers={"Authorization": f"Bearer {settings.pinpoints_token}"},
                 json=body,
             )
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
         return None
     return answer.status_code

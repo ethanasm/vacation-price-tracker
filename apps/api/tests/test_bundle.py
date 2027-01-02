@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from app.models.subscription import Subscription
 from app.models.user import User
 from app.services import account_deletion, bundle
 from app.services.sign_in import Identity, sign_in
+from sqlalchemy import select
 
 from tests.test_models import set_test_timestamps
 
@@ -203,6 +205,13 @@ def told(on, monkeypatch):
     sent = {}
     names = {bundle.email_hash(email): email for email in (ME, "new@gmail.com", "a@work.example")}
     monkeypatch.setattr(pinpoints, "tell_ended", lambda one, at: sent.update({names[one]: at}))
+    real = bundle.tell_ended
+
+    async def after_the_commit(session, before):
+        assert not session.in_transaction()
+        await real(session, before)
+
+    monkeypatch.setattr(bundle, "tell_ended", after_the_commit)
     return sent
 
 
@@ -233,6 +242,30 @@ async def test_a_deleted_account_is_told(test_session, told, mock_temporal_clien
     await _subscribe(test_session, user)
     await account_deletion.delete_account(test_session, user.id)
     assert set(told) == {ME, "a@work.example"}
+
+
+@pytest.mark.asyncio
+async def test_a_deletion_finishes_when_the_database_fails_after_it(
+    test_session, told, monkeypatch, mock_temporal_client, caplog
+):
+    user = await _user(test_session, google_email=ME, apple_sub="a-1")
+    await _subscribe(test_session, user)
+    user_id, real, asked = user.id, bundle.entitlement, []
+
+    async def once(session, wanted):
+        asked.append(wanted)
+        if len(asked) > 1:
+            raise OSError("connection lost")
+        return await real(session, wanted)
+
+    revoke = AsyncMock()
+    monkeypatch.setattr(bundle, "entitlement", once)
+    monkeypatch.setattr(account_deletion.apple_auth, "revoke", revoke)
+    await account_deletion.delete_account(test_session, user_id)
+    left = (await test_session.execute(select(User.id))).all()
+    assert (told, revoke.await_count, left) == ({}, 1, [])
+    assert "bundle.revoked.failed" in [getattr(record, "event", None) for record in caplog.records]
+    assert asked[0] not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -282,6 +315,7 @@ def answers(monkeypatch):
     [
         ([200, 200], 1, "bundle.revoked.sent"),
         ([503, httpx.ConnectError("down"), 200], 0, "bundle.revoked.sent"),
+        ([429, httpx.InvalidURL("bad"), 200], 0, "bundle.revoked.sent"),
         ([401, 200], 1, "bundle.revoked.failed"),
         ([503, 503, 503, 200], 1, "bundle.revoked.failed"),
     ],

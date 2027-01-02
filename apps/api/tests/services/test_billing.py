@@ -31,7 +31,7 @@ from app.models.feature_flag import FeatureFlag
 from app.models.subscription import Subscription
 from app.models.user import User
 from app.routers import billing as billing_router
-from app.services import billing
+from app.services import billing, bundle
 from app.services.account_deletion import delete_account
 from app.services.accounts import as_utc, load_account, running_subscriptions, used_trial
 from redis.exceptions import RedisError
@@ -1618,6 +1618,13 @@ def told(monkeypatch):
     monkeypatch.setattr(settings, "pinpoints_token", "t" * 32)
     monkeypatch.setattr(settings, "pinpoints_email_secret", "s" * 32)
     monkeypatch.setattr(pinpoints, "tell_ended", lambda _hash, at: sent.append(at))
+    real = bundle.tell_ended
+
+    async def after_the_commit(session, before):
+        assert not session.in_transaction()
+        await real(session, before)
+
+    monkeypatch.setattr(bundle, "tell_ended", after_the_commit)
     return sent
 
 
