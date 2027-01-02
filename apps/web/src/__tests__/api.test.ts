@@ -2535,6 +2535,9 @@ describe("API Client", () => {
       refuse(400, { detail: "Full.", pausing_helps: true });
       await expect(api.drafts.track("d1")).rejects.toMatchObject({ pausingHelps: true });
       await expect(api.users.setNotifications({ push: true })).rejects.toMatchObject({ status: 400 });
+      mockFetch.mockImplementation(async () => ({ ok: false, status: 502, json: () => Promise.reject(new Error("not json")) }));
+      await expect(api.drafts.current()).rejects.toMatchObject({ status: 502 });
+      await expect(api.users.setNotifications({ push: true })).rejects.toMatchObject({ status: 502 });
       mockFetch.mockReset();
     });
   });

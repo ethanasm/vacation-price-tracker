@@ -514,6 +514,24 @@ describe("the trips list", () => {
     expect(screen.getByRole("link", { name: /Continue your draft/ })).toHaveTextContent("Vienna");
   });
 
+  it("lists the trips when nothing beside them can be read", async () => {
+    for (const read of [drafts.current, comparisons.newest, insights.get, billing.plan]) read.mockRejectedValue(problem(500, "Down"));
+    await open(listed());
+    expect(screen.getByTestId("trip-entry")).toHaveTextContent("$1,500");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("closes each of a trip's sheets without changing it", async () => {
+    await open(listed());
+    for (const entry of [/Price alerts/, /Price breakdown/, /Rename trip/, /Delete trip/]) {
+      await menu(entry);
+      await press("Close", sheet());
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    expect(trips.update).not.toHaveBeenCalled();
+    expect(trips.delete).not.toHaveBeenCalled();
+  });
+
   it("names a hotel draft by its city alone", async () => {
     drafts.current.mockResolvedValue(draft({ track_flights: false }));
     await open(listed());
