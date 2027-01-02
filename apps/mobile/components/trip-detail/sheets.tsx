@@ -16,6 +16,8 @@ import { BottomSheet } from '@/components/aurora/bottom-sheet';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { type AlertPrefs, alertDraft, alertFieldLabel, alertPrefs, parseAlertPrice } from '@/lib/alert-line';
 import type { TripDetail } from '@/lib/api/client';
+import type { BudgetLine } from '@/lib/bought';
+import { formatMoney } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import { chartShape, formatPrice, lowestOf, nearestDot, type PricePoint, typicalLine } from '@/lib/trip-board';
 import { Wash } from './gradients';
@@ -28,11 +30,14 @@ export type SheetName = 'more' | 'alert' | 'schedule' | 'bill' | 'history' | 're
 export function Sheet({
   title,
   open,
+  wide = false,
   onClose,
   children,
 }: {
   title: string;
   open: boolean;
+  /** More room on a large screen, for a form with pairs of fields. */
+  wide?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -42,13 +47,13 @@ export function Sheet({
   const dialog = width >= 700;
   const side = dialog ? 26 : 22;
   return (
-    <BottomSheet open={open} onClose={onClose} closeLabel="Close" centered={dialog} avoidKeyboard veil>
+    <BottomSheet open={open} onClose={onClose} closeLabel="Close" centered={dialog} avoidKeyboard veil tall={wide}>
       <View
         testID="trip-sheet"
         accessibilityViewIsModal
         style={[
           styles.sheet,
-          dialog ? [styles.dialog, { width: Math.min(465, width * 0.94) }] : null,
+          dialog ? [styles.dialog, { width: Math.min(wide ? 546 : 465, width * 0.94) }] : null,
           { backgroundColor: c.surface },
         ]}
       >
@@ -153,14 +158,24 @@ export function MenuItem({ label, onPress, disabled = false, danger = false }: M
   );
 }
 
-function Quiet({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }): React.JSX.Element {
+export function Quiet({
+  label,
+  disabled,
+  centered = false,
+  onPress,
+}: {
+  label: string;
+  disabled: boolean;
+  centered?: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.quiet, { opacity: disabled ? 0.5 : 1 }]}
+      style={[styles.quiet, centered ? styles.centered : null, { opacity: disabled ? 0.5 : 1 }]}
     >
       <T size={15} weight={700} c="blue">
         {label}
@@ -279,6 +294,7 @@ export function BillSheet({
   about,
   lines,
   paid,
+  paidNote,
   total,
   follows,
   extras,
@@ -286,7 +302,9 @@ export function BillSheet({
 }: {
   about: string;
   lines: BillLine[];
-  paid: BillLine[];
+  paid: BudgetLine[];
+  /** What paying changed. */
+  paidNote: string;
   total: number | null;
   follows: string;
   extras: BillLine[];
@@ -301,25 +319,39 @@ export function BillSheet({
           <Pair key={label} size={16.8} label={label} value={amount === null ? 'No price' : formatPrice(amount)} />
         ))}
       </View>
-      <Rule />
-      <Pair sum size={19} testID="bill-total" label="Tracked price" value={total === null ? 'No total' : formatPrice(total)} />
-      <T size={14.6} line={1.45} c="muted">
-        {follows}
-      </T>
+      {lines.length > 0 ? (
+        <>
+          <Rule />
+          <Pair sum size={19} testID="bill-total" label="Tracked price" value={total === null ? 'No total' : formatPrice(total)} />
+          <T size={14.6} line={1.45} c="muted">
+            {follows}
+          </T>
+        </>
+      ) : null}
       {extras.length > 0 || paid.length > 0 ? (
         <View style={[styles.extras, { backgroundColor: c.surfaceAlt }]}>
-          {[...paid, ...extras].map(({ label, amount }) => (
+          {paid.map(({ label, amount }) => (
+            <Pair key={label} size={16.8} label={label} value={amount} />
+          ))}
+          {paid.length > 0 ? (
+            <T size={14.6} line={1.45} c="muted">
+              {paidNote}
+            </T>
+          ) : null}
+          {extras.map(({ label, amount }) => (
             <Pair key={label} size={16.8} label={label} value={formatPrice(amount)} />
           ))}
           {estimate !== null ? (
             <>
               <Rule />
-              <Pair size={16.8} label="Estimated total" value={formatPrice(estimate)} />
+              <Pair size={16.8} label="Estimated total" value={formatMoney(estimate)} />
             </>
           ) : null}
-          <T size={14.6} line={1.45} c="muted">
-            These don’t change the tracked price or your alert.
-          </T>
+          {extras.length > 0 ? (
+            <T size={14.6} line={1.45} c="muted">
+              Costs you added don’t change the tracked price or your alert.
+            </T>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -511,6 +543,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   quiet: { minHeight: 44, justifyContent: 'center' },
+  centered: { alignItems: 'center' },
   choices: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 18, marginTop: 8 },
   field: {
     flexDirection: 'row',

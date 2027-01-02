@@ -1,7 +1,8 @@
 import React from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
-import { Bell, ChevronRight, Pencil } from '@/lib/icons';
+import { Bell, Check, ChevronRight, Pencil } from '@/lib/icons';
+import type { BudgetLine } from '@/lib/bought';
 import { useTheme } from '@/lib/theme';
 import {
   chartShape,
@@ -86,10 +87,10 @@ export function Flaps({ text, size }: { text: string; size: number }): React.JSX
     <>
       {characters.map((character, index) => {
         const place = characters.length - 1 - index;
-        if (character === ',') {
+        if (character === ',' || character === '.') {
           return (
-            <View key={`comma-${place}`} style={{ width: size * 0.31, alignItems: 'center' }}>
-              <Digit size={size}>,</Digit>
+            <View key={`${character}-${place}`} style={{ width: size * 0.31, alignItems: 'center' }}>
+              <Digit size={size}>{character}</Digit>
             </View>
           );
         }
@@ -193,6 +194,8 @@ export interface PriceBoardProps {
   typical: number | null;
   target: number | null;
   alertText: string;
+  /** What is paid already and the budget it counts toward, once a side is bought. */
+  budget: BudgetLine[];
   focus: FocusTarget;
   onOpen: (sheet: 'history' | 'alert' | 'bill', opener: string) => void;
 }
@@ -210,6 +213,7 @@ export function PriceBoard({
   typical,
   target,
   alertText,
+  budget,
   focus,
   onOpen,
 }: PriceBoardProps): React.JSX.Element {
@@ -337,6 +341,20 @@ export function PriceBoard({
           {message}
         </T>
       ) : null}
+      {budget.length > 0 ? (
+        <View testID="budget" style={[styles.budget, rule, { marginHorizontal: side }]}>
+          {budget.map(({ label, amount: value }) => (
+            <View key={label} accessible style={styles.paid}>
+              <T size={15} c="boardMuted">
+                {label}
+              </T>
+              <T size={15} weight={700} c="boardInk">
+                {value}
+              </T>
+            </View>
+          ))}
+        </View>
+      ) : null}
       <View style={[styles.tools, toolColumn ? styles.column : null, rule, { marginHorizontal: side }]}>
         <Pressable
           ref={focus('open-alert')}
@@ -366,6 +384,84 @@ export function PriceBoard({
           ]}
         >
           <T size={toolSize} weight={600} c="boardSign">
+            Breakdown
+          </T>
+          <ChevronRight size={17} color={c.boardSign} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** The board once everything is bought: what it came to, and that nothing is checked any more. */
+export function PaidBoard({
+  paid,
+  people,
+  focus,
+  onOpen,
+}: {
+  /** "$3,670.50" */
+  paid: string;
+  /** "2 adults" */
+  people: string;
+  focus: FocusTarget;
+  onOpen: (sheet: 'bill', opener: string) => void;
+}): React.JSX.Element {
+  const c = useTheme().tokens.color;
+  const layout = useBoardLayout();
+  const { fontScale } = useWindowDimensions();
+  const { by, shape } = layout;
+  const tablet = shape !== 'phone';
+  const side = by(16, 21, 30, 30);
+  // Cents take three more places on the board.
+  const cents = Math.min(by(2.3, 3.2, 3.2, 3.2) * 16 * fontScale, layout.board * 0.114);
+  const amount = paid.includes('.') ? Math.min(cents, layout.amount) : layout.amount;
+  return (
+    <View
+      testID="paid-board"
+      style={[styles.board, { borderColor: c.boardLine, borderRadius: tablet ? 18 : 15, backgroundColor: c.board }]}
+    >
+      <BoardFill />
+      <View
+        accessible
+        accessibilityLabel={`Paid, ${people}, ${paid}, Trip slot released`}
+        style={{ paddingHorizontal: side, paddingTop: by(16, 23, 26, 30), paddingBottom: by(13, 16, 20, 20) }}
+      >
+        <T
+          size={by(11.8, 13.4, 13.4, 13.4)}
+          weight={700}
+          c="boardMuted"
+          tracking={by(0.06, 0.095, 0.095, 0.095)}
+          style={{ marginBottom: by(7, 12, 12, 12) }}
+        >
+          {`Paid · ${people}`.toUpperCase()}
+        </T>
+        <View testID="trip-total" style={[styles.amount, { gap: tablet ? amount * 0.07 : 3 }]}>
+          <T size={amount * 0.74} weight={800} c="boardSign" allowFontScaling={false} style={{ marginRight: amount * 0.05 }}>
+            $
+          </T>
+          <Flaps text={paid.slice(1)} size={amount} />
+        </View>
+        <T size={by(14, 16.3, 16.3, 16.3)} weight={600} c="boardMuted" style={{ marginTop: by(10, 13, 13, 13) }}>
+          Trip slot released
+        </T>
+      </View>
+      <View style={[styles.tools, { marginHorizontal: side, borderTopWidth: 1, borderTopColor: c.boardLine }]}>
+        <View accessible style={[styles.tool, styles.done]}>
+          <Check size={18} color={c.boardSign} />
+          <T size={14} weight={600} c="boardInk" style={styles.shrink}>
+            All bought · Price checks stopped
+          </T>
+        </View>
+        <Pressable
+          ref={focus('open-bill')}
+          testID="open-bill"
+          accessibilityRole="button"
+          accessibilityLabel="Price breakdown"
+          onPress={() => onOpen('bill', 'open-bill')}
+          style={({ pressed }) => [styles.tool, { minHeight: 46, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <T size={by(14, 14.5, 16, 16)} weight={600} c="boardSign">
             Breakdown
           </T>
           <ChevronRight size={17} color={c.boardSign} />
@@ -418,4 +514,7 @@ const styles = StyleSheet.create({
   column: { flexDirection: 'column', alignItems: 'stretch' },
   tool: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
   shrink: { flexShrink: 1 },
+  budget: { gap: 8, paddingVertical: 11 },
+  paid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 },
+  done: { flexGrow: 1, flexBasis: 128, minHeight: 46, gap: 6 },
 });

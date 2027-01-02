@@ -36,10 +36,11 @@ import { OptionFlights } from "./option-flights";
 import styles from "./trip-detail.module.css";
 
 /** A side's or ticket's heading: what it is, its price, and how that moved. */
-function Group({
+export function Group({
   title,
   icon,
   price,
+  paid,
   waiting = false,
   move = null,
   since = null,
@@ -49,6 +50,8 @@ function Group({
   title: string;
   icon: ReactNode;
   price: number | string | null;
+  /** What a bought side cost, to the cent, in place of a price. */
+  paid?: string;
   waiting?: boolean;
   move?: PriceMove | null;
   since?: string | null;
@@ -71,7 +74,7 @@ function Group({
           {waiting ? (
             <span className={styles.pill}>Checking</span>
           ) : (
-            formatPrice(price)
+            (paid ?? formatPrice(price))
           )}
           {move && !waiting && price !== null && (
             <span
@@ -175,6 +178,8 @@ export interface FlightGroupsProps {
   since: string | null;
   /** A pick is being saved: its ticket's price is still the last pick's. */
   busyLegId: string | null;
+  /** Under the last flight. */
+  after?: ReactNode;
   onCompare: (legId: string, opener: string) => void;
   onGrouping: (legId: string, separate: boolean) => void;
   onRetry: () => void;
@@ -187,6 +192,7 @@ export function FlightGroups(props: Readonly<FlightGroupsProps>) {
     move,
     since,
     busyLegId,
+    after,
     onCompare,
     onGrouping,
     onRetry,
@@ -349,6 +355,7 @@ export function FlightGroups(props: Readonly<FlightGroupsProps>) {
             </Row>
           );
         })}
+        {index === tickets.length - 1 && after}
       </Group>
     );
   });
@@ -369,6 +376,8 @@ export interface HotelGroupProps {
   checking: boolean;
   saving: boolean;
   isRemoving: boolean;
+  /** Under the stay. */
+  after?: ReactNode;
   onCompare: (opener: string) => void;
   onRemove: (offerKey: string) => void;
 }
@@ -481,6 +490,7 @@ export function HotelGroup(props: Readonly<HotelGroupProps>) {
           )
         )}
       </Row>
+      {props.after}
     </Group>
   );
 }

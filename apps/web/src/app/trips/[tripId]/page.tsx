@@ -125,6 +125,7 @@ import { BOOK_COPY } from "@/lib/booking";
 import { BookDialog } from "@/components/trip/book-dialog";
 import { MarkBoughtDialog, type MarkBoughtRequest } from "@/components/aurora/mark-bought-dialog";
 import { PurchaseRecord } from "@/components/aurora/purchase-record";
+import { PurchaseSheet, type PurchaseRequest, type SideForSale } from "@/components/trip-detail/purchase-sheet";
 import { TripBoard } from "@/components/trip-detail/trip-board";
 import { localToday } from "@/components/compare/search-sheet";
 import { offersNearby } from "@/lib/compare";
@@ -1222,6 +1223,7 @@ export default function TripDetailPage({
   const [requestedChartView, setRequestedChartView] = useState<ChartView>("total");
   const [isRemovingOffer, setIsRemovingOffer] = useState(false);
   const [markRequest, setMarkRequest] = useState<MarkBoughtRequest | null>(null);
+  const [purchaseRequest, setPurchaseRequest] = useState<PurchaseRequest | null>(null);
   const [bookKind, setBookKind] = useState<PurchaseKind | null>(null);
   const [isMarking, setIsMarking] = useState(false);
   const [undoingId, setUndoingId] = useState<string | null>(null);
@@ -1517,6 +1519,20 @@ export default function TripDetailPage({
       }
     } finally {
       setIsMarking(false);
+    }
+  };
+
+  /** The trip as the server has it now, for the purchase sheet. Null when it can't be read. */
+  const reloadTrip = async (): Promise<TripDetail | null> => {
+    try {
+      const { data } = await api.trips.getDetails(tripId);
+      legChanges.current += 1;
+      setError(null);
+      applyDetail(data);
+      return data.trip;
+    } catch (err) {
+      toast.error(resolveTripErrorMessage(err));
+      return null;
     }
   };
 
@@ -1834,16 +1850,21 @@ export default function TripDetailPage({
 
   // The mark form starts from the current pick: the name and price the hero shows,
   // or what the sellers just opened ask.
+  const sideForSale = (kind: PurchaseKind): SideForSale =>
+    kind === "flight"
+      ? {
+          name: selectedFlightLabel ?? null,
+          price: selectedFlight?.price ?? (lastPicksPrice ? null : effectiveFlightPrice),
+          offerKey: selectedFlight?.stable_key ?? null,
+        }
+      : {
+          name: selectedHotelLabel ?? null,
+          price: selectedHotel?.price ?? effectiveHotelPrice,
+          offerKey: selectedHotel?.stable_key ?? null,
+        };
   const openMarkBought = (kind: PurchaseKind, paid?: number) => {
-    const pick =
-      kind === "flight"
-        ? { label: selectedFlightLabel, price: selectedFlight?.price ?? (lastPicksPrice ? null : effectiveFlightPrice), key: selectedFlight?.stable_key }
-        : { label: selectedHotelLabel, price: selectedHotel?.price ?? effectiveHotelPrice, key: selectedHotel?.stable_key };
-    setMarkRequest({
-      kind,
-      draft: purchaseDraft({ label: pick.label, price: paid ?? pick.price }, new Date()),
-      offerKey: pick.key ?? null,
-    });
+    const { name, price, offerKey } = sideForSale(kind);
+    setMarkRequest({ kind, draft: purchaseDraft({ label: name, price: paid ?? price }, new Date()), offerKey });
   };
   // The sellers are asked for the flights and hotel the server has, so not while a pick is being priced.
   const canBook = (kind: PurchaseKind) => (kind === "flight" ? !checking && !pricingNow : !isPickingHotel);
@@ -2033,6 +2054,9 @@ export default function TripDetailPage({
   const slimRoute =
     onTicketPath || isMultiCity ? routeChain(trip.legs ?? []).join(" → ") : `${trip.origin_airport} → ${trip.destination_code}`;
 
+  // The redesign prices flights by ticket, so the old combinations list keeps the old page.
+  const showsTripBoard = features.tripDetailV2 && !flightsPaused && (onTicketPath || !trackFlights);
+
   const firstCheck = (
     <FirstCheck
       trip={trip}
@@ -2054,17 +2078,21 @@ export default function TripDetailPage({
       onTripDeleted={handleBack}
     />
   );
+  const bookDialog = (
+    <BookDialog
+      tripId={tripId}
+      kind={bookKind}
+      onClose={() => setBookKind(null)}
+      onBooked={(kind, paid, listed) => {
+        setBookKind(null);
+        if (showsTripBoard) setPurchaseRequest({ step: "mark", kind, paid, listed });
+        else openMarkBought(kind, paid);
+      }}
+    />
+  );
   const dialogs = (
     <>
-      <BookDialog
-        tripId={tripId}
-        kind={bookKind}
-        onClose={() => setBookKind(null)}
-        onBooked={(kind, paid) => {
-          setBookKind(null);
-          openMarkBought(kind, paid);
-        }}
-      />
+      {bookDialog}
       <MarkBoughtDialog
         request={markRequest}
         isSubmitting={isMarking}
@@ -2074,20 +2102,7 @@ export default function TripDetailPage({
     </>
   );
 
-  // The redesign prices flights by ticket, so the old combinations list keeps the old page.
-  if (features.tripDetailV2 && !flightsPaused && (onTicketPath || !trackFlights)) {
-    const records = purchases.length > 0 ? <div className={styles.stack}>{purchases.map(record)}</div> : null;
-    let instead: React.ReactNode;
-    if (allBooked) {
-      instead = (
-        <section className={styles.stack} data-testid="all-booked">
-          <p className={styles.allBookedLine}>{everythingBookedLine(purchases)}</p>
-          {records}
-        </section>
-      );
-    } else if (awaitingFirstPrice) {
-      instead = firstCheck;
-    }
+  if (showsTripBoard) {
     return (
       <TripBoard
         trip={pendingPick ? withPick(trip, pendingPick.legId, pendingPick.key) : trip}
@@ -2114,8 +2129,9 @@ export default function TripDetailPage({
           delete: isDeleting,
         }}
         splitNote={splitNote}
-        records={records}
-        instead={instead}
+        allBought={allBooked}
+        deadlines={features.cancellationReminders}
+        instead={awaitingFirstPrice && !allBooked ? firstCheck : undefined}
         canBook={canBook}
         chat={showsChat ? { open: isChatOpen, toggle: setChatOpen, panel: tripChat } : null}
         onPick={handlePick}
@@ -2127,11 +2143,25 @@ export default function TripDetailPage({
         onTracking={(on) => void handleStatusToggle(on)}
         onRename={handleRename}
         onDelete={() => void handleDelete()}
-        dialogOpen={bookKind !== null || markRequest !== null}
+        dialogOpen={bookKind !== null}
+        purchasing={purchaseRequest !== null}
         onBook={setBookKind}
-        onMarkBought={openMarkBought}
+        onPurchase={setPurchaseRequest}
       >
-        {dialogs}
+        {bookDialog}
+        {purchaseRequest && (
+          <PurchaseSheet
+            trip={trip}
+            forSale={{
+              flight: trackFlights ? sideForSale("flight") : undefined,
+              hotel: trackHotels ? sideForSale("hotel") : undefined,
+            }}
+            deadlines={features.cancellationReminders}
+            request={purchaseRequest}
+            onReload={reloadTrip}
+            onClose={() => setPurchaseRequest(null)}
+          />
+        )}
       </TripBoard>
     );
   }

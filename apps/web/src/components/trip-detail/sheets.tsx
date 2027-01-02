@@ -18,7 +18,9 @@ import {
   parseAlertPrice,
 } from "@/lib/alert-line";
 import type { TripDetail } from "@/lib/api";
+import type { BudgetLine } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
+import { formatMoney } from "@/lib/purchases";
 import {
   chartShape,
   lowestOf,
@@ -36,11 +38,14 @@ export type SheetName =
 export function Sheet({
   title,
   opener,
+  wide = false,
   onClose,
   children,
 }: Readonly<{
   title: string;
   opener: string;
+  /** More room on a large screen, for a form with pairs of fields. */
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }>) {
@@ -49,7 +54,7 @@ export function Sheet({
       <Dialog.Portal>
         <Dialog.Overlay className={styles.veil} />
         <Dialog.Content
-          className={styles.sheet}
+          className={`${styles.sheet} ${wide ? styles.wide : ""}`}
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -208,6 +213,7 @@ export function BillSheet({
   about,
   lines,
   paid,
+  paidNote,
   total,
   follows,
   extras,
@@ -215,7 +221,9 @@ export function BillSheet({
 }: Readonly<{
   about: string;
   lines: BillLine[];
-  paid: BillLine[];
+  paid: BudgetLine[];
+  /** What paying changed. */
+  paidNote: string;
   total: number | null;
   follows: string;
   extras: BillLine[];
@@ -230,15 +238,29 @@ export function BillSheet({
           <b>{amount === null ? "No price" : formatPrice(amount)}</b>
         </div>
       ))}
-      <hr />
-      <div className={`${styles.pair} ${styles.sum}`} data-testid="bill-total">
-        <span>Tracked price</span>
-        <b>{total === null ? "No total" : formatPrice(total)}</b>
-      </div>
-      <small>{follows}</small>
+      {lines.length > 0 && (
+        <>
+          <hr />
+          <div
+            className={`${styles.pair} ${styles.sum}`}
+            data-testid="bill-total"
+          >
+            <span>Tracked price</span>
+            <b>{total === null ? "No total" : formatPrice(total)}</b>
+          </div>
+          <small>{follows}</small>
+        </>
+      )}
       {(extras.length > 0 || paid.length > 0) && (
         <div className={styles.extras}>
-          {[...paid, ...extras].map(({ label, amount }) => (
+          {paid.map(({ label, amount }) => (
+            <div key={label} className={styles.pair}>
+              <span>{label}</span>
+              <b>{amount}</b>
+            </div>
+          ))}
+          {paid.length > 0 && <small>{paidNote}</small>}
+          {extras.map(({ label, amount }) => (
             <div key={label} className={styles.pair}>
               <span>{label}</span>
               <b>{formatPrice(amount)}</b>
@@ -249,11 +271,15 @@ export function BillSheet({
               <hr />
               <div className={styles.pair}>
                 <span>Estimated total</span>
-                <b>{formatPrice(estimate)}</b>
+                <b>{formatMoney(estimate)}</b>
               </div>
             </>
           )}
-          <small>These don't change the tracked price or your alert.</small>
+          {extras.length > 0 && (
+            <small>
+              Costs you added don't change the tracked price or your alert.
+            </small>
+          )}
         </div>
       )}
     </div>

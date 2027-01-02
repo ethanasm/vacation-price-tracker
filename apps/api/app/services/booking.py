@@ -212,6 +212,7 @@ async def _hotel_option(seller: HotelSeller, prefs: HotelPrefs, tracked: bool) -
         seller=seller.seller,
         price=seller.price * prefs.rooms,
         includes=includes,
+        free_cancellation_until=seller.free_cancellation_until,
         tracked=tracked and not short,
         fits=not short,
         link=await _link_path(seller.link),

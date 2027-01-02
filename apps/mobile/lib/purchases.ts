@@ -7,8 +7,9 @@
  * false), so the screens only add the record, the mark/undo actions and the
  * nothing-left-to-track state.
  */
-import type { Purchase, PurchaseCreate, PurchaseKind } from './api/client';
+import type { CancellationUpdate, Purchase, PurchaseCreate, PurchaseKind } from './api/client';
 import { ApiError, isProblem } from './api/errors';
+import type { Tracking } from './trip-board';
 import { addDaysIso, parseIsoDate } from './trip-form';
 import type { TrackedSides } from './offer-snapshot';
 import type { ChartPoint } from './aurora';
@@ -88,6 +89,45 @@ export function purchaseRecordLine(p: Purchase): string {
 /** Chart marker label: `Flights bought · $512`. */
 export function purchaseMarkerLabel(p: Purchase): string {
   return `${SIDE_DONE[p.kind]} · ${formatMoney(p.price)}`;
+}
+
+/** The redesigned trip page's words for buying a side. Shared with web; keep identical. */
+export const BOUGHT_COPY = {
+  flight: {
+    tab: 'Flights',
+    open: 'Mark flights as bought',
+    marked: 'Flights marked as bought',
+    undoes: 'This removes the flights receipt.',
+  },
+  hotel: {
+    tab: 'Hotel',
+    open: 'Mark hotel as bought',
+    marked: 'Hotel marked as bought',
+    undoes: 'This removes the hotel receipt and any cancellation reminders.',
+  },
+} as const satisfies Record<PurchaseKind, Record<string, string>>;
+
+const CHECKS_AFTER_UNDO: Record<Tracking, string> = {
+  on: 'Price checks resume.',
+  paused: 'This trip stays paused.',
+  over: "The trip's dates have passed, so price checks stay off.",
+};
+
+/** What undoing a purchase does, asked before it. */
+export function undoLine(kind: PurchaseKind, tracking: Tracking): string {
+  return `${BOUGHT_COPY[kind].undoes} ${CHECKS_AFTER_UNDO[tracking]} Your booking stays with the seller.`;
+}
+
+/** `Bought Mar 1 · $1,850`, a bought side's chip. */
+export function boughtChip(p: Purchase): string {
+  return `Bought ${purchaseDayLabel(p.purchased_on)} · ${formatMoney(p.price)}`;
+}
+
+/** What marking a side changes, said before it is saved. `others` are the sides still tracked after it. */
+export function marksLine(others: readonly PurchaseKind[]): string {
+  const [left] = others;
+  if (!left) return 'No booking is made. Price checks stop for this trip.';
+  return `No booking is made. ${left === 'flight' ? 'Flights stay tracked.' : 'The hotel stays tracked.'}`;
 }
 
 /** What was paid across every purchase, summed in cents. */
@@ -182,9 +222,18 @@ export function markPrefill(
 // Whole digits, then optionally 1 or 2 decimals: `12.` and `.5` are refused, as on web.
 const PRICE_RE = /^\d+(\.\d{1,2})?$/;
 
-/** The typed price without a dollar sign, thousands separators or spaces, as on web: `$1,488` → `1488`. */
+/**
+ * The typed price without a dollar sign, separators or spaces. "185,25" means 185.25:
+ * some number pads only have a comma.
+ */
 function plainPrice(price: string): string {
-  return price.replace(/[$,\s]/g, '');
+  const typed = price.replace(/[$\s]/g, '');
+  return /^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, '');
+}
+
+/** What a price field keeps of what is typed: digits and both separators, which `plainPrice` reads. */
+export function typedPrice(text: string): string {
+  return text.replace(/[^0-9.,]/g, '');
 }
 
 /** The API's limits, checked before sending so the form can say what's wrong (web's copy). */
@@ -208,7 +257,12 @@ export function validatePurchaseForm(form: PurchaseForm, today: string): Purchas
 }
 
 /** The POST body; `offerKey` is the pick's server stable_key, when there was one. */
-export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerKey: string | null | undefined): PurchaseCreate {
+export function buildPurchaseBody(
+  kind: PurchaseKind,
+  form: PurchaseForm,
+  offerKey: string | null | undefined,
+  cancellation?: CancellationUpdate | null,
+): PurchaseCreate {
   const body: PurchaseCreate = {
     kind,
     price: (toCents(plainPrice(form.price)) / 100).toFixed(2),
@@ -216,6 +270,7 @@ export function buildPurchaseBody(kind: PurchaseKind, form: PurchaseForm, offerK
     label: form.label.trim(),
   };
   if (offerKey) body.offer_key = offerKey;
+  if (cancellation) body.cancellation = cancellation;
   return body;
 }
 

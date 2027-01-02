@@ -106,7 +106,21 @@ async def save_cancellation(
     flag off no deadline can be added, and one saved before can still be changed.
     """
     purchase = await _hotel_purchase(db, trip_id, purchase_id)
-    row = await _of_purchase(db, purchase_id)
+    try:
+        row = await write_cancellation(db, purchase, wanted, now)
+        await db.commit()
+    except IntegrityError as exc:
+        # The purchase was undone, or another save came first.
+        await db.rollback()
+        raise CancellationChanged() from exc
+    return row
+
+
+async def write_cancellation(
+    db: AsyncSession, purchase: TripPurchase, wanted: CancellationUpdate, now: datetime
+) -> HotelCancellation:
+    """``save_cancellation`` without the commit, for a purchase and its deadline saved as one."""
+    row = await _of_purchase(db, purchase.id)
     if row is None and not await is_feature_enabled(db, FeatureFlags.HOTEL_CANCELLATION_REMINDERS):
         raise CancellationRemindersOff()
 
@@ -123,7 +137,7 @@ async def save_cancellation(
 
     reschedule = moved or row is None or row.remind != wanted.remind
     if row is None:
-        row = HotelCancellation(trip_id=trip_id, purchase_id=purchase_id)
+        row = HotelCancellation(trip_id=purchase.trip_id, purchase_id=purchase.id)
     row.cutoff_local = local
     row.time_zone = wanted.time_zone
     row.repeated_time = repeated_time
@@ -131,22 +145,16 @@ async def save_cancellation(
     row.remind = wanted.remind
     row.revision = purchase.cancellation_revision = uuid.uuid4()
     db.add(row)
-    try:
-        await db.flush()
-        if reschedule:
-            await _drop_pending(db, row.id)
-            if row.remind:
-                for hours, due_at in reminder_times(cutoff_at, now):
-                    db.add(
-                        CancellationReminder(
-                            trip_id=trip_id, cancellation_id=row.id, hours_before=hours, due_at=due_at
-                        )
+    await db.flush()
+    if reschedule:
+        await _drop_pending(db, row.id)
+        if row.remind:
+            for hours, due_at in reminder_times(cutoff_at, now):
+                db.add(
+                    CancellationReminder(
+                        trip_id=purchase.trip_id, cancellation_id=row.id, hours_before=hours, due_at=due_at
                     )
-        await db.commit()
-    except IntegrityError as exc:
-        # The purchase was undone, or another save came first.
-        await db.rollback()
-        raise CancellationChanged() from exc
+                )
     return row
 
 

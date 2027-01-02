@@ -22,6 +22,8 @@ class BookingOption(BaseModel):
     price: Decimal
     # What the seller says is included or costs extra, as display copy.
     includes: list[str] = Field(default_factory=list)
+    # The last day a hotel can be cancelled for free, as the listing words it ("Jun 15"). A hint: it has no time.
+    free_cancellation_until: str | None = None
     sold_by_airline: bool = False
     # The fare the trip's price is, by the trip's fare settings.
     tracked: bool = False

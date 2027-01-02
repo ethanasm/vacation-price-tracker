@@ -939,7 +939,7 @@
           "trips"
         ],
         "summary": "Mark Bought",
-        "description": "Mark the trip's flights or hotel as bought.\n\nThat side stops being tracked: its tracking flag turns off and it leaves\nevery price. The purchase is kept as a record; undo it to track the side\nagain. The alert is adjusted at read time, and its dedup marker cleared so\nit re-arms against the new number. Alerts already waiting for the digest\nwere priced with the bought side, so they are dropped.",
+        "description": "Mark the trip's flights or hotel as bought.\n\nThat side stops being tracked: its tracking flag turns off and it leaves\nevery price. The purchase is kept as a record; undo it to track the side\nagain. The alert is adjusted at read time, and its dedup marker cleared so\nit re-arms against the new number. Alerts already waiting for the digest\nwere priced with the bought side, so they are dropped. A hotel's\n``cancellation`` is saved with it: when the deadline is refused, nothing is\nmarked as bought.",
         "operationId": "mark_bought_v1_trips__trip_id__purchases_post",
         "parameters": [
           {
@@ -2699,6 +2699,17 @@
             },
             "type": "array",
             "title": "Includes"
+          },
+          "free_cancellation_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Cancellation Until"
           },
           "sold_by_airline": {
             "type": "boolean",
@@ -5421,6 +5432,17 @@
             ],
             "title": "Offer Key",
             "description": "The stable_key of the offer it was bought from, when there was one"
+          },
+          "cancellation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CancellationUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A hotel's free cancellation deadline, saved together with the purchase or not at all"
           }
         },
         "type": "object",
@@ -6609,6 +6631,17 @@
                 "type": "null"
               }
             ]
+          },
+          "reminder_channels": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "email",
+                "push"
+              ]
+            },
+            "type": "array",
+            "title": "Reminder Channels"
           },
           "tickets": {
             "items": {

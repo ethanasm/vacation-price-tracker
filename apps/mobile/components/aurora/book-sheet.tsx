@@ -118,7 +118,7 @@ function BookBody({
   tripId: string;
   kind: PurchaseKind;
   onClose: () => void;
-  onBooked: (paid: number) => void;
+  onBooked: (paid: number, listed: string | null) => void;
 }): React.JSX.Element {
   const api = useApiClient();
   const { tokens } = useTheme();
@@ -173,7 +173,7 @@ function BookBody({
       <ButtonRow>
         <Button label={paid === null ? 'Close' : 'Not yet'} variant="secondary" testID="book-close" onPress={onClose} />
         {paid !== null ? (
-          <Button label="Yes, I booked" testID="book-done" onPress={() => onBooked(paid)} />
+          <Button label="Yes, I booked" testID="book-done" onPress={() => onBooked(paid, opened[0]?.free_cancellation_until ?? null)} />
         ) : null}
       </ButtonRow>
     </>
@@ -184,7 +184,8 @@ function BookBody({
  * Bottom sheet with who sells the trip's flights or hotel now: the mobile twin
  * of web's BookDialog. A seller opens in the phone's browser; once one was
  * opened for every ticket it asks whether the user booked, and `onBooked` gets
- * what those prices come to. Open while `kind` is set.
+ * what those prices come to and, for a hotel, the last day the listing says it can be
+ * cancelled for free. Open while `kind` is set.
  */
 export function BookSheet({
   tripId,
@@ -195,7 +196,7 @@ export function BookSheet({
   tripId: string;
   kind: PurchaseKind | null;
   onClose: () => void;
-  onBooked: (kind: PurchaseKind, paid: number) => void;
+  onBooked: (kind: PurchaseKind, paid: number, listed: string | null) => void;
 }): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
@@ -224,7 +225,7 @@ export function BookSheet({
           ]}
         >
           {dialog ? null : <View style={[styles.handle, { backgroundColor: c.soft }]} />}
-          <BookBody key={shown} tripId={tripId} kind={shown} onClose={onClose} onBooked={(paid) => onBooked(shown, paid)} />
+          <BookBody key={shown} tripId={tripId} kind={shown} onClose={onClose} onBooked={(paid, listed) => onBooked(shown, paid, listed)} />
         </GlassSurface>
       ) : null}
     </BottomSheet>

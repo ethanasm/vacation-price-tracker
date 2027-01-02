@@ -77,7 +77,7 @@ it("asks whether it was booked once a seller was opened for every ticket", async
   expect(screen.queryByText("Did you book your flights?")).not.toBeInTheDocument();
   await userEvent.click(within(screen.getByRole("region", { name: "OPO → SFO" })).getByRole("link"));
   await userEvent.click(screen.getByRole("button", { name: "Yes, I booked" }));
-  expect(onBooked).toHaveBeenCalledWith("flight", 1350.5);
+  expect(onBooked).toHaveBeenCalledWith("flight", 1350.5, null);
   await userEvent.click(screen.getByRole("button", { name: "Not yet" }));
   expect(onClose).toHaveBeenCalled();
 });
