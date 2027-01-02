@@ -367,6 +367,36 @@ it('shows one highlight behind a whole trip while it is pressed', async () => {
   assert.equal(page.host('press-tint').length, 0);
 });
 
+const billOf = async (over) => {
+  draft = null;
+  api.listTrips = async () => [tracked(over)];
+  const page = await show(React.createElement(TripsHome));
+  await page.tap('trip-menu-t1');
+  await page.tap('menu-bill');
+  await swap();
+  return page.all().split('Price breakdown').pop();
+};
+
+for (const [where, side, target, status, shown] of [
+  ['near its trip alert', 'trip', '3166.75', 'active', ['$1,324.74', '$1,842.50', '$3,167.24']],
+  ['near its flight alert', 'flight', '1324.75', 'active', ['$1,324.74', '$1,842.50', '$3,167.24']],
+  ['near its hotel alert', 'hotel', '1842.49', 'active', ['$1,324.74', '$1,842.50', '$3,167.24']],
+  ['far from its alert', 'trip', '3000', 'active', ['$1,325', '$1,843', '$3,167']],
+  ['near its alert while paused', 'trip', '3166.75', 'paused', ['$1,325', '$1,843', '$3,167']],
+]) {
+  it(`breaks a price ${where} down as the trip page does`, async () => {
+    const alert = { threshold_type: `${side}_total`, threshold_value: target, notify_without_threshold: false };
+    const bill = await billOf({ current_flight_price: '1324.74', current_hotel_price: '1842.50', total_price: '3167.24', alert, status });
+    assert.deepEqual(bill.split('Your alert')[0].match(/\$[\d,]+(\.\d\d)?/g)?.slice(0, 3), shown);
+  });
+}
+
+it('gives no total while a tracked price is missing', async () => {
+  const bill = await billOf({ current_flight_price: null, total_price: '500' });
+  assert.match(bill, /No total/);
+  assert.equal(bill.match(/\$500/g).length, 1);
+});
+
 it('starts empty, and offers another try when the list cannot be read', async () => {
   draft = null;
   api.listTrips = async () => [];

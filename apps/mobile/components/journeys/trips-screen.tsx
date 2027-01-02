@@ -38,7 +38,7 @@ import { isStarted, pauseProblem } from '@/lib/new-trip';
 import { formatMoney, nothingLeftToTrack } from '@/lib/purchases';
 import { PINPOINTS_URL, previewOf, stillWaiting } from '@/lib/pinpoints';
 import { useTheme } from '@/lib/theme';
-import { alertFollows, trackingOf } from '@/lib/trip-board';
+import { alertFollows, centsShown, trackingOf } from '@/lib/trip-board';
 import { todayIso } from '@/lib/trip-form';
 import { INSIGHTS_KEY, invalidateTrip, invalidateTripLists, refetchInsights } from '@/lib/trip-queries';
 import {
@@ -704,6 +704,9 @@ function Bill({ trip }: { trip: TripSummary }): React.JSX.Element {
     ...(sides.trackHotels ? [{ label: 'Hotel', amount: prices.hotel }] : []),
   ];
   const all = nothingLeftToTrack(trip);
+  const held = alertPrices(prices, sides);
+  const tracking = trackingOf(trip.status);
+  const cents = centsShown(trip.alert, held, tracking, sides);
   return (
     <BillSheet
       about={`${trip.name} · ${tripDays(trip)}`}
@@ -713,8 +716,9 @@ function Bill({ trip }: { trip: TripSummary }): React.JSX.Element {
         amount: formatMoney(price),
       }))}
       paidNote={paymentsNote(trip, all)}
-      total={all ? null : prices.total}
-      follows={alertFollows(trip.alert, alertPrices(prices, sides), trackingOf(trip.status))}
+      total={all ? null : held.total}
+      cents={cents.total || cents.flight || cents.hotel}
+      follows={alertFollows(trip.alert, held, tracking)}
       extras={(trip.receipt?.extra_costs ?? []).map(({ label, amount }) => ({ label, amount: Number(amount) }))}
       estimate={number(trip.receipt?.estimated_total)}
     />
