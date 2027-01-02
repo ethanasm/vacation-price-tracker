@@ -13,6 +13,7 @@ from app.services.excluded_offers import EMPTY_EXCLUSIONS, load_exclusions
 from app.services.insights_loader import insight_cards
 from app.services.purchases import describe_purchase, has_side_to_track
 from app.services.trip_chat import price_facts
+from app.services.trip_drafts import NOT_A_DRAFT
 from app.services.trip_legs import load_live, route_text
 from app.tools.base import BaseTool
 
@@ -50,7 +51,7 @@ class ListTripsTool(BaseTool):
         """
         user_uuid = uuid.UUID(user_id)
 
-        stmt = select(Trip).where(Trip.user_id == user_uuid).order_by(Trip.created_at.desc())
+        stmt = select(Trip).where(Trip.user_id == user_uuid, NOT_A_DRAFT).order_by(Trip.created_at.desc())
 
         # Optional status filter
         status_filter = args.get("status")

@@ -1512,6 +1512,25 @@ async def test_a_check_after_a_hotel_edit_within_60s_is_not_a_duplicate(worker_d
     assert snapshot.raw_data["hotels"]["search"] == "three-nights"
 
 
+async def test_a_review_asked_again_within_60s_gets_its_own_answer(worker_db):
+    trip_id, ticket_id, leg_ids = await _trip_with_legs(worker_db)
+    payload = _ticket_payload(trip_id, ticket_id, leg_ids)
+    first = await pc.save_snapshot_activity(payload)
+    now = datetime.now(UTC)
+    async with pc.AsyncSessionLocal() as session:
+        owner = (await session.get(pc.Trip, uuid.UUID(str(trip_id)))).user_id
+        session.add(
+            pc.TripDraft(
+                trip_id=uuid.UUID(str(trip_id)), user_id=owner, name="Alps", notification={}, searched_at=now,
+                created_at=now, expires_at=now + timedelta(days=1),
+            )  # fmt: skip
+        )
+        await session.commit()
+    again = await pc.save_snapshot_activity(payload)
+    assert again != first
+    assert await pc.save_snapshot_activity(payload) == again  # The same answer saved twice is still one.
+
+
 async def test_a_check_someone_asked_for_leaves_the_days_scheduled_ones_alone(monkeypatch):
     """The app has 20 searches left and 15 are kept: enough for a scheduled check of 6, and not for a refresh."""
     monkeypatch.setattr(pc.settings, "mock_prices", False)

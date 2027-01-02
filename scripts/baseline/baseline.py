@@ -63,6 +63,7 @@ from app.main import app  # noqa: E402
 from app.models.device_token import DeviceToken  # noqa: E402
 from app.models.subscription import Subscription  # noqa: E402
 from app.models.user import User  # noqa: E402
+from app.services import capacity  # noqa: E402
 from app.services.accounts import allowance_of, load_account  # noqa: E402
 from app.services.checks_due import tracked_trips  # noqa: E402
 from sqlalchemy import text  # noqa: E402
@@ -612,6 +613,109 @@ async def compared(web: Traveler, phone: Traveler, temporal: Client, old_trip: s
     expect("the same request again costs nothing", (await web.call("POST", "/comparisons", **wanted))["id"] == comparison_id, True)
 
 
+async def reviewed(web: Traveler, phone: Traveler, old_trip: str) -> None:
+    print("V18, V28, V29 review prices, edit nothing, and replace a trip with the plan full")
+    async with AsyncSessionLocal() as session:
+        await set_feature_flag(session, "journeys_v2", True)
+        await session.commit()
+    form = {
+        "name": "Alps", "origin_airport": "SFO", "destination_code": "MUC", "depart_date": "2027-09-18",
+        "return_date": "2027-09-26", "adults": 2, "hotel_prefs": {**STAY, "check_out": "2027-09-26"},
+        "notification_prefs": {"threshold_type": "trip_total", "threshold_value": "0", "notify_without_threshold": True},
+    }  # fmt: skip
+
+    async def statuses() -> dict[str, str]:
+        return {trip["name"]: trip["status"] for trip in await phone.call("GET", "/trips")}
+
+    async def refused(path: str, **body: Any) -> str:
+        try:
+            await web.call("POST", path, **body)
+        except AssertionError as exc:
+            return str(exc).split(": ")[1][:3]
+        return "no"
+
+    before = await statuses()
+    draft = await web.call("POST", "/trip-drafts", **form)
+    trip_id = draft["trip_id"]
+    expect("a review starts with a check", draft["check"], "running")
+    await web.checked(trip_id)
+    expect("the review is open on the phone", (await phone.call("GET", "/trip-drafts"))["check"], "done")
+    expect("a review is not a trip yet", await statuses(), before)
+    trip, history = await web.trip(trip_id)
+    expect("the review's first price", prices(trip)["total"], 3550)
+
+    hotels = {hotel["name"]: hotel["stable_key"] for hotel in history[0]["hotel_offers"]}
+    option = trip["legs"][0]["board"]["options"][1]
+    await web.call("PATCH", f"/trips/{trip_id}/legs/{trip['legs'][0]['id']}/pick", key=option["key"])
+    await web.checked(trip_id)
+    await web.call("PUT", f"/trips/{trip_id}/hotel-pick", key=hotels["Hotel Isar"])
+    await web.checked(trip_id)
+    picked, _ = await web.trip(trip_id)
+
+    def chosen(trip: dict[str, Any]) -> list[Any]:
+        return [trip["legs"][0]["picked_key"], trip["picked_hotel"]["name"], prices(trip)["total"]]
+
+    expect("the review's picks", chosen(picked)[:2], [option["key"], "Hotel Isar"])
+    first = len(sent)
+    same = await web.call("PUT", f"/trip-drafts/{trip_id}", **form)
+    expect("an unchanged edit asks nothing", [same["check"], len(sent) - first], ["done", 0])
+    expect("and keeps the picks", chosen((await web.trip(trip_id))[0]) == chosen(picked), True)
+    expect("also on the phone", chosen((await phone.trip(trip_id))[0]) == chosen(picked), True)
+
+    first = len(sent)
+    wider = {**form, "hotel_prefs": {**STAY, "check_out": "2027-09-27"}}
+    await web.call("PUT", f"/trip-drafts/{trip_id}", **wider)
+    await web.checked(trip_id)
+    expect("another stay keeps both picks", chosen((await web.trip(trip_id))[0])[:2], chosen(picked)[:2])
+    expect("and is priced once", len(sent) - first > 0, True)
+
+    track = f"/trip-drafts/{trip_id}/track"
+    expect("no room without a pause", await refused(track, pause_trip_id=None), "400")
+    expect("so nothing changed", await statuses(), before)
+    real_check = capacity.Room.check
+
+    async def broken(_room: Any) -> None:
+        raise capacity.TripLimitExceeded("The save failed.")
+
+    capacity.Room.check = broken  # type: ignore[method-assign]
+    expect("a save that fails", await refused(track, pause_trip_id=old_trip), "400")
+    capacity.Room.check = real_check  # type: ignore[method-assign]
+    expect("leaves every trip tracked", await statuses(), before)
+    async with async_engine.begin() as connection:
+        await connection.execute(text("update trip_drafts set expires_at = expires_at - interval '2 days'"))
+    expect("a review that ended while deciding", await refused(track, pause_trip_id=old_trip), "410")
+    expect("leaves every trip tracked too", await statuses(), before)
+    async with async_engine.begin() as connection:
+        await connection.execute(text("update trip_drafts set expires_at = expires_at + interval '2 days'"))
+
+    both = await asyncio.gather(*(client.call("POST", track, pause_trip_id=old_trip) for client in (web, phone)))
+    expect("two taps track it once", sorted(item["created"] for item in both), [False, True])
+    expect("both say what was paused", len({item["paused"]["name"] for item in both}), 1)
+    expect("one trip for the other", await statuses(), {**before, both[0]["paused"]["name"]: "paused", "Alps": "active"})
+    expect("its picks are still there", chosen((await phone.trip(trip_id))[0])[:2], chosen(picked)[:2])
+    await web.call("PATCH", f"/trips/{trip_id}/status", status="paused")
+    await web.call("PATCH", f"/trips/{old_trip}/status", status="active")
+
+    rest = await statuses()
+    short = {**{key: form[key] for key in form if key not in ("return_date", "hotel_prefs")}, "is_round_trip": False}
+    for _ in range(3):
+        spare = (await web.call("POST", "/trip-drafts", **{**short, "name": "Race", "track_hotels": False}))["trip_id"]
+        track = web.call("POST", f"/trip-drafts/{spare}/track", pause_trip_id=old_trip)
+        answers = await asyncio.gather(
+            track, phone.call("DELETE", f"/trip-drafts/{spare}"), return_exceptions=True
+        )
+        if isinstance(answers[0], BaseException):
+            if ": 404" not in str(answers[0]) or await statuses() != rest:
+                raise AssertionError(f"Discarding first broke something: {answers}")
+            continue
+        names = {trip["id"]: trip["status"] for trip in await phone.call("GET", "/trips")}
+        if [names.get(spare), names[old_trip]] != ["active", "paused"]:
+            raise AssertionError(f"Discarding lost the trip just tracked: {answers} {names}")
+        await web.call("DELETE", f"/trips/{spare}")
+        await web.call("PATCH", f"/trips/{old_trip}/status", status="active")
+    expect("discarding while another device tracks loses nothing", await statuses(), rest)
+
+
 async def reminders(temporal: Client) -> None:
     """Fire the five-minute schedule once and wait for its run."""
     kind = "WorkflowType='SendCancellationRemindersWorkflow'"
@@ -809,6 +913,7 @@ async def main(options: argparse.Namespace) -> None:
         await full_month(web, user_id, munich_id)
         await normal_day(web, temporal, munich_id)
         await compared(web, phone, temporal, multi_id)
+        await reviewed(web, phone, munich_id)
         await costs(user_id)
         await hotel_deadline(api_url, user_id, temporal, munich_id)
     finally:

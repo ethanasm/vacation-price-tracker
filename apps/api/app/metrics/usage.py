@@ -45,6 +45,7 @@ SELECT count(*) FILTER (WHERE created_at >= :since_1d) AS count_1d,
        count(DISTINCT user_id) FILTER (WHERE created_at >= :since_1d) AS users_1d,
        count(*) AS total
 FROM trips
+WHERE id NOT IN (SELECT trip_id FROM trip_drafts)
 """,
     "assistant_messages": """
 SELECT count(*) FILTER (WHERE m.created_at >= :since_1d) AS count_1d,

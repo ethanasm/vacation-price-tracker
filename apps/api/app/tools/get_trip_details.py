@@ -15,6 +15,7 @@ from app.services.excluded_offers import load_trip_exclusions
 from app.services.insights_loader import insight_cards
 from app.services.purchases import effective_alert, has_side_to_track, purchase_facts
 from app.services.trip_chat import daily_prices, price_facts
+from app.services.trip_drafts import NOT_A_DRAFT
 from app.services.trip_legs import leg_facts, load_live, route_text
 from app.tools.base import BaseTool
 
@@ -64,7 +65,7 @@ class GetTripDetailsTool(BaseTool):
         user_uuid = uuid.UUID(user_id)
 
         # Get trip
-        result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid))
+        result = await db.execute(select(Trip).where(Trip.id == trip_id, Trip.user_id == user_uuid, NOT_A_DRAFT))
         trip = result.scalars().first()
         if not trip:
             return self.error("Trip not found")

@@ -56,6 +56,7 @@ from app.routers import (
     review_sign_in,
     sse,
     telemetry,
+    trip_drafts,
     trip_legs,
     trips,
     user_access,
@@ -200,6 +201,7 @@ app.include_router(trip_legs.router, dependencies=_LOCKED)
 app.include_router(extra_costs.router, dependencies=_LOCKED)
 app.include_router(hotel_cancellation.router, dependencies=_LOCKED)
 app.include_router(comparisons.router, tags=["comparisons"], dependencies=_LOCKED)
+app.include_router(trip_drafts.router, dependencies=_LOCKED)
 app.include_router(booking.router)
 app.include_router(insights.router, tags=["insights"], dependencies=_LOCKED)
 app.include_router(notifications.router)

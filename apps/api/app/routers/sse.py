@@ -19,6 +19,7 @@ from app.models.trip_prefs import TripHotelPrefs
 from app.routers.auth import UserResponse, get_current_user
 from app.services.excluded_offers import EMPTY_EXCLUSIONS, Exclusions, load_exclusions
 from app.services.hotel_search import current_prices, hotel_prefs_by_trip
+from app.services.trip_drafts import NOT_A_DRAFT
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -64,7 +65,7 @@ async def _get_user_trips_with_snapshots(
     db: AsyncSession, user_id: uuid.UUID, since: datetime | None = None
 ) -> list[dict]:
     """Get all user trips with their latest snapshots, optionally filtered by timestamp."""
-    trips_result = await db.execute(select(Trip).where(Trip.user_id == user_id).order_by(Trip.created_at.desc()))
+    trips_result = await db.execute(select(Trip).where(Trip.user_id == user_id, NOT_A_DRAFT).order_by(Trip.created_at.desc()))
     trips = trips_result.scalars().all()
 
     # Asked every few seconds: read the rest only for trips with something new.
