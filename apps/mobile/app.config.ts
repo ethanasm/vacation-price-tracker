@@ -108,6 +108,7 @@ const config: ExpoConfig = {
 	scheme: "vpt",
 	userInterfaceStyle: "automatic",
 	ios: {
+		icon: { light: "./assets/icon.png", dark: "./assets/icon-dark.png" },
 		bundleIdentifier: IOS_BUNDLE_ID,
 		supportsTablet: true,
 		// ios.config must be a defined object — Expo's withUsesNonExemptEncryption
@@ -137,7 +138,8 @@ const config: ExpoConfig = {
 		package: ANDROID_PACKAGE,
 		adaptiveIcon: {
 			foregroundImage: "./assets/adaptive-icon.png",
-			backgroundColor: "#FFCE00",
+			monochromeImage: "./assets/adaptive-icon-monochrome.png",
+			backgroundColor: "#142529",
 		},
 	},
 	// SDK 58 defaults web output to "server"; this app's web export is a static
@@ -151,7 +153,7 @@ const config: ExpoConfig = {
 		"expo-secure-store",
 		// iOS only: adds the Sign in with Apple entitlement.
 		"expo-apple-authentication",
-		"expo-notifications",
+		["expo-notifications", { icon: "./assets/notification-icon.png" }],
 		[
 			"expo-splash-screen",
 			{
@@ -159,7 +161,7 @@ const config: ExpoConfig = {
 				// processReleaseResources ("drawable/splashscreen_logo not found").
 				image: "./assets/splash.png",
 				imageWidth: 200,
-				backgroundColor: "#FFCE00",
+				backgroundColor: "#142529",
 				resizeMode: "contain",
 			},
 		],

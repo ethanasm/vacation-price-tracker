@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MessageSquare, Plane, Settings, type LucideIcon } from '@/lib/icons';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { useTheme } from '@/lib/theme';
+import { AppIcon } from '@/components/app-icon';
 import { T } from './text';
 import { useBoardLayout } from './use-board-layout';
 
@@ -49,9 +50,7 @@ export function BoardBand({
         <View style={[styles.stripe, { backgroundColor: c.sign }]} />
         <View style={[styles.band, edge, { minHeight: by(52, 56, 56, 68) }]}>
           <View style={[styles.inline, styles.shrink, { gap: 10 }]}>
-            <View style={[styles.tile, { width: tile, height: tile, backgroundColor: c.bandTile }]}>
-              <Plane size={19} color={c.bandTileInk} />
-            </View>
+            <AppIcon size={tile} />
             <T size={by(16.2, 18.4, 18.4, 18.4)} weight={800} c="bandInk" line={1.17} style={styles.shrink} maxFontSizeMultiplier={1.35}>
               Vacation Price Tracker
             </T>
@@ -171,7 +170,6 @@ const styles = StyleSheet.create({
     columnGap: 12,
     paddingVertical: 4,
   },
-  tile: { alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 10 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   tabs: { flexDirection: 'row', justifyContent: 'center', gap: 10, paddingTop: 4, paddingHorizontal: 14, borderTopWidth: 1 },

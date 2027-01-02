@@ -25,14 +25,10 @@
 }
 
 .brand > span {
-  display: grid;
   flex: none;
-  place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 7px;
-  background: var(--wf-sign-ink);
-  color: var(--wf-sign);
+  background: url("../../app/icon.png") center / contain no-repeat;
 }
 
 .welcome {

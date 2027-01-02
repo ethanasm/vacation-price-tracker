@@ -18,6 +18,11 @@ const React = require('react');
 // warn "The current testing environment is not configured to support act(...)".
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+// Metro turns a bundled PNG into an asset ID. Node would parse it as JS.
+require.extensions['.png'] = (mod) => {
+  mod.exports = 1;
+};
+
 const STUB_DIR = __dirname;
 const RN_STUB = path.join(STUB_DIR, '_rn-stub.cjs');
 const ICON_STUB = path.join(STUB_DIR, '_icons-stub.cjs');

@@ -1,7 +1,7 @@
 "use client";
 
 import { toast } from "sonner";
-import { Plane, LogOut, Settings } from "lucide-react";
+import { LogOut, Settings } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   DropdownMenu,
@@ -59,9 +59,7 @@ export function AppHeader() {
   return (
     <div className={styles.header}>
       <div className={styles.brand}>
-        <span className={styles.brandIcon} aria-hidden="true">
-          <Plane />
-        </span>
+        <span className={styles.brandIcon} aria-hidden="true" />
         <span className={styles.brandName}>Price Tracker</span>
       </div>
 

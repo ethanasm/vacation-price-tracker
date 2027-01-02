@@ -1,6 +1,7 @@
 import React from 'react';
 import { Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppIcon } from '@/components/app-icon';
 import { OnSignProvider } from '@/components/aurora';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { PROVIDER_MARKS } from '@/components/provider-marks';
@@ -9,7 +10,7 @@ import { T } from '@/components/trip-detail/text';
 import { useAuth, type SignInProvider } from '@/lib/auth';
 import { noteDeleted, wasDeleted } from '@/lib/auth/deleted-note';
 import { WEB_URL } from '@/lib/env';
-import { AlertCircle, Plane } from '@/lib/icons';
+import { AlertCircle } from '@/lib/icons';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { legalUrl } from '@/lib/legal';
 import { useTheme } from '@/lib/theme';
@@ -147,9 +148,7 @@ export function WelcomeScreen(): React.JSX.Element {
           }}
         >
           <View style={styles.brand}>
-            <View style={[styles.tile, { backgroundColor: c.signInk }]}>
-              <Plane size={18} color={c.sign} />
-            </View>
+            <AppIcon size={30} />
             <T size={16.2} weight={800} c="signInk" maxFontSizeMultiplier={1.35} style={styles.shrink}>
               Vacation Price Tracker
             </T>
@@ -261,7 +260,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  tile: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
   middle: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 22 },
   split: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   stack: { gap: 26 },
