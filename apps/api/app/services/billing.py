@@ -327,9 +327,9 @@ async def _end_erased(session: AsyncSession, user_id: uuid.UUID) -> None:
     await bundle.tell_ended(session, included)
 
 
-async def _including(session: AsyncSession, user: User | None) -> list[str]:
+async def _including(session: AsyncSession, user: User | None) -> dict[str, int]:
     """What Pinpoints may have been told about this account. Ask with the account locked, and before changing it."""
-    return await bundle.including(session, user.google_email, user.apple_email) if user is not None else []
+    return await bundle.including(session, user.google_email, user.apple_email) if user is not None else {}
 
 
 def _website(user_id: uuid.UUID) -> ColumnElement[bool]:

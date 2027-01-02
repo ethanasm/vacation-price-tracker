@@ -544,18 +544,23 @@ def _format_push(
     """Build the push title + body. Mirrors the digest's 'price dropped' framing.
 
     An alert on one side names it, so a hotel price isn't read as the trip's.
-    ``threshold_value`` is the price the user set, and ``note`` what moved.
+    ``threshold_value`` is the price the user set, and ``note`` what moved. Prices are
+    whole dollars, except one less than a dollar below the alert: rounded, it could read as above it.
     """
     title = "Price drop"
+    price, against = _whole(new_price), ""
+    if threshold_value is not None and new_price <= threshold_value:
+        gap = threshold_value - new_price
+        if gap < 1:
+            price = _exact(new_price)
+        below = f"{_whole(gap)} below" if gap >= 1 else "below"
+        against = f", {below if gap else 'at'} your {_exact(threshold_value)} alert"
     side = _PUSH_SIDES.get(threshold_type)
     if side is None:
-        body = f"{trip_name} is now ${new_price:,.0f}"
+        body = f"{trip_name} is now {price}"
     else:
-        body = f"{side} for {trip_name} are now ${new_price:,.0f}"
-    if threshold_value is not None and new_price <= threshold_value:
-        gap = _whole(threshold_value - new_price)
-        body += f", {'at' if gap == '$0' else gap + ' below'} your {_exact(threshold_value)} alert"
-    return title, f"{body}. {note or 'Tap to see the latest prices.'}"
+        body = f"{side} for {trip_name} are now {price}"
+    return title, f"{body}{against}. {note or 'Tap to see the latest prices.'}"
 
 
 def _whole(value: Decimal) -> str:
@@ -563,7 +568,7 @@ def _whole(value: Decimal) -> str:
 
 
 def _exact(value: Decimal) -> str:
-    """The price with its cents when it has any: what the user typed."""
+    """The price with its cents when it has any."""
     return f"${value:,.2f}".removesuffix(".00")
 
 

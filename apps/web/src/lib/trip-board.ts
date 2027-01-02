@@ -229,7 +229,7 @@ export function alertStatus(
         : prices.total;
   const off = Math.round(Math.abs((price ?? 0) - target));
   if (off === 0)
-    return startUpper(`${lead}${gap.reached ? "at" : `just above ${formatMoney(target)}`} target`);
+    return startUpper(`${lead}${price === target ? "at" : `just ${gap.reached ? "below" : "above"} ${formatMoney(target)}`} target`);
   return `${lead}${formatPrice(off)} ${gap.reached ? "below" : "above"} ${formatMoney(target)} target`;
 }
 

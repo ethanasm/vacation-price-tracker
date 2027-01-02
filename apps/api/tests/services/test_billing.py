@@ -1613,11 +1613,11 @@ async def test_a_test_purchase_in_production_is_reported(test_session, wire, mon
 
 @pytest.fixture
 def told(monkeypatch):
-    """When Pinpoints was told that a plan ended."""
+    """When Pinpoints was told that a plan ended, and the sooner end of what is left."""
     sent = []
     monkeypatch.setattr(settings, "pinpoints_token", "t" * 32)
     monkeypatch.setattr(settings, "pinpoints_email_secret", "s" * 32)
-    monkeypatch.setattr(pinpoints, "tell_ended", lambda _hash, at: sent.append(at))
+    monkeypatch.setattr(pinpoints, "tell_ended", lambda _hash, at, until: sent.append((at, until)))
     real = bundle.tell_ended
 
     async def after_the_commit(session, before):
@@ -1630,14 +1630,14 @@ def told(monkeypatch):
 
 async def test_a_failed_payment_is_told_once_and_a_renewal_or_cancelling_is_not(test_session, wire, told):
     user = await _payer(test_session, wire, _web(status="active"), google_email="me@gmail.com")
-    for good in (_web(status="active", ends=NOW + 40 * DAY), _web(status="active", cancel_at_period_end=True)):
+    for good in (_web(status="active", ends=NOW + 40 * DAY), _web(status="active", ends=NOW + 40 * DAY, cancel_at_period_end=True)):
         wire.stripe_subscriptions = [good]
         await billing.refresh(test_session, user.id)
     assert told == []
     wire.stripe_subscriptions = [_web(status="past_due")]
     for _ in range(2):
         await billing.refresh(test_session, user.id)
-    assert told == [pytest.approx(time.time(), abs=5)]
+    assert told == [(pytest.approx(time.time(), abs=5), None)]
 
 
 async def test_a_second_running_subscription_still_includes_it(test_session, wire, told):
@@ -1646,6 +1646,33 @@ async def test_a_second_running_subscription_still_includes_it(test_session, wir
     wire.stripe_subscriptions = [_web(status="past_due")]
     await billing.refresh(test_session, user.id)
     assert (await _state(test_session, user), told) == ("subscribed", [])
+
+
+async def test_a_trial_that_outlasts_a_paid_plan_sets_the_end(test_session, wire, told):
+    user = await _payer(test_session, wire, _web(), google_email="me@gmail.com")
+    paid = _bought(kind="normal", ends=NOW + 5 * DAY, unsubscribe_detected_at=NOW)
+    wire.reported[str(user.id)] = {"vpt_monthly": paid}
+    await billing.refresh(test_session, user.id)
+    answer = await bundle.entitlement(test_session, bundle.email_hash("me@gmail.com"))
+    assert (answer.access_until, told) == (int((NOW + 13 * DAY).timestamp()), [])
+
+
+@pytest.mark.parametrize("refund", [False, True])
+async def test_what_still_runs_to_a_sooner_end_is_told_with_it(test_session, wire, told, refund):
+    user = await _payer(test_session, wire, _web("sub_1", status="active"), google_email="me@gmail.com")
+    ends = NOW + timedelta(minutes=10)
+    wire.reported[str(user.id)] = {"vpt_monthly": _bought(kind="normal", ends=ends, unsubscribe_detected_at=NOW)}
+    await billing.refresh(test_session, user.id)
+    assert told == []
+    if refund:
+        wire.invoices, wire.charges["ch_1"] = [_invoice(499) | {"of": "sub_1"}], _charge()
+        await billing.apply_stripe_event(test_session, _event("charge.refunded", _charge()))
+    else:
+        wire.stripe_subscriptions = [_web("sub_1", status="past_due")]
+        await billing.refresh(test_session, user.id)
+    await billing.refresh(test_session, user.id)
+    assert await _state(test_session, user) == "subscribed"
+    assert told == [(pytest.approx(time.time(), abs=5), int(ends.timestamp()))]
 
 
 @pytest.mark.parametrize("erased", [False, True])

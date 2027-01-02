@@ -149,6 +149,7 @@ describe("alert", () => {
     [at("trip_total", "3600"), { ...prices, total: null }, "on", "Edit alert"],
     [at("trip_total", "185.25"), prices, "on", "$3,485 above $185.25 target"],
     [at("trip_total", "3669.75"), prices, "on", "Just above $3,669.75 target"],
+    [at("trip_total", "3670.25"), prices, "on", "Just below $3,670.25 target"],
     [at("flight_total", "1820"), prices, "on", "Flights at target"],
     [at("hotel_total", "1800"), prices, "on", "Hotel $50 above $1,800 target"],
   ] as const)("reads %j as its line", (alert, now, tracking, line) => {
