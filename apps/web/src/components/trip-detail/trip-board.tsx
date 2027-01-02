@@ -25,6 +25,7 @@ import {
 import type {
   ApiHotelOffer,
   PickedHotel,
+  PriceSnapshot,
   PurchaseKind,
   TripDetail,
 } from "@/lib/api";
@@ -34,8 +35,10 @@ import {
   EXTRAS_NOTE,
   remainingAlert,
 } from "@/lib/bought";
-import { formatDateTime } from "@/lib/format";
+import { chartLines } from "@/lib/compare-flights";
+import { formatDateTime, getAirlineName } from "@/lib/format";
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from "@/lib/leg-board";
+import { localDayKey } from "@/lib/local-day";
 import type { DailyPricePoint } from "@/lib/price-history";
 import {
   formatMoney,
@@ -64,6 +67,7 @@ import { BoughtGroup, MarkBoughtLink } from "./bought-group";
 import { FlightPicker, HotelPicker } from "./compare-picker";
 import { FlightGroups, HotelGroup } from "./itinerary";
 import { PaidBoard, PriceBoard } from "./price-board";
+import type { Compare } from "./price-lines";
 import type { PurchaseRequest } from "./purchase-sheet";
 import {
   AlertSheet,
@@ -134,6 +138,8 @@ export interface TripBoardProps {
   checking: boolean;
   /** Each day's checks of these flights, and of this hotel whatever the flights were. Oldest first. */
   days: DailyPricePoint[];
+  /** Comparing other flights on the chart. Null where flights aren't priced as tickets. */
+  compare: (Pick<Compare, "saving" | "load" | "onAdd" | "onRemove" | "onTrack"> & { history: PriceSnapshot[] }) | null;
   hotelDays: DailyPricePoint[];
   hotels: ApiHotelOffer[];
   hotel: ApiHotelOffer | null;
@@ -238,6 +244,25 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
     ? { value: beforeRow.minHotel, label: beforeRow.label }
     : dayBefore(recentPoints(hotelDays, (row) => row.minHotel));
   const typical = typicalOf(points);
+  const compared: Compare | null =
+    props.compare && sides.trackFlights && legs.length > 0
+      ? {
+          ...props.compare,
+          lines: chartLines(
+            trip,
+            // A new pick's own price isn't known until it is checked.
+            old ? { points: [], price: null } : { points, price: prices.total },
+            props.compare.history,
+            both,
+            getAirlineName,
+          ),
+          sets: trip.compared_flights ?? [],
+          legs,
+          hotel: both ? prices.hotel : null,
+          checkedDay: localDayKey(trip.last_refreshed),
+          version: [trip.last_refreshed, ...legs.map((leg) => leg.picked_key)].join("|"),
+        }
+      : null;
 
   const pricing = isPricing(tickets);
   const [slow, setSlow] = useState(false);
@@ -498,6 +523,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
                   }
                   costs={costs}
                   costsNote={trip.receipt?.extra_costs?.length ? EXTRAS_NOTE : null}
+                  compare={compared}
                   onEditAlert={() => openSheet("alert", "open-alert")}
                 />
               )}

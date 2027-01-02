@@ -602,6 +602,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/trips/{trip_id}/compared-flights/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Options
+         * @description The sets of flights with a price from the last week, for the chart. Searches nothing.
+         */
+        get: operations["list_options_v1_trips__trip_id__compared_flights_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trips/{trip_id}/compared-flights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Flights
+         * @description Draw a set of flights on the chart; 409 when three are there. Adding one twice changes nothing.
+         */
+        post: operations["add_flights_v1_trips__trip_id__compared_flights_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trips/{trip_id}/compared-flights/{set_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Flights
+         * @description Take a set of flights off the chart. One that is gone already is no error.
+         */
+        delete: operations["remove_flights_v1_trips__trip_id__compared_flights__set_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/trips/{trip_id}/compared-flights/{set_id}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Track Flights
+         * @description Pick a compared set's flights and re-price the trip. The flights picked until now take its line.
+         */
+        post: operations["track_flights_v1_trips__trip_id__compared_flights__set_id__track_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/comparisons": {
         parameters: {
             query?: never;
@@ -1239,6 +1319,14 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** APIResponse[ComparedFlightsOptions] */
+        APIResponse_ComparedFlightsOptions_: {
+            data: components["schemas"]["ComparedFlightsOptions"];
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** APIResponse[ComparisonCost] */
         APIResponse_ComparisonCost_: {
             data: components["schemas"]["ComparisonCost"];
@@ -1634,6 +1722,119 @@ export interface components {
             conversation: components["schemas"]["ConversationResponse"];
             /** Messages */
             messages?: components["schemas"]["ChatMessageResponse"][];
+        };
+        /**
+         * ComparedFlight
+         * @description A flight of a compared set. Its times are null when no saved list names them.
+         */
+        ComparedFlight: {
+            /**
+             * Leg Id
+             * Format: uuid
+             */
+            leg_id: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Departure Time */
+            departure_time?: string | null;
+            /** Arrival Time */
+            arrival_time?: string | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Stops */
+            stops?: number | null;
+            /** Carriers */
+            carriers?: string[];
+        };
+        /**
+         * ComparedFlightPick
+         * @description One leg's flight, by its pick key.
+         */
+        ComparedFlightPick: {
+            /**
+             * Leg Id
+             * Format: uuid
+             */
+            leg_id: string;
+            /** Key */
+            key: string;
+        };
+        /**
+         * ComparedFlightsCreate
+         * @description A set of flights for the chart: one for every leg of the trip.
+         */
+        ComparedFlightsCreate: {
+            /** Flights */
+            flights: components["schemas"]["ComparedFlightPick"][];
+        };
+        /** ComparedFlightsLeg */
+        ComparedFlightsLeg: {
+            /**
+             * Leg Id
+             * Format: uuid
+             */
+            leg_id: string;
+            /** Flights */
+            flights: components["schemas"]["ComparedFlight"][];
+        };
+        /**
+         * ComparedFlightsOption
+         * @description A set of flights that could be drawn, at the fare the newest check that found it has.
+         */
+        ComparedFlightsOption: {
+            /**
+             * Keys
+             * @description Pick keys in the trip's leg order.
+             */
+            keys: string[];
+            /** Price */
+            price: string;
+            /**
+             * Priced At
+             * Format: date-time
+             */
+            priced_at: string;
+            /**
+             * First Priced At
+             * Format: date-time
+             */
+            first_priced_at: string;
+        };
+        /**
+         * ComparedFlightsOptions
+         * @description What can be added to the chart, the newest prices first and the cheapest first among them.
+         */
+        ComparedFlightsOptions: {
+            /** Legs */
+            legs: components["schemas"]["ComparedFlightsLeg"][];
+            /** Options */
+            options: components["schemas"]["ComparedFlightsOption"][];
+            /**
+             * More
+             * @default false
+             */
+            more: boolean;
+        };
+        /**
+         * ComparedFlightsOut
+         * @description A set of flights the chart draws beside the tracked ones.
+         */
+        ComparedFlightsOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Slot */
+            slot: number;
+            /** Flights */
+            flights: components["schemas"]["ComparedFlight"][];
+            /** Prices */
+            prices?: {
+                [key: string]: string;
+            };
         };
         /**
          * Comparison
@@ -3418,6 +3619,8 @@ export interface components {
              * @description When the first check that found a fare for the current flights ran, whatever was picked then (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date.
              */
             flight_series_since?: string | null;
+            /** Compared Flights */
+            compared_flights?: components["schemas"]["ComparedFlightsOut"][];
             /** Separated From Price */
             separated_from_price?: string | null;
             verdict?: components["schemas"]["SideInsight"] | null;
@@ -4750,6 +4953,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIResponse_BookingOptions_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_options_v1_trips__trip_id__compared_flights_options_get: {
+        parameters: {
+            query?: {
+                /** @description A flight to keep to, as `<leg id>|<pick key>`. */
+                flight?: string[];
+            };
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_ComparedFlightsOptions_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_flights_v1_trips__trip_id__compared_flights_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComparedFlightsCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_TripDetailResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_flights_v1_trips__trip_id__compared_flights__set_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_TripDetailResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    track_flights_v1_trips__trip_id__compared_flights__set_id__track_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIResponse_TripDetailResponse_"];
                 };
             };
             /** @description Validation Error */

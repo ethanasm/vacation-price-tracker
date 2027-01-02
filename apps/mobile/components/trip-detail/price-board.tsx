@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Animated, Easing, type GestureResponderEvent, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import { Bell, Check, Pencil } from '@/lib/icons';
 import type { BudgetLine } from '@/lib/bought';
@@ -19,8 +19,10 @@ import {
 } from '@/lib/trip-board';
 import { formatMoney } from '@/lib/typed-price';
 import { BoardFill, FlapFill, Wash } from './gradients';
+import { type Compare, CompareBoard, LinesChart } from './price-lines';
 import { T } from './text';
 import { useBoardLayout } from './use-board-layout';
+import { useReading } from './use-reading';
 import type { FocusTarget } from './focus';
 
 const TURN_MS = 220;
@@ -118,41 +120,21 @@ export function Flaps({ text, size }: { text: string; size: number }): React.JSX
 
 const SPARK = { width: 342, height: 123 };
 
-/** How long a touched day's price stays once the finger lifts, so a tap can be read. */
-const LINGER_MS = 2500;
-/** Longer after a screen reader's step: its next one starts from here. */
-const STEP_LINGER_MS = 30_000;
-
 /** The last 30 days. Touch or drag along it for a day's own price. */
 function Trend({ points, target, gap }: { points: PricePoint[]; target: number | null; gap: number }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
-  // By day, so a check that lands meanwhile doesn't move the reading.
-  const [day, setDay] = React.useState<string | null>(null);
-  const [width, setWidth] = React.useState(0);
-  const start = React.useRef({ x: 0, y: 0 });
-  const linger = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  React.useEffect(() => () => clearTimeout(linger.current), []);
-  const show = (next: string | null) => {
-    clearTimeout(linger.current);
-    setDay(next);
-  };
-  const clearAfter = (ms: number) => {
-    linger.current = setTimeout(() => setDay(null), ms);
-  };
+  const reading = useReading();
   const shape = chartShape(points, target, SPARK);
   const label = targetLabel(shape, SPARK);
   const low = lowestOf(points);
   const lowDot = low ? shape.dots[points.indexOf(low)] : null;
   const last = points.length - 1;
-  const found = points.findIndex((point) => point.day === day);
+  const found = points.findIndex((point) => point.day === reading.day);
   const index = found === -1 ? last : found;
   const now = shape.dots[last];
   const point = points[index];
   const dot = shape.dots[index];
-  const read = (x: number) => width > 0 && show(points[nearestDot(shape.dots, (x * SPARK.width) / width)].day);
-  const upright = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) =>
-    Math.abs(pageY - start.current.y) > Math.max(8, Math.abs(pageX - start.current.x));
   return (
     <View
       testID="price-history"
@@ -160,23 +142,7 @@ function Trend({ points, target, gap }: { points: PricePoint[]; target: number |
       accessibilityRole="adjustable"
       accessibilityLabel="Price history, last 30 days"
       accessibilityValue={{ text: `${point.label}, ${formatPrice(point.value)}` }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={({ nativeEvent }) => {
-        show(points[Math.max(0, Math.min(index + (nativeEvent.actionName === 'increment' ? 1 : -1), last))].day);
-        clearAfter(STEP_LINGER_MS);
-      }}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => true}
-      // An up or down swipe scrolls the page.
-      onResponderTerminationRequest={upright}
-      onResponderGrant={(event) => {
-        start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-        read(event.nativeEvent.locationX);
-      }}
-      onResponderMove={(event) => read(event.nativeEvent.locationX)}
-      onResponderRelease={() => clearAfter(LINGER_MS)}
-      onResponderTerminate={() => show(null)}
+      {...reading.touch(SPARK.width, points, index, (x) => points[nearestDot(shape.dots, x)].day)}
     >
       {/* Touches land on the box itself, so their place is measured from its edge. */}
       <View pointerEvents="none" style={{ gap }}>
@@ -298,6 +264,8 @@ export interface PriceBoardProps {
   costs: BudgetLine[];
   /** Said under them when the traveler added some. */
   costsNote: string | null;
+  /** The flights drawn beside the tracked ones, and adding more. Null where there are none to compare. */
+  compare: Compare | null;
   focus: FocusTarget;
   onEditAlert: () => void;
 }
@@ -318,6 +286,7 @@ export function PriceBoard({
   alertText,
   costs,
   costsNote,
+  compare,
   focus,
   onEditAlert,
 }: PriceBoardProps): React.JSX.Element {
@@ -328,7 +297,11 @@ export function PriceBoard({
   const tablet = shape !== 'phone';
   const text = total === null ? null : quote(total, cents);
   const low = lowestOf(points);
-  const showsHistory = points.length > 1 && total !== null && !old;
+  const current = total !== null && !old;
+  const showsHistory = points.length > 1 && current;
+  const many = compare !== null && compare.lines.length > 1;
+  const reading = useReading();
+  const [open, setOpen] = React.useState<string | null>(null);
   const side = by(16, 21, 30, 30);
   // Cents take three more places.
   const inside = layout.board - 2 * side;
@@ -400,15 +373,22 @@ export function PriceBoard({
             ) : null}
           </View>
         </View>
-        {showsHistory ? (
+        {many || showsHistory ? (
           <View style={stackedFace ? null : styles.half}>
-            <Trend points={points} target={target} gap={by(6, 10, 10, 10)} />
+            {many ? (
+              <LinesChart lines={compare.lines} target={target} reading={reading} open={open} gap={by(6, 10, 10, 10)} />
+            ) : (
+              <Trend points={points} target={target} gap={by(6, 10, 10, 10)} />
+            )}
           </View>
         ) : null}
       </View>
+      {compare && (many || current) ? (
+        <CompareBoard {...compare} day={reading.day} open={open} onOpen={setOpen} canAdd={current} side={side} />
+      ) : null}
       {showsHistory && low ? (
         <View style={[styles.bench, rule, { marginHorizontal: side, paddingVertical: by(9, 18, 18, 18) }]}>
-          <Fact label="30-day low" value={low.value} day={low.label} size={benchSize} big={by(15, 16, 16, 17.4)} />
+          <Fact label={many ? 'Tracked low' : '30-day low'} value={low.value} day={low.label} size={benchSize} big={by(15, 16, 16, 17.4)} />
           {typical !== null ? (
             <Fact label="Typical" value={typical} size={benchSize} big={by(15, 16, 16, 17.4)} />
           ) : null}

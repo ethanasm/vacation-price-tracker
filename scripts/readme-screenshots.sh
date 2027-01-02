@@ -93,7 +93,7 @@ wait_for() {
 
 echo "==> Seeding $DB_NAME"
 docker exec "$DB_CONTAINER" psql -q -U "$DB_USER" -c "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE)" -c "CREATE DATABASE $DB_NAME"
-for script in seed legs; do
+for script in seed legs comparisons; do
   (cd apps/api && api_env uv run python "../../scripts/readme-screenshots/$script.py" "$WORK/seed.json") >"$WORK/seed.log" 2>&1 \
     || { tail -30 "$WORK/seed.log" >&2; exit 1; }
 done

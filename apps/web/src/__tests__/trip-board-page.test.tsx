@@ -35,7 +35,7 @@ jest.mock("@/lib/api", () => {
     }
   }
   const trips = Object.fromEntries(
-    ["getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "excludeOffer", "refresh", "getRefreshStatus", "markBought", "undoPurchase", "saveCancellation", "removeCancellation"].map(
+    ["getDetails", "pickFlight", "pickHotel", "setLegGrouping", "update", "updateStatus", "delete", "excludeOffer", "refresh", "getRefreshStatus", "markBought", "undoPurchase", "saveCancellation", "removeCancellation", "comparedOptions", "addCompared", "removeCompared", "trackCompared"].map(
       (name) => [name, jest.fn()],
     ),
   );
@@ -852,5 +852,140 @@ describe("the redesigned trip page", () => {
     await open(detail({ alert: { threshold_type: "flight_total", threshold_value: "1700" } }));
     press(/target/);
     expect(screen.getByRole("dialog")).toHaveTextContent("Flights for your group.");
+  });
+
+  describe("comparing flights on the chart", () => {
+    const named = (leg_id: string, key: string) => ({
+      leg_id,
+      key,
+      label: key,
+      departure_time: "2027-09-18T07:00:00",
+      arrival_time: "2027-09-18T17:30:00",
+      stops: 1,
+      carriers: ["KL"],
+    });
+    const set = (id: string, slot: number, prices: Record<string, string>, back = "KL607") => ({
+      id,
+      slot,
+      flights: [named("l1", "KL606"), named("l2", back)],
+      prices,
+    });
+    const withSets = (...sets: unknown[]) => detail({ compared_flights: sets });
+    const found = {
+      legs: [
+        { leg_id: "l1", flights: [named("l1", "KL606")] },
+        { leg_id: "l2", flights: ["KL607", "KL609"].map((key) => named("l2", key)) },
+      ],
+      options: ["KL607", "KL609", "KL1", "KL2", "KL3", "KL4"].map((back, i) => ({
+        keys: ["KL606", back],
+        price: String(1640 + i),
+        priced_at: "2027-07-15T13:00:00Z",
+        first_priced_at: "2027-07-12T13:00:00Z",
+      })),
+      more: false,
+    };
+    const rows = () => screen.getByTestId("compared-flights");
+    beforeEach(() => calls.comparedOptions.mockResolvedValue(found));
+
+    it("adds a set from the list, cheapest first, and narrows it by flight", async () => {
+      await open();
+      expect(screen.queryByTestId("compared-flights")).not.toBeInTheDocument();
+      press("Add flights to the chart");
+      const list = screen.getByTestId("add-flights");
+      expect(list).toHaveTextContent("Loading flights…");
+      await waitFor(() => expect(list).toHaveTextContent("KL 606 · KL 6077:00 AM out · 7:00 AM back$3,490"));
+      expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+      press("Show all 6");
+      expect(within(list).getAllByRole("listitem")).toHaveLength(6);
+
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText("Back flight"), { target: { value: "KL609" } });
+      });
+      expect(calls.comparedOptions).toHaveBeenLastCalledWith("t1", { l2: "KL609" });
+      calls.comparedOptions.mockResolvedValue({ ...found, options: [] });
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText("Out flight"), { target: { value: "KL606" } });
+      });
+      expect(list).toHaveTextContent("No price found for these together.");
+      calls.comparedOptions.mockResolvedValue(found);
+      await act(async () => press("Show all flights"));
+
+      calls.addCompared.mockResolvedValue(withSets(set("s1", 0, { 15: "1640", 12: "1700" })));
+      await act(async () => press(/KL\s606 · KL\s607/, list));
+      expect(calls.addCompared).toHaveBeenCalledWith("t1", [{ leg_id: "l1", key: "KL606" }, { leg_id: "l2", key: "KL607" }]);
+      expect(rows()).toHaveTextContent("Prices on Jul 15UA 194 · UA 195Tracked · United$3,670AKL 606 · KL 607KLM$3,490$180 less");
+      expect(within(list).getByRole("button", { name: /KL\s606 · KL\s607/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("price-board")).toHaveTextContent("Tracked low $3,610");
+
+      press("Done");
+      expect(screen.getByRole("button", { name: "Add more flights" })).toHaveFocus();
+    });
+
+    it("reads every line's price for the day pointed at", async () => {
+      await open(withSets(set("s1", 0, { 15: "1640" })));
+      expect(rows()).toHaveTextContent("KLM · since Jul 15");
+      const slider = screen.getByLabelText("Price history, last 30 days");
+      expect(slider).toHaveAttribute("aria-valuetext", "Jul 15, tracked $3,670, A $3,490");
+      fireEvent.change(slider, { target: { value: "0" } });
+      expect(screen.getByTestId("reading")).toHaveTextContent("Jul 12");
+      expect(rows()).toHaveTextContent("Prices on Jul 12UA 194 · UA 195Tracked · United$3,610AKL 606 · KL 607KLM · since Jul 15No price");
+      fireEvent.blur(slider);
+      expect(rows()).toHaveTextContent("Prices on Jul 15");
+
+      point(chart(), "pointermove", 10, "mouse");
+      expect(rows()).toHaveTextContent("Prices on Jul 12");
+      point(chart(), "pointerout", 10, "mouse");
+      fireEvent.focus(slider);
+      expect(screen.getByTestId("reading")).toHaveTextContent("Jul 15");
+    });
+
+    it("opens a row, and tracks its flights instead", async () => {
+      await open(withSets(set("s1", 0, { 15: "1640", 12: "1700" })));
+      press(/^A?\s*KL\s606/, rows());
+      expect(rows()).toHaveTextContent("Out 7:00 AM to 5:30 PM · 1 stop");
+      expect(rows()).toHaveTextContent("Lowest $3,450 on Jul 12");
+      calls.trackCompared.mockResolvedValue(detail({}, { status: "pricing" }));
+      await act(async () => press("Track these instead"));
+      expect(calls.trackCompared).toHaveBeenCalledWith("t1", "s1");
+    });
+
+    it("removes one, holds at three and says why a change failed", async () => {
+      const three = [set("s1", 0, { 15: "1640" }), set("s2", 1, { 15: "1650" }, "KL609"), set("s3", 2, { 15: "1660" }, "KL1")];
+      await open(withSets(...three));
+      expect(screen.getByTestId("price-board")).toHaveTextContent("Remove one to add another.");
+      calls.removeCompared.mockRejectedValue(new ApiError(500, "no", "Try later"));
+      await act(async () => press("Remove KL 606 · KL 607 from the chart"));
+      expect(toast.error).toHaveBeenCalledWith("Try later");
+      expect(within(rows()).getAllByRole("listitem")).toHaveLength(4);
+      calls.removeCompared.mockResolvedValue(withSets(...three.slice(1)));
+      await act(async () => press("Remove KL 606 · KL 607 from the chart"));
+      expect(calls.removeCompared).toHaveBeenLastCalledWith("t1", "s1");
+      expect(within(rows()).getAllByRole("listitem")).toHaveLength(3);
+      expect(screen.getByRole("button", { name: "Add more flights" })).toHaveFocus();
+    });
+
+    it("blocks a fourth in the list", async () => {
+      await open(withSets(set("s1", 0, {}), set("s2", 1, {}, "KL609")));
+      await act(async () => press("Add more flights"));
+      calls.addCompared.mockResolvedValue(withSets(set("s1", 0, {}), set("s2", 1, {}, "KL609"), set("s3", 2, {}, "KL1")));
+      const list = screen.getByTestId("add-flights");
+      await act(async () => press(/KL\s606 · KL\s1/, list));
+      expect(list).toHaveTextContent("Three at most. Remove one to add another.");
+      press(/KL\s606 · KL\s2/, list);
+      expect(calls.addCompared).toHaveBeenCalledTimes(1);
+      calls.removeCompared.mockResolvedValue(withSets(set("s1", 0, {}), set("s2", 1, {}, "KL609")));
+      await act(async () => press(/KL\s606 · KL\s1/, list));
+      expect(calls.removeCompared).toHaveBeenCalledWith("t1", "s3");
+    });
+
+    it("says when there is nothing to add, and tries a failed list again", async () => {
+      calls.comparedOptions.mockRejectedValueOnce(new Error("down"));
+      await open();
+      await act(async () => press("Add flights to the chart"));
+      expect(screen.getByTestId("add-flights")).toHaveTextContent("Couldn't load the flights.");
+      calls.comparedOptions.mockResolvedValue({ legs: [], options: [] });
+      await act(async () => press("Try again"));
+      expect(screen.getByTestId("add-flights")).toHaveTextContent("No other prices yet.");
+    });
   });
 });

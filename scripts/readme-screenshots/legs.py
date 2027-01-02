@@ -23,6 +23,7 @@ from app.models.trip import Trip
 from app.models.trip_prefs import TripFlightPrefs
 from app.schemas.trip import FlightItinerary
 from app.services.offers import _keyed_flight_offer
+from app.services.searchapi_sweep import flight_facts
 from app.services.ticket_fares import SEARCH, _prefs, search_digest, ticket_search
 from app.services.ticket_pricing import _leg_key, _option, build_board
 from app.services.trip_legs import ensure_trip_legs, flight_basis_key, picks_key
@@ -38,6 +39,13 @@ Pair = tuple[FlightItinerary, FlightItinerary, Decimal]
 def round_trips(snapshot: PriceSnapshot) -> list[Pair]:
     offers = [_keyed_flight_offer(raw, i, {}) for i, raw in enumerate(snapshot.raw_data["flights"]["data"])]
     return [(o.itineraries[0], o.itineraries[1], o.price) for o in offers if o is not None]
+
+
+def found(outbound: int, inbound: int, day: int) -> bool:
+    """Whether the day's sweep got to these flights: some are first found later, some miss a few days."""
+    if outbound == inbound == 1:
+        return day >= 5
+    return not (outbound == inbound == 2 and 9 <= day <= 11)
 
 
 async def add_legs(session: AsyncSession, trip: Trip, picked: bool) -> None:
@@ -64,7 +72,7 @@ async def add_legs(session: AsyncSession, trip: Trip, picked: bool) -> None:
     ticket.created_at = first_check - timedelta(hours=1)
     basis = flight_basis_key(shape)
 
-    for snapshot in snapshots:
+    for day, snapshot in enumerate(snapshots):
         rows = round_trips(snapshot)
         outbounds = build_board([_option(o, p, "from", {}) for o, _, p in rows], keep=None, excluded=frozenset())
         chosen = out.picked_key or outbounds[0]["key"]
@@ -84,6 +92,12 @@ async def add_legs(session: AsyncSession, trip: Trip, picked: bool) -> None:
         snapshot.total_price = price + (snapshot.hotel_price or 0)
         ids = {"snapshot_id": snapshot.id, "trip_id": trip.id, "created_at": snapshot.created_at}
         picks = picks_key([out, back])
+        mixed = {
+            f"{_leg_key(a)}|{_leg_key(b)}": str((p + q) / 2 + (0 if i == j else 55))
+            for i, (a, _, p) in enumerate(rows)
+            for j, (_, b, q) in enumerate(rows)
+            if found(i, j, day)
+        }
         session.add(
             SnapshotTicketPrice(
                 **ids,
@@ -100,10 +114,12 @@ async def add_legs(session: AsyncSession, trip: Trip, picked: bool) -> None:
             SnapshotTicketFares(
                 **ids,
                 ticket_id=ticket.id,
+                flights={option["key"]: flight_facts(option) for option in (*outbounds, *returns)},
                 fares={
-                    picks: str(price),
+                    **mixed,
                     SEARCH: question,
                     **{f"{chosen}|{option['key']}": option["price"] for option in returns},
+                    picks: str(price),
                     **{f"{option['key']}|-": option["price"] for option in outbounds},
                 },
             )
@@ -123,6 +139,9 @@ async def main(seed_path: str) -> None:
             trip = await session.get(Trip, uuid.UUID(ids[key]))
             assert trip is not None
             await add_legs(session, trip, picked)
+        # The page asks for its trips twice at once, and both would make the legs a trip has none of.
+        for trip in (await session.execute(select(Trip))).scalars().all():
+            await ensure_trip_legs(session, trip)
         await session.commit()
     await async_engine.dispose()
 

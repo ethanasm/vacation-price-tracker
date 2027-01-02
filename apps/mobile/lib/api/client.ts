@@ -36,6 +36,7 @@ export type ExcludedOfferKind = ExcludedOffer['kind'];
 /** A side of a trip the user bought: no longer tracked, kept as a record. */
 export type Purchase = components['schemas']['Purchase'];
 export type PurchaseKind = Purchase['kind'];
+export type ComparedFlightsOptions = components['schemas']['ComparedFlightsOptions'];
 export type BookingOptions = components['schemas']['BookingOptions'];
 export type BookingTicket = components['schemas']['BookingTicket'];
 export type BookingOption = components['schemas']['BookingOption'];
@@ -162,6 +163,13 @@ export interface ApiClient {
   pickHotel(tripId: string, key: string | null): Promise<TripDetailResponse>;
   pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse>;
   setLegGrouping(tripId: string, legId: string, separate: boolean): Promise<TripDetailResponse>;
+  /** The sets of flights the chart could draw. `chosen` keeps to some flights, leg id to pick key. */
+  comparedOptions(tripId: string, chosen: Record<string, string>): Promise<ComparedFlightsOptions>;
+  /** Draw a set of flights on the trip's chart: one pick key for each leg. */
+  addCompared(tripId: string, flights: { leg_id: string; key: string }[]): Promise<TripDetailResponse>;
+  removeCompared(tripId: string, setId: string): Promise<TripDetailResponse>;
+  /** Pick a compared set's flights for the trip. The ones picked until now take its line. */
+  trackCompared(tripId: string, setId: string): Promise<TripDetailResponse>;
   /** Register this device's Expo push token for the signed-in user (upsert). */
   registerDeviceToken(body: DeviceTokenRegister): Promise<void>;
   /** Stop pushes to this device; a no-op when it isn't registered. */
@@ -348,6 +356,18 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
         method: 'PATCH',
         headers: buildHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify(body),
+      },
+    );
+    return env.data;
+  }
+
+  async function compared(tripId: string, method: 'POST' | 'DELETE', path = '', body?: unknown) {
+    const env = await requestJson<Envelope<TripDetailResponse>>(
+      `/v1/trips/${encodeURIComponent(tripId)}/compared-flights${path}`,
+      {
+        method,
+        headers: buildHeaders(body === undefined ? undefined : { 'content-type': 'application/json' }),
+        body: body === undefined ? undefined : JSON.stringify(body),
       },
     );
     return env.data;
@@ -633,6 +653,29 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
 
     async setLegGrouping(tripId, legId, separate) {
       return legPatch(tripId, legId, 'grouping', { separate });
+    },
+
+    async comparedOptions(tripId, chosen) {
+      const query = Object.entries(chosen)
+        .map(([leg, key]) => `flight=${encodeURIComponent(`${leg}|${key}`)}`)
+        .join('&');
+      const env = await requestJson<Envelope<ComparedFlightsOptions>>(
+        `/v1/trips/${encodeURIComponent(tripId)}/compared-flights/options${query ? `?${query}` : ''}`,
+        { method: 'GET', headers: buildHeaders() },
+      );
+      return env.data;
+    },
+
+    async addCompared(tripId, flights) {
+      return compared(tripId, 'POST', '', { flights });
+    },
+
+    async removeCompared(tripId, setId) {
+      return compared(tripId, 'DELETE', `/${encodeURIComponent(setId)}`);
+    },
+
+    async trackCompared(tripId, setId) {
+      return compared(tripId, 'POST', `/${encodeURIComponent(setId)}/track`);
     },
 
     async registerDeviceToken(body) {

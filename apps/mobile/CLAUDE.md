@@ -233,6 +233,9 @@ the web's: change both. Its three gradients are in `gradients.tsx`, the one file
 style audit lets draw any. iOS drops a modal shown while another fades out, so wait
 `MODAL_CLOSE_MS` between two.
 
+The chart with compared flights is `price-lines.tsx`, with its numbers and words in `lib/compare-flights.ts`, the same as
+the web's below its first lines: change both.
+
 Buying a side and a booked hotel's cancellation deadline are `purchase-sheet.tsx`,
 `purchase-fields.tsx` and `bought-group.tsx` there, with words in `lib/bought.ts`,
 `lib/purchases.ts` and `lib/cancellation.ts`, copies of the web's. Only the app has

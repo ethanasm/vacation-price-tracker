@@ -366,3 +366,15 @@ async def test_every_fare_for_the_flights_shown_or_none_when_one_is_gone():
     assert await ticket_fares(google, query(2), [key(0, "UA1"), key(1, "UA7")], FareRule()) is None
     assert await ticket_fares(google, query(2), [], FareRule()) is None
     assert google.lookups == ["UA1/UA9"]
+
+
+async def test_the_flights_on_the_chart_are_looked_up_right_after_the_picks():
+    fares = {f"UA{i}/UA9{j}": 100 * i + j for i in range(1, 7) for j in range(5)}
+    compared = [(key(0, "UA5"), key(1, "UA94"))]
+    run = sweep(Google(fares), picks=[key(0, "UA6"), key(1, "UA93")], limit=9, compared=compared)
+    found = await collect(run)
+    assert {f"{key(0, 'UA6')}|{key(1, 'UA93')}", "|".join(compared[0])} <= found.keys()
+    assert run.searches == 9 and run.flights[compared[0][1]]["departure_time"]
+    # Without a place on the chart they wait behind everything that keeps one of the picks.
+    other = sweep(Google(fares), picks=[key(0, "UA6"), key(1, "UA93")], limit=9)
+    assert "|".join(compared[0]) not in await collect(other)

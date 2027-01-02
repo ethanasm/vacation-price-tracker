@@ -12,6 +12,8 @@ Track the flights and hotels for a trip you're planning and find out when the to
 - **Review prices before you track.** A trip you set up in the New trip form is priced first, so you can compare flights and hotels and pick yours before you save it.
 - **See whether today is a good day.** Each trip shows its total, the change since the day before, the 30-day low, the typical price and a chart of its history.
 - **Pick your flights and hotel.** Choose a flight for each leg and see the price history of exactly those flights.
+- **Compare flights over time.** Add up to three other sets of flights to the price chart, see what each costs against yours on any day, and track one of them instead if it wins.
+- **Find the cheapest dates.** Best Week Finder estimates every departure day in a window and checks the real price of the best three. Nearby Dates does the same around a trip you already track.
 - **Get alerted.** A daily email digest and iOS push when a trip drops below your target.
 - **Book with the seller.** See who sells your flights or hotel now, what each fare includes and what it costs for everyone, then book on the seller's own site.
 - **Keep tracking what's left.** Mark the flights or the hotel as bought. That side stops being checked, and the trip shows what you paid and what is left to buy.
@@ -26,6 +28,18 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 
 ![Trip page with the tracked total, price history, flights and hotel](docs/screenshots/web-trip-detail-dark.webp)
 
+**Compare flights on the chart.** Each set of flights gets its own line and its own row, with its price and the difference from yours. A dashed line covers days when those flights weren't priced, and an open dot marks where a later history starts.
+
+![Trip page chart with the tracked flights and two other sets of flights](docs/screenshots/web-compare-flights-dark.webp)
+
+**Find your best week.** Give a route, a number of nights and a window of dates. Every day gets an estimate, and the best three get a checked price you can track.
+
+![Best Week Finder calendar for Barcelona with three verified weeks](docs/screenshots/web-best-week-dark.webp)
+
+**Try nearby dates.** From a trip, see what leaving a few days earlier or later would cost for the same travelers, nights and hotel settings.
+
+![Nearby dates for a Maui trip, with a week $527 cheaper than the tracked one](docs/screenshots/web-nearby-dates-light.webp)
+
 **Compare and switch.** Each flight and the hotel has a list of options with filters. Pick one to track it, or follow the cheapest.
 
 ![Hotel options for a family trip, priced for the full stay](docs/screenshots/web-trip-hotels-light.webp)
@@ -39,7 +53,8 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 <p>
   <img src="docs/screenshots/mobile-trips.webp" width="200" alt="Mobile trips list with tracked prices">
   <img src="docs/screenshots/mobile-trip-detail.webp" width="200" alt="Mobile trip page with the tracked total, flights and hotel">
-  <img src="docs/screenshots/mobile-trip-history.webp" width="200" alt="Mobile trip page with a day's price read from the chart">
+  <img src="docs/screenshots/mobile-compare-flights.webp" width="200" alt="Mobile price chart comparing three sets of flights on one day">
+  <img src="docs/screenshots/mobile-nearby-dates.webp" width="200" alt="Mobile nearby dates with three verified weeks">
   <img src="docs/screenshots/mobile-chat.webp" width="200" alt="Mobile assistant chat">
 </p>
 
@@ -91,7 +106,7 @@ Flights and hotels come from one paid source, [SearchApi](https://www.searchapi.
 - **Fare settings.** By default VPT tracks the airline's own fare and leaves out basic fares, where choosing a seat costs extra or isn't offered. Two switches per trip include basic fares or travel agencies. When a seller doesn't say what a fare includes, the app says "seat selection not listed".
 - **Hotels.** Hotels for your dates, then room rates for the cheapest ones. Vacation rentals are left out. For two or more rooms, the price is one room's rate times the number of rooms.
 - **When SearchApi can't answer.** The last price stays, with its date, and the check runs again later that day. There is no second source.
-- **Price history.** Each check keeps the fare it found for your flights, and a daily sweep looks up other flight combinations, cheapest first, so a flight you pick later usually has a history. Prices from before the move to SearchApi are never compared with prices after it.
+- **Price history.** Each check keeps the fare it found for your flights, and a daily sweep looks up other flight combinations, the ones on your chart first and then the cheapest, so a flight you pick later usually has a history. Prices from before the move to SearchApi are never compared with prices after it.
 - **Limits.** The app makes at most `SEARCHAPI_DAILY_SEARCHES` searches a day (320 by default, which keeps a month inside a 10,000-search plan). One user's paid API use (SearchApi and Groq) is capped at `USER_DAILY_USD_CAP`, $0.50 a day by default. The whole app may spend `GROQ_DAILY_USD_LIMIT` on Groq, also $0.50 a day; past that the assistant pauses for everyone until midnight UTC.
 
 ### What the assistant can do

@@ -21,12 +21,14 @@ import {
 import type { PurchaseKind, TripDetail } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
-import type { HotelOffer, PriceSnapshot } from '@/lib/aurora';
+import { airlineName, type HotelOffer, type PriceSnapshot } from '@/lib/aurora';
 import { BOOK_COPY } from '@/lib/booking';
 import { costLines, EXTRAS_NOTE, remainingAlert } from '@/lib/bought';
+import { chartLines } from '@/lib/compare-flights';
 import type { PickedHotel } from '@/lib/hotel-pick';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from '@/lib/leg-board';
+import { localDayKey } from '@/lib/local-day';
 import { formatMoney, paidTotal, purchaseFor } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import {
@@ -56,6 +58,7 @@ import { FlightPicker, HotelPicker } from './compare-picker';
 import { MODAL_CLOSE_MS, useFocusTargets } from './focus';
 import { FlightGroups, HotelGroup, Pair, Rule } from './itinerary';
 import { PaidBoard, PriceBoard } from './price-board';
+import type { Compare } from './price-lines';
 import { type PurchaseRequest, PurchaseSheet, type SideForSale } from './purchase-sheet';
 import {
   AlertSheet,
@@ -103,6 +106,8 @@ export interface TripBoardProps {
   /** Each day's checks of these flights, and every check for the hotel's own days. */
   flightHistory: PriceSnapshot[];
   history: PriceSnapshot[];
+  /** Comparing other flights on the chart. Null where flights aren't priced as tickets. */
+  compare: Pick<Compare, 'saving' | 'load' | 'onAdd' | 'onRemove' | 'onTrack'> | null;
   hotels: HotelOffer[];
   hotel: HotelOffer | null;
   pickedHotel: PickedHotel | null;
@@ -259,6 +264,25 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     ? { value: beforeRow.minHotel, label: beforeRow.label }
     : dayBefore(recentPoints(hotelDays, (row) => row.minHotel));
   const typical = typicalOf(points);
+  const compared: Compare | null =
+    props.compare && sides.trackFlights && legs.length > 0
+      ? {
+          ...props.compare,
+          lines: chartLines(
+            trip,
+            // A new pick's own price isn't known until it is checked.
+            old ? { points: [], price: null } : { points, price: prices.total },
+            props.history,
+            both,
+            airlineName,
+          ),
+          sets: trip.compared_flights ?? [],
+          legs,
+          hotel: both ? prices.hotel : null,
+          checkedDay: localDayKey(trip.last_refreshed),
+          version: [trip.last_refreshed, ...legs.map((leg) => leg.picked_key)].join('|'),
+        }
+      : null;
 
   const pricing = isPricing(tickets);
   const [slow, setSlow] = React.useState(false);
@@ -503,6 +527,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       alertText={remainingAlert(trip, tracking) ?? alertStatus(trip.alert, held, tracking)}
       costs={costs}
       costsNote={trip.receipt?.extra_costs?.length ? EXTRAS_NOTE : null}
+      compare={compared}
       focus={focus}
       onEditAlert={() => openSheet('alert', 'open-alert')}
     />

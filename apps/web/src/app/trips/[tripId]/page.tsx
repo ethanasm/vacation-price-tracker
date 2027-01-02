@@ -1394,6 +1394,25 @@ export default function TripDetailPage({
     [legRequest, tripId],
   );
 
+  // The flights drawn beside the tracked ones. What is being saved: a set's id, or the keys of one being added.
+  const [savingCompared, setSavingCompared] = useState<string | null>(null);
+  const changeCompared = async (what: string, call: Promise<{ trip: TripDetail; price_history: PriceSnapshot[] }>) => {
+    setSavingCompared(what);
+    try {
+      const data = await call;
+      legChanges.current += 1;
+      applyDetail(data);
+      return true;
+    } catch (err) {
+      void fetchTripDetails(false, true);
+      toast.error(err instanceof ApiError ? err.detail : "Couldn't save that. Try again");
+      return false;
+    } finally {
+      setSavingCompared(null);
+    }
+  };
+  const loadCompared = useCallback((chosen: Record<string, string>) => api.trips.comparedOptions(tripId, chosen), [tripId]);
+
   // Listen for SSE price updates for this trip
   const sseContext = useSSEContextOptional();
   const priceUpdates = sseContext?.priceUpdates;
@@ -2138,6 +2157,25 @@ export default function TripDetailPage({
         old={lastPicksPrice}
         checking={checking}
         days={trackedChartData}
+        compare={
+          onTicketPath
+            ? {
+                history: priceHistory,
+                saving: savingCompared,
+                load: loadCompared,
+                onAdd: (keys) =>
+                  changeCompared(
+                    keys.join("|"),
+                    api.trips.addCompared(
+                      tripId,
+                      (trip.legs ?? []).map((leg, i) => ({ leg_id: leg.id, key: keys[i] })),
+                    ),
+                  ),
+                onRemove: (id) => changeCompared(id, api.trips.removeCompared(tripId, id)),
+                onTrack: (id) => changeCompared(id, api.trips.trackCompared(tripId, id)),
+              }
+            : null
+        }
         hotelDays={hotelDays}
         hotels={latestOffers.hotels}
         hotel={selectedHotel}

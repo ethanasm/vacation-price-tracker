@@ -26,6 +26,7 @@ from app.core.plans import STANDARD
 from app.models.price_snapshot import PriceSnapshot
 from app.models.snapshot_ticket import SnapshotTicketFares, SnapshotTicketPrice
 from app.models.trip import Trip
+from app.models.trip_compared_flights import TripComparedFlights
 from app.models.trip_leg import TripLeg, TripTicket
 from app.models.trip_prefs import TripFlightPrefs, TripHotelPrefs
 from app.models.trip_purchase import TripPurchase
@@ -334,6 +335,24 @@ async def test_the_sweep_saves_the_other_combinations_once_a_day(worker_db, api,
     asked = len(api.queries)
     await fh.price_more_combinations_activity(sweep)
     assert len(api.queries) == asked
+
+
+async def test_the_sweep_looks_up_the_flights_on_the_chart_first(worker_db, api, checked, monkeypatch):
+    sweep, _, _ = checked
+    seen = []
+    real = fh.Sweep
+    monkeypatch.setattr(fh, "Sweep", lambda **fields: seen.append(fields["compared"]) or real(**fields))
+    [out, back] = [leg["leg_id"] for leg in (await _ticket(sweep))["legs"]]
+    for slot, legs in enumerate(([(out, OUT_2), (back, BACK)], [(str(uuid.uuid4()), OUT), (back, BACK)])):
+        async with worker_db() as session:
+            flights = [{"leg_id": leg, "key": key} for leg, key in legs]
+            session.add(TripComparedFlights(trip_id=uuid.UUID(sweep["trip_id"]), slot=slot, flights=flights))
+            await session.commit()
+    await fh.price_more_combinations_activity(sweep)
+    # The second is of a flight the trip no longer has.
+    assert seen == [[(OUT_2, BACK)]]
+    [row] = await _rows(worker_db, SnapshotTicketFares)
+    assert row.flights[OUT_2]["label"] and row.flights[BACK]["departure_time"]
 
 
 async def test_the_sweep_uses_what_the_check_just_asked(worker_db, api, checked, monkeypatch, caplog):

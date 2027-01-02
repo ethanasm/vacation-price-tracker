@@ -797,6 +797,34 @@ test('pickHotel PUTs the hotel key, or null, and unwraps trip detail', async () 
   ]);
 });
 
+test('the flights compared on the chart are listed, added, removed and tracked', async () => {
+  const seen: [string, string, unknown][] = [];
+  const client = createApiClient({
+    baseUrl: 'https://api.test',
+    getToken: () => 'jwt',
+    refresh: async () => true,
+    fetchImpl: async (url, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      seen.push([init?.method ?? '', String(url).replace('https://api.test/v1/trips/t%201/compared-flights', ''), body]);
+      const data = String(url).includes('/options') ? { legs: [], options: [] } : { trip: { id: 't 1' }, price_history: [] };
+      return jsonResponse({ data });
+    },
+  });
+  const flights = [{ leg_id: 'l1', key: 'k' }];
+  assert.deepEqual(await client.comparedOptions('t 1', {}), { legs: [], options: [] });
+  await client.comparedOptions('t 1', { l1: '2027-05-04:UA837', l2: 'b' });
+  assert.equal((await client.addCompared('t 1', flights)).trip.id, 't 1');
+  await client.removeCompared('t 1', 's1');
+  await client.trackCompared('t 1', 's1');
+  assert.deepEqual(seen, [
+    ['GET', '/options', undefined],
+    ['GET', '/options?flight=l1%7C2027-05-04%3AUA837&flight=l2%7Cb', undefined],
+    ['POST', '', { flights }],
+    ['DELETE', '/s1', undefined],
+    ['POST', '/s1/track', undefined],
+  ]);
+});
+
 test('pickFlight and setLegGrouping PATCH the leg and unwrap trip detail', async () => {
   const seen: { url: string; method: string; body: unknown }[] = [];
   const client = createApiClient({

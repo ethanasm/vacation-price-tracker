@@ -61,7 +61,7 @@ Prices come from one paid source, **SearchApi** (`clients/searchapi.py`), which 
 - **Wrong answers.** "No results" is asked once more, and sellers listed for other flights than the ones asked about are refused. An answer that disagrees with the list before it is asked again, and the ticket fails if it keeps disagreeing.
 - **Hotels.** Google Hotels for the city and dates, then room rates for the cheapest. Vacation rentals are left out. Google takes no number of rooms, so more than one room is one room's rate times the rooms.
 - **History.** The source is part of `flight_basis_key`, so prices from before the switch are a separate series. The fare settings are part of the search digest, so changing one starts a new series too, re-arms the alert and checks the trip again.
-- **Other combinations** (`services/searchapi_sweep.py`). A daily sweep prices flight combinations nobody picked, cheapest first, within a fixed number of searches per ticket. A combination it does not reach has no entry.
+- **Other combinations** (`services/searchapi_sweep.py`). A daily sweep prices flight combinations nobody picked, the ones on the trip's chart first and then the cheapest, within a fixed number of searches per ticket. A combination it does not reach has no entry.
 - **Failures.** The snapshot keeps no flight price, the page keeps the last one with its date, and `RetryFailedChecksWorkflow` checks the trip again at 9 AM and 3 PM Pacific.
 - **Limits.** `SEARCHAPI_DAILY_SEARCHES` (320) for the whole app, with `SEARCHAPI_CHECK_RESERVE` (100) of them, or more when the day's checks need more, kept for price checks; each search also counts toward the user's `USER_DAILY_USD_CAP`.
 
@@ -131,6 +131,7 @@ erDiagram
     hotel_cancellations ||--o{ cancellation_reminders : "reminds"
     trips ||--o| trip_extra_costs : "costs the user adds"
     trips ||--o{ trip_excluded_offers : "removed options"
+    trips ||--o{ trip_compared_flights : "other flights on the chart"
 ```
 
 - **`trip_legs`** holds each flight's route, date and picked flight. **`trip_tickets`** groups legs priced together.

@@ -1261,6 +1261,228 @@
         }
       }
     },
+    "/v1/trips/{trip_id}/compared-flights/options": {
+      "get": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "List Options",
+        "description": "The sets of flights with a price from the last week, for the chart. Searches nothing.",
+        "operationId": "list_options_v1_trips__trip_id__compared_flights_options_get",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          },
+          {
+            "name": "flight",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 6,
+              "description": "A flight to keep to, as `<leg id>|<pick key>`.",
+              "default": [],
+              "title": "Flight"
+            },
+            "description": "A flight to keep to, as `<leg id>|<pick key>`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_ComparedFlightsOptions_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{trip_id}/compared-flights": {
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Add Flights",
+        "description": "Draw a set of flights on the chart; 409 when three are there. Adding one twice changes nothing.",
+        "operationId": "add_flights_v1_trips__trip_id__compared_flights_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComparedFlightsCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_TripDetailResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{trip_id}/compared-flights/{set_id}": {
+      "delete": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Remove Flights",
+        "description": "Take a set of flights off the chart. One that is gone already is no error.",
+        "operationId": "remove_flights_v1_trips__trip_id__compared_flights__set_id__delete",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          },
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Set Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_TripDetailResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/trips/{trip_id}/compared-flights/{set_id}/track": {
+      "post": {
+        "tags": [
+          "trips"
+        ],
+        "summary": "Track Flights",
+        "description": "Pick a compared set's flights and re-price the trip. The flights picked until now take its line.",
+        "operationId": "track_flights_v1_trips__trip_id__compared_flights__set_id__track_post",
+        "parameters": [
+          {
+            "name": "trip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Trip Id"
+            }
+          },
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Set Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIResponse_TripDetailResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/comparisons": {
       "post": {
         "tags": [
@@ -2484,6 +2706,30 @@
         ],
         "title": "APIResponse[ChatResponse]"
       },
+      "APIResponse_ComparedFlightsOptions_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ComparedFlightsOptions"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "APIResponse[ComparedFlightsOptions]"
+      },
       "APIResponse_ComparisonCost_": {
         "properties": {
           "data": {
@@ -3482,6 +3728,250 @@
         ],
         "title": "ChatResponse",
         "description": "Response model for non-streaming chat operations.\n\nUsed for conversation listing and retrieval, not for the\nmain streaming chat endpoint."
+      },
+      "ComparedFlight": {
+        "properties": {
+          "leg_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Leg Id"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "departure_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
+          "arrival_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Time"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "stops": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stops"
+          },
+          "carriers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Carriers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg_id",
+          "key",
+          "label"
+        ],
+        "title": "ComparedFlight",
+        "description": "A flight of a compared set. Its times are null when no saved list names them."
+      },
+      "ComparedFlightPick": {
+        "properties": {
+          "leg_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Leg Id"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg_id",
+          "key"
+        ],
+        "title": "ComparedFlightPick",
+        "description": "One leg's flight, by its pick key."
+      },
+      "ComparedFlightsCreate": {
+        "properties": {
+          "flights": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedFlightPick"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Flights"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flights"
+        ],
+        "title": "ComparedFlightsCreate",
+        "description": "A set of flights for the chart: one for every leg of the trip."
+      },
+      "ComparedFlightsLeg": {
+        "properties": {
+          "leg_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Leg Id"
+          },
+          "flights": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedFlight"
+            },
+            "type": "array",
+            "title": "Flights"
+          }
+        },
+        "type": "object",
+        "required": [
+          "leg_id",
+          "flights"
+        ],
+        "title": "ComparedFlightsLeg"
+      },
+      "ComparedFlightsOption": {
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keys",
+            "description": "Pick keys in the trip's leg order."
+          },
+          "price": {
+            "type": "string",
+            "title": "Price"
+          },
+          "priced_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Priced At"
+          },
+          "first_priced_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Priced At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keys",
+          "price",
+          "priced_at",
+          "first_priced_at"
+        ],
+        "title": "ComparedFlightsOption",
+        "description": "A set of flights that could be drawn, at the fare the newest check that found it has."
+      },
+      "ComparedFlightsOptions": {
+        "properties": {
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedFlightsLeg"
+            },
+            "type": "array",
+            "title": "Legs"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedFlightsOption"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "more": {
+            "type": "boolean",
+            "title": "More",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "legs",
+          "options"
+        ],
+        "title": "ComparedFlightsOptions",
+        "description": "What can be added to the chart, the newest prices first and the cheapest first among them."
+      },
+      "ComparedFlightsOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "slot": {
+            "type": "integer",
+            "title": "Slot"
+          },
+          "flights": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedFlight"
+            },
+            "type": "array",
+            "title": "Flights"
+          },
+          "prices": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "Prices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slot",
+          "flights"
+        ],
+        "title": "ComparedFlightsOut",
+        "description": "A set of flights the chart draws beside the tracked ones."
       },
       "Comparison": {
         "properties": {
@@ -7439,6 +7929,13 @@
             ],
             "title": "Flight Series Since",
             "description": "When the first check that found a fare for the current flights ran, whatever was picked then (UTC, with offset). Show it in the viewer's own time zone, not as its UTC date."
+          },
+          "compared_flights": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedFlightsOut"
+            },
+            "type": "array",
+            "title": "Compared Flights"
           },
           "separated_from_price": {
             "anyOf": [

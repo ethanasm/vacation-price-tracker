@@ -588,3 +588,136 @@ it('opens the nearby dates when they are offered, and says nothing of them other
   }
   assert.deepEqual(router.pushed, ['/trip/trip1/nearby', '/trip/trip1/nearby']);
 });
+
+const comparedFlight = (leg_id, key) => ({
+  leg_id,
+  key,
+  label: key,
+  departure_time: '2027-09-18T07:00:00',
+  arrival_time: '2027-09-18T17:30:00',
+  stops: 1,
+  carriers: ['KL'],
+});
+const comparedSet = (id, slot, prices, back = 'KL607') => ({
+  id,
+  slot,
+  flights: [comparedFlight('l1', 'KL606'), comparedFlight('l2', back)],
+  prices,
+});
+const comparable = (over = {}) => ({
+  saving: null,
+  load: async (chosen) => {
+    calls.push(['load', chosen]);
+    return {
+      legs: [
+        { leg_id: 'l1', flights: [comparedFlight('l1', 'KL606')] },
+        { leg_id: 'l2', flights: ['KL607', 'KL609'].map((key) => comparedFlight('l2', key)) },
+      ],
+      options: chosen.l1
+        ? []
+        : ['KL607', 'KL609', 'KL1', 'KL2', 'KL3', 'KL4'].map((back, i) => ({ keys: ['KL606', back], price: String(1640 + i), priced_at: AT, first_priced_at: AT })),
+      more: false,
+    };
+  },
+  onAdd: async (keys) => calls.push(['add', keys]) > 0,
+  onRemove: async (id) => calls.push(['remove', id]) > 0,
+  onTrack: async (id) => calls.push(['track', id]) > 0,
+  ...over,
+});
+const one = comparedSet('s1', 0, { '2027-07-15': '1640', '2027-07-12': '1700' });
+const adds = (page) => page.host('add-flights')[0];
+
+it('offers no comparison where flights are not priced as tickets', async () => {
+  const page = await show({ compare: null });
+  assert.equal(page.host('compare-add').length, 0);
+});
+
+it('lists the flights that can be added, and narrows them by flight', async () => {
+  const page = await show({ compare: comparable() });
+  assert.equal(page.host('compared-flights').length, 0);
+  await page.tap('compare-add');
+  const options = () => adds(page).findAll((n) => n.type === 'rn-pressable' && n.props.accessibilityRole === 'togglebutton');
+  assert.equal(options().length, 5);
+  assert.match(options()[0].props.accessibilityLabel, /^KL 606 · KL 607, 7:00 AM out · 7:00 AM back, \$3,490, since Jul 15$/);
+  await page.tap('compare-all');
+  assert.equal(options().length, 6);
+  await page.press(options()[0]);
+  await page.tap('filter-1');
+  await page.tap('choice-KL609');
+  await page.tap('filter-0');
+  await page.tap('choice-KL606');
+  assert.match(page.text('add-flights'), /No price found for these together/);
+  await page.press(page.says(/^Show all flights$/)[0]);
+  assert.equal(options().length, 5);
+  assert.deepEqual(calls, [
+    ['load', {}],
+    ['add', ['KL606', 'KL607']],
+    ['load', { l2: 'KL609' }],
+    ['load', { l2: 'KL609', l1: 'KL606' }],
+    ['load', {}],
+  ]);
+  await page.tap('compare-done');
+  assert.equal(page.host('add-flights').length, 0);
+});
+
+it('draws a compared set and reads every price of a day', async () => {
+  const page = await show({ trip: trip({ compared_flights: [one] }), compare: comparable() });
+  const rows = page.text('compared-flights');
+  assert.match(rows, /Prices on Jul 15 UA 194 · UA 195 Tracked · .*\$3,670 A KL 606 · KL 607 .*\$3,490 \$180 less/);
+  assert.match(page.text('price-board'), /Tracked low \$3,150/);
+  const chart = page.host('price-history')[0];
+  assert.equal(chart.props.accessibilityValue.text, 'Jul 15, tracked $3,670, A $3,490');
+  const step = (actionName) =>
+    TestRenderer.act(async () => page.host('price-history')[0].props.onAccessibilityAction({ nativeEvent: { actionName } }));
+  await step('decrement');
+  assert.match(page.text('compared-flights'), /Prices on Jul 12 .*\$3,610 .*\$3,450 \$160 less/);
+  await step('decrement');
+  assert.match(page.text('compared-flights'), /Prices on Jul 1 .*\$3,150 .*No price/);
+});
+
+it('opens a row, tracks its flights instead, and removes it', async () => {
+  const page = await show({ trip: trip({ compared_flights: [one] }), compare: comparable() });
+  await page.tap('line-A');
+  assert.match(page.text('compared-flights'), /Out 7:00 AM to 5:30 PM · 1 stop .*Lowest \$3,450 on Jul 12 Track these instead/);
+  await page.tap('track-these');
+  assert.equal(page.host('track-these').length, 0);
+  await page.tap('remove-A');
+  assert.deepEqual(calls, [['track', 's1'], ['remove', 's1']]);
+});
+
+it('holds at three, and changes nothing while one is being saved', async () => {
+  const three = [one, comparedSet('s2', 1, {}, 'KL609'), comparedSet('s3', 2, {}, 'KL1')];
+  const page = await show({ trip: trip({ compared_flights: three }), compare: comparable() });
+  assert.match(page.text('price-board'), /Remove one to add another/);
+  const two = await show({ trip: trip({ compared_flights: three.slice(0, 2) }), compare: comparable() });
+  await two.tap('compare-add');
+  await two.update({ trip: trip({ compared_flights: three }), compare: comparable() });
+  assert.match(two.text('add-flights'), /Three at most/);
+  calls = [];
+  await two.tap('option-KL606|KL2');
+  assert.deepEqual(calls.filter(([name]) => name === 'add'), []);
+  await two.tap('option-KL606|KL609');
+  await two.update({ trip: trip({ compared_flights: three }), compare: comparable({ saving: 's1' }) });
+  await two.tap('remove-A');
+  assert.deepEqual(calls.filter(([name]) => name === 'remove'), [['remove', 's2']]);
+});
+
+it('keeps the compared lines while new flights are priced, without a price for them', async () => {
+  const page = await show({ old: true, trip: trip({ compared_flights: [one] }), compare: comparable() });
+  assert.match(page.text('compared-flights'), /UA 194 · UA 195 .*No price A KL 606/);
+  assert.equal(page.host('compare-add').length, 0);
+});
+
+it('says when the flights cannot be read, and tries again', async () => {
+  let fail = true;
+  const load = async () => {
+    if (fail) throw new Error('down');
+    return { legs: [], options: [] };
+  };
+  const page = await show({ compare: comparable({ load }) });
+  await page.tap('compare-add');
+  assert.match(page.text('add-flights'), /Couldn’t load the flights/);
+  fail = false;
+  await page.press(page.says(/^Try again$/)[0]);
+  assert.match(page.text('add-flights'), /No other prices yet/);
+});

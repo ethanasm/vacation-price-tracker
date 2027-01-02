@@ -526,6 +526,27 @@ function TripDetailBody({
       Alert.alert('Couldn’t save that', err instanceof ApiError ? err.detail : 'Please try again in a moment.');
     },
   });
+  // The flights drawn beside the tracked ones. Only the trip's own answer changes, so a failure is just said.
+  const compareChange = useMutation({
+    mutationFn: ({ call }: { what: string; call: () => Promise<TripDetailResponse> }) => call(),
+    onSuccess: (data) => {
+      void invalidateTripLists(queryClient);
+      return storeTripDetail(queryClient, trip.id, data);
+    },
+    onError: (err) => {
+      void refreshTripDetail(queryClient, trip.id);
+      Alert.alert('Couldn’t save that', err instanceof ApiError ? err.detail : 'Please try again in a moment.');
+    },
+  });
+  const changeCompared = (what: string, call: () => Promise<TripDetailResponse>) =>
+    compareChange.mutateAsync({ what, call }).then(
+      () => true,
+      () => false,
+    );
+  const loadCompared = React.useCallback(
+    (chosen: Record<string, string>) => api.comparedOptions(trip.id, chosen),
+    [api, trip.id],
+  );
   const busyLegId = legChange.isPending ? (legChange.variables?.legId ?? null) : null;
   // The rows show the pick being saved over whatever the server last said.
   const saving = legChange.isPending ? legChange.variables : undefined;
@@ -1135,6 +1156,23 @@ function TripDetailBody({
           checking={checking}
           flightHistory={chartHistory}
           history={history}
+          compare={
+            onTicketPath
+              ? {
+                  saving: compareChange.isPending ? compareChange.variables.what : null,
+                  load: loadCompared,
+                  onAdd: (keys) =>
+                    changeCompared(keys.join('|'), () =>
+                      api.addCompared(
+                        trip.id,
+                        (trip.legs ?? []).map((leg, i) => ({ leg_id: leg.id, key: keys[i] })),
+                      ),
+                    ),
+                  onRemove: (id) => changeCompared(id, () => api.removeCompared(trip.id, id)),
+                  onTrack: (id) => changeCompared(id, () => api.trackCompared(trip.id, id)),
+                }
+              : null
+          }
           hotels={hotels}
           hotel={selectedHotel}
           pickedHotel={pickedHotel}

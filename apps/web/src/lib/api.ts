@@ -81,6 +81,7 @@ import type {
   Purchase as GeneratedPurchase,
   PurchaseCreate as GeneratedPurchaseCreate,
   BookingOptions as GeneratedBookingOptions,
+  ComparedFlightsOptions as GeneratedComparedFlightsOptions,
   InsightsResponse as GeneratedInsightsResponse,
   InsightsSummary as GeneratedInsightsSummary,
   ComparisonOut,
@@ -263,12 +264,12 @@ export interface TripDetailResponse {
   price_history: PriceSnapshotResponse[];
 }
 
-/** PATCH a leg endpoint; both return the trip detail body inside the API envelope. */
+/** Change a trip's flights or hotel; every such endpoint returns the trip detail body inside the API envelope. */
 async function sendPick(
   path: string,
   body: unknown,
   failure: string,
-  method: "PATCH" | "PUT" = "PATCH",
+  method: "PATCH" | "PUT" | "POST" | "DELETE" = "PATCH",
 ): Promise<TripDetailResponse> {
   const response = await fetchWithAuth(path, {
     method,
@@ -1096,6 +1097,40 @@ export const api = {
      */
     async pickFlight(tripId: string, legId: string, key: string | null): Promise<TripDetailResponse> {
       return sendPick(`/v1/trips/${tripId}/legs/${legId}/pick`, { key }, "Failed to pick the flight");
+    },
+
+    /**
+     * The sets of flights the chart could draw. `chosen` keeps to some flights,
+     * leg id to pick key. Searches nothing.
+     */
+    async comparedOptions(tripId: string, chosen: Record<string, string>): Promise<GeneratedComparedFlightsOptions> {
+      const query = new URLSearchParams(Object.entries(chosen).map(([leg, key]) => ["flight", `${leg}|${key}`]));
+      const response = await fetchWithAuth(`/v1/trips/${tripId}/compared-flights/options?${query}`);
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, error.title || "Failed to load flights", error.detail, error.type);
+      }
+      const envelope: ApiResponse<GeneratedComparedFlightsOptions> = await response.json();
+      return envelope.data;
+    },
+
+    /** Draw a set of flights on the trip's chart: one pick key for each leg. */
+    async addCompared(tripId: string, flights: { leg_id: string; key: string }[]): Promise<TripDetailResponse> {
+      return sendPick(`/v1/trips/${tripId}/compared-flights`, { flights }, "Failed to add the flights", "POST");
+    },
+
+    async removeCompared(tripId: string, setId: string): Promise<TripDetailResponse> {
+      return sendPick(`/v1/trips/${tripId}/compared-flights/${setId}`, undefined, "Failed to remove the flights", "DELETE");
+    },
+
+    /** Pick a compared set's flights for the trip. The ones picked until now take its line. */
+    async trackCompared(tripId: string, setId: string): Promise<TripDetailResponse> {
+      return sendPick(
+        `/v1/trips/${tripId}/compared-flights/${setId}/track`,
+        undefined,
+        "Failed to track the flights",
+        "POST",
+      );
     },
 
     /**

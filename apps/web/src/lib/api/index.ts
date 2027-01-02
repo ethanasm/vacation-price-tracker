@@ -65,6 +65,7 @@ export type PurchaseCreate = components["schemas"]["PurchaseCreate"];
 export type PurchaseKind = Purchase["kind"];
 
 // The Book step: who sells a trip's flights or hotel now
+export type ComparedFlightsOptions = components["schemas"]["ComparedFlightsOptions"];
 export type BookingOptions = components["schemas"]["BookingOptions"];
 export type BookingTicket = components["schemas"]["BookingTicket"];
 export type BookingOption = components["schemas"]["BookingOption"];

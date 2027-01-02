@@ -403,7 +403,7 @@ export interface ChartSeriesOptions {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function dayLabel(day: string): string {
+export function dayLabel(day: string): string {
   const [, mo, dom] = day.split('-');
   const idx = Number.parseInt(mo, 10) - 1;
   return MONTHS[idx] && dom ? `${MONTHS[idx]} ${Number.parseInt(dom, 10)}` : day;
