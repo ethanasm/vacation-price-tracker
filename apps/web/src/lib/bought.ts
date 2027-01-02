@@ -87,6 +87,28 @@ export function budgetLines(trip: AlertTrip): BudgetLine[] {
   ];
 }
 
+export const EXTRAS_NOTE = "Costs you added don't change the tracked price or your alert.";
+
+/**
+ * Under the tracked price: what is paid, what the traveler added, and what it all comes to.
+ * Empty for a trip with neither. With everything bought, the board's own price is what was paid.
+ */
+export function costLines(
+  trip: AlertTrip & Pick<TripDetail, "receipt">,
+  { complete, allBought }: { /** Every side left to buy has its price. */ complete: boolean; allBought: boolean },
+): BudgetLine[] {
+  const extras = trip.receipt?.extra_costs ?? [];
+  const paid = allBought ? [] : budgetLines(trip);
+  const estimate = trip.receipt?.estimated_total;
+  return [
+    ...paid,
+    ...extras.map(({ label, amount }) => ({ label, amount: formatMoney(Number(amount)) })),
+    ...(estimate != null && complete && (extras.length > 0 || paid.length > 0)
+      ? [{ label: "Estimated total", amount: formatMoney(Number(estimate)) }]
+      : []),
+  ];
+}
+
 /** The board's alert line once one side is bought: "Flights under $1,750". Null before, when the board words it. */
 export function remainingAlert(
   trip: AlertTrip & { alert?: PriceAlert | null },

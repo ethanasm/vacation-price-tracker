@@ -24,11 +24,11 @@ import {
   nearestDot,
   noPriceNote,
   priceMove,
+  targetLabel,
   recentPoints,
   stopsLine,
   ticketTitle,
   toggleChip,
-  typicalLine,
   typicalOf,
 } from "@/lib/trip-board";
 
@@ -102,17 +102,31 @@ describe("history", () => {
     expect(priceMove(null, 5)).toBeNull();
     expect(priceMove(5, undefined)).toBeNull();
   });
-
-  it("says how today sits against the typical price", () => {
-    expect(typicalLine(3670, 3430)).toBe("Today is $240 above typical.");
-    expect(typicalLine(3400, 3430)).toBe("Today is $30 below typical.");
-    expect(typicalLine(3430, 3430)).toBe("Today is the typical price.");
-    expect(typicalLine(null, 3430)).toBeNull();
-  });
 });
 
 describe("chartShape", () => {
   const box = { width: 100, height: 50 };
+
+  it("puts the target's label at the end the price line leaves free", () => {
+    const box = { width: 342, height: 123 };
+    const falling = chartShape([{ day: "2027-07-01", label: "", value: 100 }, { day: "2027-07-02", label: "", value: 97 }, { day: "2027-07-03", label: "", value: 92 }, { day: "2027-07-04", label: "", value: 80 }, { day: "2027-07-05", label: "", value: 60 }], 95, box);
+    const rising = chartShape([{ day: "2027-07-01", label: "", value: 60 }, { day: "2027-07-02", label: "", value: 80 }, { day: "2027-07-03", label: "", value: 92 }, { day: "2027-07-04", label: "", value: 97 }, { day: "2027-07-05", label: "", value: 100 }], 95, box);
+    const label = (shape: typeof falling) => targetLabel(shape, box);
+    expect(label(falling)?.anchor).toBe("end");
+    expect(label(rising)?.anchor).toBe("start");
+    for (const shape of [falling, rising]) {
+      const y = label(shape)?.y ?? 0;
+      expect(y > 12 && y < box.height).toBe(true);
+    }
+    const flat = [100, 100].map((value, i) => ({ day: `2027-07-0${i + 1}`, label: "", value }));
+    for (const target of [95, 99.9, 100, 105]) {
+      const shape = chartShape(flat, target, box);
+      const spot = label(shape);
+      expect(Math.abs(shape.dots[0].y - ((spot?.y ?? 0) - 5)) > 7).toBe(true);
+      expect((spot?.y ?? 0) > 12 && (spot?.y ?? 0) < box.height).toBe(true);
+    }
+    expect(targetLabel(chartShape([{ day: "2027-07-01", label: "", value: 60 }, { day: "2027-07-02", label: "", value: 80 }], null, box), box)).toBeNull();
+  });
 
   it("spaces days by their distance and draws a target near the line", () => {
     const shape = chartShape([point("2027-07-01", 100), point("2027-07-02", 110), point("2027-07-11", 120)], 125, box);

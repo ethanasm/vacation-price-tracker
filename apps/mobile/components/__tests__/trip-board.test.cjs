@@ -210,7 +210,7 @@ it('shows the tracked total, its change, the low and the alert', async () => {
   const board = page.text('price-board');
   assert.match(page.text('trip-total').replace(/ /g, ''), /\$3,670/);
   assert.match(board, /\$60 since Jul 12/);
-  assert.match(board, /30-day low \$3,150/);
+  assert.match(board, /30-day low \$3,150 Jul 1 /);
   assert.match(board, /\$70 above \$3,600 target/);
 });
 
@@ -220,7 +220,7 @@ for (const [flight, total, status] of [
   [1820.76, '$3,670.76', 'Just above $3,670.75 target'],
   [1822, '$3,672', '$1 above $3,670.75 target'],
 ]) {
-  it(`shows ${total} beside an alert at $3,670.75, and the same in the breakdown`, async () => {
+  it(`shows ${total} beside an alert at $3,670.75`, async () => {
     const page = await show(
       {
         trip: trip({ alert: { threshold_type: 'trip_total', threshold_value: '3670.75' } }, { price: String(flight) }),
@@ -232,8 +232,6 @@ for (const [flight, total, status] of [
     assert.ok(page.text('price-board').includes(status));
     const spoken = page.host('price-board')[0].find((n) => n.type === 'rn-view' && /^Tracked price/.test(n.props.accessibilityLabel));
     assert.ok(spoken.props.accessibilityLabel.includes(`, ${total},`));
-    await page.tap('open-bill');
-    assert.ok(page.text('bill-total').includes(total));
   });
 }
 
@@ -371,28 +369,64 @@ it('says why an alert price was refused, and saves the corrected one', async () 
   assert.equal(Number(calls[0][1].threshold_value), 185.25);
 });
 
-it('adds up the breakdown', async () => {
-  const page = await show();
-  await page.tap('open-bill');
-  const sheet = page.text('trip-sheet');
-  assert.match(sheet, /Round-trip flights \$1,820/);
-  assert.match(sheet, /Hotel · 7 nights \$1,850/);
-  assert.match(sheet, /Tracked price \$3,670/);
+const receipt = { sides: [], extra_costs: [{ id: 'e', label: 'Airport train', amount: '80' }], tracked_total: '3670', paid_total: '0', extra_costs_total: '80', estimated_total: '3750' };
+
+it('lists added costs under the tracked price, and what it all comes to', async () => {
+  const page = await show({ trip: trip({ receipt }) });
+  assert.equal(page.text('budget').trim(), 'Airport train $80 Estimated total $3,750 Costs you added don’t change the tracked price or your alert.');
+  const waiting = await show({ trip: trip({ receipt }), prices: { total: null, flight: null, hotel: 1850 } });
+  assert.doesNotMatch(waiting.text('budget'), /Estimated total/);
+  const saving = await show({ trip: trip({ receipt }), busy: { hotel: true, refresh: false, remove: false } });
+  assert.doesNotMatch(saving.text('budget'), /Estimated total/);
+  const plain = await show();
+  assert.equal(plain.host('budget').length, 0);
 });
 
-it('keeps the cents of the target in the price history', async () => {
+it('names the cabin and has no dialog for the price or its history', async () => {
+  const page = await show();
+  assert.match(page.text('trip-board'), /2 adults · Economy/);
+  await page.tap('open-more');
+  assert.equal(page.says(/breakdown|price history/i).length, 0);
+});
+
+it('keeps the cents of the target on the chart', async () => {
   const page = await show({ target: 3600.25 });
-  await page.tap('open-history');
-  assert.match(page.text('trip-sheet'), /Your target \$3,600\.25/);
+  assert.match(page.text('price-history'), /Target \$3,600\.25/);
 });
 
-it('reads each day of the price history by adjusting the slider', async () => {
+it('reads each day on the chart by adjusting it', async () => {
   const page = await show();
-  await page.tap('open-history');
-  assert.match(page.text('reading'), /\$3,670/);
-  const slider = page.host('history-slider')[0];
-  await TestRenderer.act(async () => slider.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+  const chart = () => page.host('price-history')[0].props;
+  assert.equal(page.host('reading').length, 0);
+  assert.match(chart().accessibilityValue.text, /\$3,670/);
+  await TestRenderer.act(async () => chart().onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
   assert.match(page.text('reading'), /\$3,610/);
+  assert.match(chart().accessibilityValue.text, /\$3,610/);
+});
+
+it('reads the day under a finger, and gives way to scrolling', async () => {
+  const page = await show();
+  const chart = () => page.host('price-history')[0].props;
+  const at = (locationX, pageY = 0) => ({ nativeEvent: { locationX, pageX: locationX, pageY } });
+  const act = (run) => TestRenderer.act(async () => void run());
+  await act(() => chart().onLayout({ nativeEvent: { layout: { width: 342 } } }));
+  await act(() => chart().onResponderGrant(at(5)));
+  assert.match(page.text('reading'), /Jul 1 \$3,150/);
+  await act(() => chart().onResponderMove(at(335)));
+  assert.match(page.text('reading'), /\$3,670/);
+  await act(() => chart().onResponderRelease());
+  assert.equal(page.host('reading').length, 1, 'stays a moment after the finger lifts');
+  await act(() => chart().onResponderGrant(at(5)));
+  await wait(2700);
+  assert.match(page.text('reading'), /Jul 1/, 'a second touch stops the first one’s clock');
+  await act(() => chart().onResponderRelease());
+  await wait(2700);
+  assert.equal(page.host('reading').length, 0);
+  await act(() => chart().onResponderGrant(at(335)));
+  assert.equal(chart().onResponderTerminationRequest(at(335, 3)), false);
+  assert.equal(chart().onResponderTerminationRequest(at(335, 400)), true);
+  await act(() => chart().onResponderTerminate());
+  assert.equal(page.host('reading').length, 0);
 });
 
 it('renames, pauses and deletes from the menu', async () => {
@@ -463,8 +497,7 @@ it('shows what everything came to once both are bought', async () => {
   });
   assert.match(page.text('paid-board'), /Trip slot released All bought · Price checks stopped/);
   assert.match(page.text('bought-flight'), /SFO MUC · Sep 18 MUC SFO · Sep 26 UA 194 \/ UA 195/);
-  await page.tap('open-bill');
-  assert.match(page.text('trip-sheet'), /Flights · Paid \$1,820\.50 Hotel · Paid \$1,850\.25 Everything is bought/);
+  assert.equal(page.host('budget').length, 0);
 });
 
 it('leads a trip that began in Pinpoints back to its map, and no other', async () => {

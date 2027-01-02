@@ -59,12 +59,12 @@ export function tripBoardLayout({
   const board = shape === 'beside' ? content * 0.4 : content;
   const list = shape === 'beside' ? content - board - gap : content;
   const rem = REM * fontScale;
-  const stackedFace = shape === 'beside' || board <= 15.8 * rem;
+  const stackedFace = shape !== 'upright';
   const picker = !tablet ? width : roomy ? Math.min(680, width * 0.56) : Math.min(670, width * 0.84);
   let amount = clamp(1.8 * rem, width * 0.093, 2.66 * rem);
   if (shape === 'upright') amount = Math.min(3.65 * rem, board * 0.09);
   else if (shape === 'beside') amount = Math.min(4 * rem, board * 0.144);
-  else if (stackedFace) amount = Math.min(2.4 * rem, board * 0.18);
+  else if (board <= 15.8 * rem) amount = Math.min(2.4 * rem, board * 0.18);
   return {
     shape,
     roomy,

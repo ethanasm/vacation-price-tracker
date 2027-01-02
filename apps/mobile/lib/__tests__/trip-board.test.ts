@@ -27,6 +27,7 @@ import {
   centsShown,
   flapEms,
   quote,
+  targetLabel,
   nearestDot,
   noPriceNote,
   priceMove,
@@ -34,7 +35,6 @@ import {
   stopsLine,
   ticketTitle,
   toggleChip,
-  typicalLine,
   typicalOf,
   dailyPrices,
   formatFlightTime,
@@ -114,13 +114,6 @@ describe('history', () => {
     assert.equal(priceMove(null, 5), null);
     assert.equal(priceMove(5, undefined), null);
   });
-
-  it('says how today sits against the typical price', () => {
-    assert.equal(typicalLine(3670, 3430), 'Today is $240 above typical.');
-    assert.equal(typicalLine(3400, 3430), 'Today is $30 below typical.');
-    assert.equal(typicalLine(3430, 3430), 'Today is the typical price.');
-    assert.equal(typicalLine(null, 3430), null);
-  });
 });
 
 describe('history by day', () => {
@@ -148,6 +141,27 @@ describe('history by day', () => {
 
 describe('chartShape', () => {
   const box = { width: 100, height: 50 };
+
+  it('puts the target’s label at the end the price line leaves free', () => {
+    const box = { width: 342, height: 123 };
+    const falling = chartShape([{ day: '2027-07-01', label: '', value: 100 }, { day: '2027-07-02', label: '', value: 97 }, { day: '2027-07-03', label: '', value: 92 }, { day: '2027-07-04', label: '', value: 80 }, { day: '2027-07-05', label: '', value: 60 }], 95, box);
+    const rising = chartShape([{ day: '2027-07-01', label: '', value: 60 }, { day: '2027-07-02', label: '', value: 80 }, { day: '2027-07-03', label: '', value: 92 }, { day: '2027-07-04', label: '', value: 97 }, { day: '2027-07-05', label: '', value: 100 }], 95, box);
+    const label = (shape: typeof falling) => targetLabel(shape, box);
+    assert.equal(label(falling)?.anchor, 'end');
+    assert.equal(label(rising)?.anchor, 'start');
+    for (const shape of [falling, rising]) {
+      const y = label(shape)?.y ?? 0;
+      assert.equal(y > 12 && y < box.height, true);
+    }
+    const flat = [100, 100].map((value, i) => ({ day: `2027-07-0${i + 1}`, label: '', value }));
+    for (const target of [95, 99.9, 100, 105]) {
+      const shape = chartShape(flat, target, box);
+      const spot = label(shape);
+      assert.equal(Math.abs(shape.dots[0].y - ((spot?.y ?? 0) - 5)) > 7, true);
+      assert.equal((spot?.y ?? 0) > 12 && (spot?.y ?? 0) < box.height, true);
+    }
+    assert.equal(targetLabel(chartShape([{ day: '2027-07-01', label: '', value: 60 }, { day: '2027-07-02', label: '', value: 80 }], null, box), box), null);
+  });
 
   it('spaces days by their distance and draws a target near the line', () => {
     const shape = chartShape([point('2027-07-01', 100), point('2027-07-02', 110), point('2027-07-11', 120)], 125, box);

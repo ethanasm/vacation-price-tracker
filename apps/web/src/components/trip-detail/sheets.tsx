@@ -4,7 +4,6 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ChevronRight, X } from "lucide-react";
 import {
   type FormEvent,
-  type PointerEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -20,22 +19,14 @@ import {
   parseAlertPrice,
 } from "@/lib/alert-line";
 import type { TripDetail } from "@/lib/api";
-import type { BudgetLine } from "@/lib/bought";
+import { type BudgetLine, EXTRAS_NOTE } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
 import { formatMoney } from "@/lib/purchases";
-import {
-  chartShape,
-  lowestOf,
-  nearestDot,
-  type PricePoint,
-  quote,
-  typicalLine,
-} from "@/lib/trip-board";
-import { Wash } from "./price-board";
+import { quote } from "@/lib/trip-board";
 import styles from "./trip-detail.module.css";
 
 export type SheetName =
-  "more" | "alert" | "schedule" | "bill" | "history" | "rename" | "delete";
+  "more" | "alert" | "schedule" | "rename" | "delete";
 
 /** A bottom sheet on a phone, a small dialog on anything wider. Closing it gives focus back to `opener`. */
 export function Sheet({
@@ -326,123 +317,12 @@ export function BillSheet({
           )}
           {extras.length > 0 && (
             <small>
-              Costs you added don't change the tracked price or your alert.
+              {EXTRAS_NOTE}
             </small>
           )}
         </div>
       )}
     </div>
-  );
-}
-
-const GRAPH = { width: 335, height: 140 };
-
-/** Every check of the last 30 days, one at a time: drag along the line, or use the slider's keys. */
-export function HistorySheet({
-  covers,
-  points,
-  now,
-  typical,
-  target,
-}: Readonly<{
-  covers: string;
-  points: PricePoint[];
-  now: number | null;
-  typical: number | null;
-  target: number | null;
-}>) {
-  // By day, so a check that lands while this is open doesn't move the reading.
-  const [day, setDay] = useState<string | null>(null);
-  const found = points.findIndex((point) => point.day === day);
-  const index = found === -1 ? points.length - 1 : found;
-  const shape = chartShape(points, target, GRAPH);
-  const point = points[index];
-  const low = lowestOf(points);
-  const read = (event: PointerEvent<SVGSVGElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - box.left) * GRAPH.width) / box.width;
-    setDay(points[nearestDot(shape.dots, x)].day);
-  };
-  if (!point || !low) return <p>No prices yet.</p>;
-  return (
-    <>
-      <p>{covers} · Last 30 days</p>
-      <div className={styles.reading}>
-        <b data-testid="reading">{formatPrice(point.value)}</b>
-        <span>{point.label}</span>
-      </div>
-      <svg
-        className={styles.graph}
-        viewBox={`0 0 ${GRAPH.width} ${GRAPH.height}`}
-        aria-hidden="true"
-        onPointerDown={read}
-        onPointerMove={(event) =>
-          (event.pointerType === "mouse" || event.buttons > 0) && read(event)
-        }
-      >
-        <Wash d={shape.area} />
-        {shape.targetY !== null && (
-          <line
-            className={styles.sparkTarget}
-            x1="8"
-            x2="327"
-            y1={shape.targetY}
-            y2={shape.targetY}
-          />
-        )}
-        <path className={styles.sparkLine} d={shape.line} />
-        {shape.dots.map((dot, i) => (
-          <circle
-            key={points[i].day}
-            className={styles.dot}
-            cx={dot.x}
-            cy={dot.y}
-            r="3"
-          />
-        ))}
-        <circle
-          className={styles.sparkNow}
-          cx={shape.dots[index].x}
-          cy={shape.dots[index].y}
-          r="5.7"
-        />
-      </svg>
-      <div className={styles.pair}>
-        <small>{points[0].label}</small>
-        <small>{points[points.length - 1].label}</small>
-      </div>
-      <input
-        type="range"
-        className={styles.slider}
-        aria-label="Choose a price check"
-        aria-valuetext={`${point.label}, ${formatPrice(point.value)}`}
-        min={0}
-        max={points.length - 1}
-        value={index}
-        onChange={(event) => setDay(points[Number(event.target.value)].day)}
-      />
-      <div className={styles.historyFacts}>
-        <div className={styles.pair}>
-          <span>Lowest · {low.label}</span>
-          <b>{formatPrice(low.value)}</b>
-        </div>
-        {typical !== null && (
-          <>
-            <div className={styles.pair}>
-              <span>Typical price</span>
-              <b>{formatPrice(typical)}</b>
-            </div>
-            <small>{typicalLine(now, typical)}</small>
-          </>
-        )}
-        {target !== null && (
-          <div className={styles.pair}>
-            <span>Your target</span>
-            <b>{formatMoney(target)}</b>
-          </div>
-        )}
-      </div>
-    </>
   );
 }
 

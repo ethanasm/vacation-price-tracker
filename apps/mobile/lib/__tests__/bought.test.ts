@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import type { Purchase, TripDetail } from '../api/client';
-import { budgetLines, paymentsNote, remainingAlert, sideFacts, soldName } from '../bought';
+import { budgetLines, costLines, paymentsNote, remainingAlert, sideFacts, soldName } from '../bought';
 
 const hotel = { id: 'p1', kind: 'hotel', price: '1850.25' } as Purchase;
 const trip = (over: Record<string, unknown> = {}) =>
@@ -36,6 +36,24 @@ it('counts what is paid toward a whole-trip budget only', () => {
   assert.deepEqual(budgetLines(trip(prefs({ email_enabled: false }))), paidOnly);
   assert.deepEqual(budgetLines(trip(prefs({ threshold_value: '0' }))), paidOnly);
   assert.deepEqual(budgetLines(trip({ purchases: [] })), []);
+});
+
+it('lists added costs, and what the trip comes to once every price is known', () => {
+  const receipt = (estimated_total: string | null, costs = ['80.5']) => ({
+    receipt: { extra_costs: costs.map((amount, i) => ({ id: `e${i}`, label: 'Train', amount })), estimated_total },
+  });
+  const open = { complete: true, allBought: false };
+  assert.deepEqual(costLines(trip({ purchases: [], ...receipt('3750.5') }), open), [
+    { label: 'Train', amount: '$80.50' },
+    { label: 'Estimated total', amount: '$3,750.50' },
+  ]);
+  const labels = (over: Record<string, unknown>, state = open) => costLines(trip(over), state).map(({ label }) => label);
+  assert.deepEqual(labels(receipt('3670', [])), ['Already paid', 'Trip budget', 'Estimated total']);
+  assert.deepEqual(labels(receipt('3750'), { ...open, complete: false }), ['Already paid', 'Trip budget', 'Train']);
+  assert.deepEqual(labels({ purchases: [], ...receipt('3670', []) }), []);
+  assert.deepEqual(labels({ receipt: null }), ['Already paid', 'Trip budget']);
+  assert.deepEqual(labels(receipt('3750'), { complete: true, allBought: true }), ['Train', 'Estimated total']);
+  assert.deepEqual(labels(receipt('3670', []), { complete: true, allBought: true }), []);
 });
 
 it('says what is still watched', () => {

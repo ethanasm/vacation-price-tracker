@@ -130,17 +130,6 @@ export function priceMove(
     : { direction: 'up', text: `↑ ${amount}`, spoken: `Up ${amount}` };
 }
 
-/** How a price sits against the typical one: '$240 above typical'. */
-export function typicalLine(
-  now: number | null,
-  typical: number | null,
-): string | null {
-  if (now === null || typical === null) return null;
-  const gap = Math.round(now - typical);
-  if (gap === 0) return 'Today is the typical price.';
-  return `Today is ${formatPrice(Math.abs(gap))} ${gap > 0 ? 'above' : 'below'} typical.`;
-}
-
 // ---------------------------------------------------------------- chart
 
 export interface ChartShape {
@@ -195,6 +184,40 @@ export function chartShape(
     dots,
     targetY: drawn === null ? null : y(drawn),
   };
+}
+
+/** About how wide and tall "Target $12,345.67" is on the chart. */
+const LABEL = { width: 112, above: 8, below: 17, middle: 5 };
+
+/** Where the target's label goes: over or under its line, at the end where the price line is farthest from it. */
+export function targetLabel(
+  { dots, targetY }: ChartShape,
+  { width, height, pad = 7 }: { width: number; height: number; pad?: number },
+): { x: number; y: number; anchor: 'start' | 'end' } | null {
+  if (targetY === null) return null;
+  // The price line's height at `x`, between the two days around it.
+  const lineAt = (x: number) => {
+    const next = dots.findIndex((dot) => dot.x >= x);
+    if (next <= 0) return dots[next === 0 ? 0 : dots.length - 1].y;
+    const [a, b] = [dots[next - 1], dots[next]];
+    return a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
+  };
+  let best: { x: number; y: number; anchor: 'start' | 'end' } | null = null;
+  let most = -1;
+  for (const anchor of ['start', 'end'] as const)
+    for (const y of [targetY - LABEL.above, targetY + LABEL.below]) {
+      if (y < LABEL.below || y > height - 4) continue;
+      const from = anchor === 'start' ? pad : width - pad - LABEL.width;
+      const gaps = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((step) =>
+        Math.abs(lineAt(from + (step / 8) * LABEL.width) - (y - LABEL.middle)),
+      );
+      const room = Math.min(...gaps);
+      if (room > most) {
+        most = room;
+        best = { x: anchor === 'start' ? pad : width - pad, y, anchor };
+      }
+    }
+  return best;
 }
 
 /** The point nearest `x`, for a finger or pointer on the chart. */

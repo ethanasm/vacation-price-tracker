@@ -1,7 +1,7 @@
 import React from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, type GestureResponderEvent, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
-import { Bell, Check, ChevronRight, Pencil } from '@/lib/icons';
+import { Bell, Check, Pencil } from '@/lib/icons';
 import type { BudgetLine } from '@/lib/bought';
 import { useTheme } from '@/lib/theme';
 import {
@@ -9,9 +9,11 @@ import {
   flapEms,
   formatPrice,
   lowestOf,
+  nearestDot,
   type PriceMove,
   type PricePoint,
   quote,
+  targetLabel,
   type Tracking,
   TRACKING_WORD,
 } from '@/lib/trip-board';
@@ -116,45 +118,94 @@ export function Flaps({ text, size }: { text: string; size: number }): React.JSX
 
 const SPARK = { width: 342, height: 123 };
 
-function Spark({
-  points,
-  target,
-  detailed,
-}: {
-  points: PricePoint[];
-  target: number | null;
-  detailed: boolean;
-}): React.JSX.Element {
+/** How long a touched day's price stays once the finger lifts, so a tap can be read. */
+const LINGER_MS = 2500;
+/** Longer after a screen reader's step: its next one starts from here. */
+const STEP_LINGER_MS = 30_000;
+
+/** The last 30 days. Touch or drag along it for a day's own price. */
+function Trend({ points, target, gap }: { points: PricePoint[]; target: number | null; gap: number }): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
+  // By day, so a check that lands meanwhile doesn't move the reading.
+  const [day, setDay] = React.useState<string | null>(null);
+  const [width, setWidth] = React.useState(0);
+  const start = React.useRef({ x: 0, y: 0 });
+  const linger = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  React.useEffect(() => () => clearTimeout(linger.current), []);
+  const show = (next: string | null) => {
+    clearTimeout(linger.current);
+    setDay(next);
+  };
+  const clearAfter = (ms: number) => {
+    linger.current = setTimeout(() => setDay(null), ms);
+  };
   const shape = chartShape(points, target, SPARK);
+  const label = targetLabel(shape, SPARK);
   const low = lowestOf(points);
   const lowDot = low ? shape.dots[points.indexOf(low)] : null;
-  const now = shape.dots[shape.dots.length - 1];
+  const last = points.length - 1;
+  const found = points.findIndex((point) => point.day === day);
+  const index = found === -1 ? last : found;
+  const now = shape.dots[last];
+  const point = points[index];
+  const dot = shape.dots[index];
+  const read = (x: number) => width > 0 && show(points[nearestDot(shape.dots, (x * SPARK.width) / width)].day);
+  const upright = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) =>
+    Math.abs(pageY - start.current.y) > Math.max(8, Math.abs(pageX - start.current.x));
   return (
-    <View style={{ width: '100%', aspectRatio: SPARK.width / SPARK.height }}>
-      <Svg width="100%" height="100%" viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}>
-        <Wash d={shape.area} strength={0.24} />
-        {detailed
-          ? [7, 89, 171, 253, 335].map((x) => (
+    <View
+      testID="price-history"
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Price history, last 30 days"
+      accessibilityValue={{ text: `${point.label}, ${formatPrice(point.value)}` }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={({ nativeEvent }) => {
+        show(points[Math.max(0, Math.min(index + (nativeEvent.actionName === 'increment' ? 1 : -1), last))].day);
+        clearAfter(STEP_LINGER_MS);
+      }}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      // An up or down swipe scrolls the page.
+      onResponderTerminationRequest={upright}
+      onResponderGrant={(event) => {
+        start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+        read(event.nativeEvent.locationX);
+      }}
+      onResponderMove={(event) => read(event.nativeEvent.locationX)}
+      onResponderRelease={() => clearAfter(LINGER_MS)}
+      onResponderTerminate={() => show(null)}
+    >
+      {/* Touches land on the box itself, so their place is measured from its edge. */}
+      <View pointerEvents="none" style={{ gap }}>
+        <View style={{ width: '100%', aspectRatio: SPARK.width / SPARK.height }}>
+          <Svg width="100%" height="100%" viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}>
+            <Wash d={shape.area} strength={0.24} />
+            {[7, 89, 171, 253, 335].map((x) => (
               <Line key={x} x1={x} x2={x} y1={0} y2={SPARK.height} stroke={c.boardLine} strokeWidth={0.8} />
-            ))
-          : null}
-        {shape.targetY !== null ? (
-          <>
-            <Line
-              x1={7}
-              x2={335}
-              y1={shape.targetY}
-              y2={shape.targetY}
-              stroke={c.boardMuted}
-              strokeWidth={detailed ? 1.2 : 2.6}
-              strokeDasharray={detailed ? '4 5' : '8 9'}
-            />
-            {detailed ? (
+            ))}
+            {shape.targetY !== null ? (
+              <Line
+                x1={7}
+                x2={335}
+                y1={shape.targetY}
+                y2={shape.targetY}
+                stroke={c.boardMuted}
+                strokeWidth={1.2}
+                strokeDasharray="4 5"
+              />
+            ) : null}
+            {found !== -1 ? (
+              <Line x1={dot.x} x2={dot.x} y1={0} y2={SPARK.height} stroke={c.boardMuted} strokeWidth={1} />
+            ) : null}
+            <Path d={shape.line} fill="none" stroke={c.sign} strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" />
+            {label ? (
               <SvgText
-                x={7}
-                y={shape.targetY < 24 ? shape.targetY + 17 : shape.targetY - 8}
+                x={label.x}
+                y={label.y}
+                textAnchor={label.anchor}
                 fill={c.boardInk}
                 fontSize={13}
                 fontFamily={tokens.font[600]}
@@ -162,21 +213,65 @@ function Spark({
                 {`Target ${formatMoney(target ?? 0)}`}
               </SvgText>
             ) : null}
-          </>
-        ) : null}
-        <Path
-          d={shape.line}
-          fill="none"
-          stroke={c.sign}
-          strokeWidth={detailed ? 2.8 : 5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {lowDot ? (
-          <Circle cx={lowDot.x} cy={lowDot.y} r={4.5} fill={c.board} stroke={c.sign} strokeWidth={2.5} />
-        ) : null}
-        <Circle cx={now.x} cy={now.y} r={5.5} fill={c.sign} />
-      </Svg>
+            {lowDot ? (
+              <Circle cx={lowDot.x} cy={lowDot.y} r={4.5} fill={c.board} stroke={c.sign} strokeWidth={2.5} />
+            ) : null}
+            <Circle cx={now.x} cy={now.y} r={5.5} fill={c.sign} />
+            {found !== -1 ? (
+              <Circle cx={dot.x} cy={dot.y} r={6} fill={c.sign} stroke={c.boardInk} strokeWidth={2.5} />
+            ) : null}
+          </Svg>
+          {found !== -1 ? (
+            // Above the line, so the finger on it doesn't cover the price. The two spacers keep it inside the chart.
+            <View style={styles.readingRow}>
+              <View style={{ flex: dot.x }} />
+              <View testID="reading" style={[styles.reading, { backgroundColor: c.boardInk }]}>
+                <T size={14} c="board" maxFontSizeMultiplier={1.6}>
+                  {point.label}
+                </T>
+                <T size={14} weight={800} c="board" maxFontSizeMultiplier={1.6}>
+                  {formatPrice(point.value)}
+                </T>
+              </View>
+              <View style={{ flex: SPARK.width - dot.x }} />
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.axis}>
+          <T size={14} c="boardMuted">
+            {points[0].label}
+          </T>
+          <T size={14} c="boardMuted">
+            {points[last].label}
+          </T>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** What is paid or added besides the tracked price, and what it all comes to. */
+function Costs({ lines, note, side }: { lines: BudgetLine[]; note: string | null; side: number }): React.JSX.Element | null {
+  const c = useTheme().tokens.color;
+  if (lines.length === 0) return null;
+  return (
+    <View testID="budget" style={[styles.budget, { marginHorizontal: side, borderTopWidth: 1, borderTopColor: c.boardLine }]}>
+      {lines.map(({ label, amount }, index) => (
+        // Two added costs can have the same name.
+        <View key={`${index}-${label}`} accessible style={styles.paid}>
+          <T size={15} c="boardMuted">
+            {label}
+          </T>
+          <T size={15} weight={700} c="boardInk">
+            {amount}
+          </T>
+        </View>
+      ))}
+      {note ? (
+        <T size={13.5} line={1.4} c="boardMuted">
+          {note}
+        </T>
+      ) : null}
     </View>
   );
 }
@@ -199,10 +294,12 @@ export interface PriceBoardProps {
   typical: number | null;
   target: number | null;
   alertText: string;
-  /** What is paid already and the budget it counts toward, once a side is bought. */
-  budget: BudgetLine[];
+  /** What is paid or added besides, and what it all comes to. Empty for most trips. */
+  costs: BudgetLine[];
+  /** Said under them when the traveler added some. */
+  costsNote: string | null;
   focus: FocusTarget;
-  onOpen: (sheet: 'history' | 'alert' | 'bill', opener: string) => void;
+  onEditAlert: () => void;
 }
 
 /** The trip's one tracked price, how it moved, and where it sits. */
@@ -219,9 +316,10 @@ export function PriceBoard({
   typical,
   target,
   alertText,
-  budget,
+  costs,
+  costsNote,
   focus,
-  onOpen,
+  onEditAlert,
 }: PriceBoardProps): React.JSX.Element {
   const { tokens } = useTheme();
   const c = tokens.color;
@@ -232,14 +330,13 @@ export function PriceBoard({
   const low = lowestOf(points);
   const showsHistory = points.length > 1 && total !== null && !old;
   const side = by(16, 21, 30, 30);
-  // Cents take three more places, next to a chart that keeps its width.
+  // Cents take three more places.
   const inside = layout.board - 2 * side;
-  const room = stackedFace ? inside : tablet ? (inside - 30) / 2 : inside * 0.6 - 7;
+  const room = stackedFace ? inside : (inside - 30) / 2;
   const amount = text?.includes('.') ? Math.min(layout.amount, room / flapEms(text)) : layout.amount;
   const rule = { borderTopWidth: 1, borderTopColor: c.boardLine };
   const benchSize = by(13.5, 14.5, 16, 15.2);
   const toolSize = by(14, 14.5, 16, 16);
-  const toolColumn = shape === 'beside' && !layout.roomy;
   const tool = { minHeight: by(46, 49, 58, 62) };
 
   return (
@@ -252,14 +349,14 @@ export function PriceBoard({
         style={[
           stackedFace ? null : styles.across,
           {
-            gap: stackedFace ? by(14, 26, 26, 26) : by(7, 7, 30, 30),
+            gap: stackedFace ? by(30, 32, 32, 32) : 30,
             paddingHorizontal: side,
             paddingTop: by(16, 23, 26, 30),
             paddingBottom: by(13, 16, 20, 20),
           },
         ]}
       >
-        <View style={stackedFace ? null : tablet ? styles.half : styles.grow}>
+        <View style={stackedFace ? null : styles.half}>
           <View
             accessible
             accessibilityLabel={[
@@ -304,37 +401,14 @@ export function PriceBoard({
           </View>
         </View>
         {showsHistory ? (
-          <Pressable
-            ref={focus('open-history')}
-            testID="open-history"
-            accessibilityRole="button"
-            accessibilityLabel={`Price history, last 30 days${low ? `, lowest ${formatPrice(low.value)}` : ''}`}
-            onPress={() => onOpen('history', 'open-history')}
-            style={({ pressed }) => [
-              stackedFace ? null : tablet ? styles.half : styles.trend,
-              { gap: by(6, 10, 10, 10), opacity: pressed ? 0.7 : 1 },
-            ]}
-          >
-            <Spark points={points} target={target} detailed={tablet} />
-            <View style={[styles.axis, tablet ? styles.apart : styles.end]}>
-              {tablet ? (
-                <T size={14.5} c="boardMuted">
-                  Last 30 days
-                </T>
-              ) : null}
-              <View style={styles.inline}>
-                <T size={by(13.5, 14.5, 14.5, 14.5)} weight={600} c="boardInk">
-                  Price history
-                </T>
-                <ChevronRight size={15} color={c.boardInk} />
-              </View>
-            </View>
-          </Pressable>
+          <View style={stackedFace ? null : styles.half}>
+            <Trend points={points} target={target} gap={by(6, 10, 10, 10)} />
+          </View>
         ) : null}
       </View>
       {showsHistory && low ? (
         <View style={[styles.bench, rule, { marginHorizontal: side, paddingVertical: by(9, 18, 18, 18) }]}>
-          <Fact label="30-day low" value={low.value} size={benchSize} big={by(15, 16, 16, 17.4)} />
+          <Fact label="30-day low" value={low.value} day={low.label} size={benchSize} big={by(15, 16, 16, 17.4)} />
           {typical !== null ? (
             <Fact label="Typical" value={typical} size={benchSize} big={by(15, 16, 16, 17.4)} />
           ) : null}
@@ -351,27 +425,14 @@ export function PriceBoard({
           {message}
         </T>
       ) : null}
-      {budget.length > 0 ? (
-        <View testID="budget" style={[styles.budget, rule, { marginHorizontal: side }]}>
-          {budget.map(({ label, amount: value }) => (
-            <View key={label} accessible style={styles.paid}>
-              <T size={15} c="boardMuted">
-                {label}
-              </T>
-              <T size={15} weight={700} c="boardInk">
-                {value}
-              </T>
-            </View>
-          ))}
-        </View>
-      ) : null}
-      <View style={[styles.tools, toolColumn ? styles.column : null, rule, { marginHorizontal: side }]}>
+      <Costs lines={costs} note={costsNote} side={side} />
+      <View style={[styles.tools, rule, { marginHorizontal: side }]}>
         <Pressable
           ref={focus('open-alert')}
           testID="open-alert"
           accessibilityRole="button"
           accessibilityLabel={`${alertText}, edit price alert`}
-          onPress={() => onOpen('alert', 'open-alert')}
+          onPress={onEditAlert}
           style={({ pressed }) => [styles.tool, tool, { opacity: pressed ? 0.7 : 1 }]}
         >
           <Bell size={18} color={c.boardSign} />
@@ -379,24 +440,6 @@ export function PriceBoard({
             {alertText}
           </T>
           {tablet ? <Pencil size={13} color={c.boardMuted} /> : null}
-        </Pressable>
-        <Pressable
-          ref={focus('open-bill')}
-          testID="open-bill"
-          accessibilityRole="button"
-          accessibilityLabel="Price breakdown"
-          onPress={() => onOpen('bill', 'open-bill')}
-          style={({ pressed }) => [
-            styles.tool,
-            tool,
-            toolColumn ? [styles.apart, rule] : null,
-            { opacity: pressed ? 0.7 : 1 },
-          ]}
-        >
-          <T size={toolSize} weight={600} c="boardSign">
-            Breakdown
-          </T>
-          <ChevronRight size={17} color={c.boardSign} />
         </Pressable>
       </View>
     </View>
@@ -407,15 +450,14 @@ export function PriceBoard({
 export function PaidBoard({
   paid,
   people,
-  focus,
-  onOpen,
+  costs,
 }: {
   /** "$3,670.50" */
   paid: string;
   /** "2 adults" */
   people: string;
-  focus: FocusTarget;
-  onOpen: (sheet: 'bill', opener: string) => void;
+  /** What the traveler added, and the total with it. */
+  costs: BudgetLine[];
 }): React.JSX.Element {
   const c = useTheme().tokens.color;
   const layout = useBoardLayout();
@@ -456,6 +498,7 @@ export function PaidBoard({
           Trip slot released
         </T>
       </View>
+      <Costs lines={costs} note={null} side={side} />
       <View style={[styles.tools, { marginHorizontal: side, borderTopWidth: 1, borderTopColor: c.boardLine }]}>
         <View accessible style={[styles.tool, styles.done]}>
           <Check size={18} color={c.boardSign} />
@@ -463,19 +506,6 @@ export function PaidBoard({
             All bought · Price checks stopped
           </T>
         </View>
-        <Pressable
-          ref={focus('open-bill')}
-          testID="open-bill"
-          accessibilityRole="button"
-          accessibilityLabel="Price breakdown"
-          onPress={() => onOpen('bill', 'open-bill')}
-          style={({ pressed }) => [styles.tool, { minHeight: 46, opacity: pressed ? 0.7 : 1 }]}
-        >
-          <T size={by(14, 14.5, 16, 16)} weight={600} c="boardSign">
-            Breakdown
-          </T>
-          <ChevronRight size={17} color={c.boardSign} />
-        </Pressable>
       </View>
     </View>
   );
@@ -484,11 +514,13 @@ export function PaidBoard({
 function Fact({
   label,
   value,
+  day,
   size,
   big,
 }: {
   label: string;
   value: number;
+  day?: string;
   size: number;
   big: number;
 }): React.JSX.Element {
@@ -500,6 +532,11 @@ function Fact({
       <T size={big} weight={700} c="boardInk">
         {formatPrice(value)}
       </T>
+      {day ? (
+        <T size={size} c="boardMuted">
+          {day}
+        </T>
+      ) : null}
     </View>
   );
 }
@@ -507,21 +544,17 @@ function Fact({
 const styles = StyleSheet.create({
   board: { overflow: 'hidden', borderWidth: 1 },
   across: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  grow: { flexShrink: 1, flexGrow: 1 },
   half: { flex: 1 },
   amount: { flexDirection: 'row', alignItems: 'center' },
   old: { opacity: 0.55 },
   flap: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   hinge: { position: 'absolute', left: 0, right: 0, top: '50%', height: 1.5 },
-  trend: { width: '40%', flexShrink: 1, marginTop: 6 },
-  axis: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 },
-  apart: { justifyContent: 'space-between' },
-  end: { justifyContent: 'flex-end' },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  axis: { flexDirection: 'row', justifyContent: 'space-between', columnGap: 4 },
+  readingRow: { position: 'absolute', left: 0, right: 0, bottom: '100%', marginBottom: -4, flexDirection: 'row' },
+  reading: { flexDirection: 'row', gap: 6, paddingVertical: 2, paddingHorizontal: 9, borderRadius: 7 },
   bench: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12, rowGap: 4 },
   fact: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 7 },
   tools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 6 },
-  column: { flexDirection: 'column', alignItems: 'stretch' },
   tool: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
   shrink: { flexShrink: 1 },
   budget: { gap: 8, paddingVertical: 11 },
