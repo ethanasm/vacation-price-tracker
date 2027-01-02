@@ -102,7 +102,7 @@ const config: ExpoConfig = {
 	// client ID must bump it in the same PR: OTA updates go to every install with
 	// this version. New-SDK JS crashes on an old-SDK binary, and Android sign-in
 	// returns to an address built into the binary from the client ID.
-	version: "0.10.0",
+	version: "0.11.0",
 	orientation: "default",
 	icon: "./assets/icon.png",
 	scheme: "vpt",
