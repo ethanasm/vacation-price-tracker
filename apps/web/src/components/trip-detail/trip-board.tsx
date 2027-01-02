@@ -49,6 +49,7 @@ import {
   cabinName,
   dateSpan,
   dayBefore,
+  noPriceNote,
   priceMove,
   recentPoints,
   ticketTitle,
@@ -643,7 +644,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               trip={trip}
               now={
                 watched === null
-                  ? "Waiting for a price"
+                  ? noPriceNote(tracking)
                   : `Currently ${formatPrice(watched)}`
               }
               covers={

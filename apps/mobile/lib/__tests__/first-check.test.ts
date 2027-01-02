@@ -87,6 +87,12 @@ test('it offers another check only once the server would take it', () => {
   // A retry starts the wait again.
   assert.equal(firstCheckCopy(TRIP, [], { ...ENDED, now, lastCheckAt: now - 60_000 }).canRetry, false);
   assert.equal(firstCheckCopy({ ...TRIP, status: 'PAUSED' }, [], ENDED).canRetry, false);
+  for (const history of [[], [EMPTY]])
+    assert.deepEqual(firstCheckCopy({ ...TRIP, status: 'expired' }, history, ENDED), {
+      title: 'No prices',
+      lines: ["This trip's dates have passed, so it isn't checked any more."],
+      canRetry: false,
+    });
 });
 
 test('a trip is unpriced until a check has a price, a purchase, or something to say about a flight', () => {

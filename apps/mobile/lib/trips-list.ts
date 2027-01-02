@@ -4,7 +4,7 @@
  */
 import type { components } from "./api/types";
 import { nothingLeftToTrack } from "./purchases";
-import { daySpan, formatPrice } from "./trip-board";
+import { daySpan, formatPrice, noPriceNote, trackingOf } from "./trip-board";
 
 type Schemas = components["schemas"];
 type Listed = Schemas["TripResponse"];
@@ -154,7 +154,7 @@ export function tripRow(
   const estimate = amount(trip.receipt?.estimated_total);
   let about = "Tracked";
   if (done) about = "Paid";
-  else if (missing) about = "Waiting for a price";
+  else if (missing) about = noPriceNote(trackingOf(trip.status));
   else if (late || over || paused) about = "Last known";
   else if (paid > 0) about = `Remaining · ${formatPrice(paid)} paid`;
   else if (

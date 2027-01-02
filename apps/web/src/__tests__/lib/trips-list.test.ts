@@ -54,6 +54,8 @@ it.each<[string, Record<string, unknown>, object]>([
   ["paused", { status: "paused" }, { status: "Paused", schedule: "Checks stopped", about: "Last known" }],
   ["over", { status: "expired" }, { status: "Ended", schedule: "Checks complete", about: "Last known" }],
   ["without a price", { total_price: null, receipt: null }, { status: "No quote yet", price: "—", about: "Waiting for a price", schedule: "Checked Jan 2, 5:05 AM" }],
+  ["paused without a price", { status: "paused", total_price: null, receipt: null }, { status: "Paused", price: "—", about: "No price yet", schedule: "Checks stopped" }],
+  ["over without a price", { status: "expired", total_price: null, receipt: null }, { status: "Ended", price: "—", about: "No price", schedule: "Checks complete" }],
   ["never checked", { total_price: null, receipt: null, last_refreshed: null }, { schedule: "Not checked yet" }],
   ["half bought", { purchases: [both[0]], receipt: null, total_price: "1850" }, { status: "Hotel", about: "Remaining · $800 paid" }],
   ["bought", { purchases: both }, { status: "Booked", tone: "good", schedule: "Checks complete", price: "$1,190", about: "Paid", done: true }],
