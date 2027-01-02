@@ -13,6 +13,7 @@ import { PinpointsWelcome } from '@/components/journeys/pinpoints-trip';
 import { useWaitingRoute } from '@/components/journeys/route-store';
 import { WelcomeScreen } from '@/components/journeys/welcome';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
+import { AppIcon } from '@/components/app-icon';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { ReviewSignInForm } from '@/components/review-sign-in';
 import { PROVIDER_MARKS } from '@/components/provider-marks';
@@ -58,7 +59,7 @@ function SignInScreen(): React.JSX.Element {
         >
           <View style={split ? styles.pitchSplit : undefined}>
             <View style={styles.brand}>
-              <Pictogram icon={Plane} />
+              <AppIcon size={44} />
               <Text style={{ color: c.signInk, fontFamily: tokens.font[800], fontSize: 17 }}>Price Tracker</Text>
             </View>
             <Text

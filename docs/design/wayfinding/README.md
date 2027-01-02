@@ -21,3 +21,13 @@ rebuild in the app's own stack.
 | `brand/plane.svg` | Plane pictogram the app icons, favicon and splash are generated from |
 
 Open `index.html` in a browser (it loads Overpass from Google Fonts).
+
+## App icon
+
+The production mark follows the preferred [Wayfinding Modernist pairing](https://github.com/ethanasm/brain/blob/main/projects/vacation-price-tracker/ui-design/assets/vpt-ui-s1-icon-pairing-v2.jpg).
+Edit `brand/plane.svg`, then run `node scripts/generate-icons.mjs` from the
+repository root with dependencies installed. Commit the generated PNGs together.
+The mobile launcher and Apple touch icons use system masks. Android adaptive
+layers include extra transparent space for cropping. Only the browser and
+in-app tiles have rounded corners built in. Keep the splash and adaptive
+backgrounds in `apps/mobile/app.config.ts` aligned with the default teal.

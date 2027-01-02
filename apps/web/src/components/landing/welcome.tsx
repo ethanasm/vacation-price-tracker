@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { Plane } from "lucide-react";
 import { ProviderButton } from "../provider-button";
 import { LegalLinks } from "../legal-links";
 import { DeparturesBoard } from "./departures-board";
@@ -11,9 +10,7 @@ import styles from "./welcome.module.css";
 function Brand() {
   return (
     <header className={styles.brand}>
-      <span aria-hidden="true">
-        <Plane size={19} strokeWidth={2.5} />
-      </span>
+      <span aria-hidden="true" />
       Vacation Price Tracker
     </header>
   );
