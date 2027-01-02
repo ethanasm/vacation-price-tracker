@@ -6,10 +6,12 @@ import type { BudgetLine } from '@/lib/bought';
 import { useTheme } from '@/lib/theme';
 import {
   chartShape,
+  flapEms,
   formatPrice,
   lowestOf,
   type PriceMove,
   type PricePoint,
+  quote,
   type Tracking,
   TRACKING_WORD,
 } from '@/lib/trip-board';
@@ -184,6 +186,8 @@ export interface PriceBoardProps {
   covers: string;
   tracking: Tracking;
   total: number | null;
+  /** Show the total to the cent: it nearly equals the alert. */
+  cents: boolean;
   /** The price shown is the last pick's: the new one is being checked. */
   old: boolean;
   /** In place of a total, or under it: what is going on. */
@@ -206,6 +210,7 @@ export function PriceBoard({
   covers,
   tracking,
   total,
+  cents,
   old,
   message,
   move,
@@ -221,12 +226,16 @@ export function PriceBoard({
   const { tokens } = useTheme();
   const c = tokens.color;
   const layout = useBoardLayout();
-  const { by, shape, stackedFace, amount } = layout;
+  const { by, shape, stackedFace } = layout;
   const tablet = shape !== 'phone';
-  const text = total === null ? null : formatPrice(total);
+  const text = total === null ? null : quote(total, cents);
   const low = lowestOf(points);
   const showsHistory = points.length > 1 && total !== null && !old;
   const side = by(16, 21, 30, 30);
+  // Cents take three more places, next to a chart that keeps its width.
+  const inside = layout.board - 2 * side;
+  const room = stackedFace ? inside : tablet ? (inside - 30) / 2 : inside * 0.6 - 7;
+  const amount = text?.includes('.') ? Math.min(layout.amount, room / flapEms(text)) : layout.amount;
   const rule = { borderTopWidth: 1, borderTopColor: c.boardLine };
   const benchSize = by(13.5, 14.5, 16, 15.2);
   const toolSize = by(14, 14.5, 16, 16);

@@ -192,6 +192,8 @@ test("separatedLeg is the first leg off the shared ticket", () => {
 test("ticketTripTotal: any tracked side without a price means no total", () => {
   assert.equal(ticketTripTotal(1446, 900, { trackFlights: true, trackHotels: true }), 2346);
   assert.equal(ticketTripTotal(1446, 900, { trackFlights: true, trackHotels: false }), 1446);
+  // An alert is held to this, so it keeps its cents.
+  assert.equal(ticketTripTotal(1820.1, 1850.2, { trackFlights: true, trackHotels: true }), 3670.3);
   assert.equal(ticketTripTotal(1446, null, { trackFlights: true, trackHotels: false }), 1446);
   assert.equal(ticketTripTotal(1446, null, { trackFlights: true, trackHotels: true }), null);
   assert.equal(ticketTripTotal(null, 900, { trackFlights: true, trackHotels: true }), null);

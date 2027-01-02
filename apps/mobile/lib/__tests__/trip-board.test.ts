@@ -24,6 +24,9 @@ import {
   NO_NARROWING,
   narrowFlights,
   narrowHotels,
+  centsSide,
+  flapEms,
+  quote,
   nearestDot,
   noPriceNote,
   priceMove,
@@ -190,6 +193,18 @@ describe('alert', () => {
       assert.equal(alertStatus(alert, now, tracking), line);
     });
   }
+
+  it('asks for cents only within a dollar of a live alert', () => {
+    assert.equal(centsSide(at('trip_total', '3670.01'), prices, 'on'), 'total');
+    assert.equal(centsSide(at('flight_total', '1820.99'), prices, 'on'), 'flight');
+    assert.equal(centsSide(at('hotel_total', '1849.5'), prices, 'on'), 'hotel');
+    assert.equal(centsSide(at('trip_total', '3671'), prices, 'on'), null);
+    assert.equal(centsSide(at('trip_total', '3670.01'), prices, 'paused'), null);
+    assert.equal(centsSide(at('trip_total', '3670.01'), { ...prices, total: null }, 'on'), null);
+    assert.equal(centsSide(null, prices, 'on'), null);
+    assert.deepEqual([quote('3670.74', true), quote('3670.74', false), quote(3670, true), quote(null, true)], ['$3,670.74', '$3,671', '$3,670', '—']);
+    assert.ok(flapEms('$3,670.74') > flapEms('$3,670'));
+  });
 
   it('says what the alert follows, and waits rather than naming a missing price', () => {
     assert.equal(alertFollows(at('trip_total', '3600'), prices, 'on'), 'Your alert follows this price.');

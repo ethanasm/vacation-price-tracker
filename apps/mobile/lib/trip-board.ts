@@ -231,6 +231,45 @@ export const TRACKING_STOPPED: Record<Tracking, string | null> = {
   over: 'This trip’s dates have passed, so it isn’t checked any more.',
 };
 
+const WATCHED_SIDE = {
+  trip_total: 'total',
+  flight_total: 'flight',
+  hotel_total: 'hotel',
+} as const;
+
+/** Which price the alert is held to. */
+export function watchedSide(alert: PriceAlert | null | undefined): keyof AlertPrices {
+  return alert ? WATCHED_SIDE[alert.threshold_type] : 'total';
+}
+
+/**
+ * The price to show to the cent: one less than a dollar from its alert, which whole dollars could
+ * put on the wrong side of it. Null when whole dollars say enough.
+ */
+export function centsSide(
+  alert: PriceAlert | null | undefined,
+  prices: AlertPrices,
+  tracking: Tracking,
+): keyof AlertPrices | null {
+  const target = alert ? targetOf(alert) : null;
+  if (target === null || tracking !== 'on') return null;
+  const side = watchedSide(alert);
+  const price = prices[side];
+  return price !== null && Math.abs(price - target) < 1 ? side : null;
+}
+
+/** A tracked price: whole dollars, or to the cent beside an alert it nearly equals. */
+export function quote(price: number | string | null, cents: boolean): string {
+  return cents && price !== null ? formatMoney(price) : formatPrice(price);
+}
+
+/** How many type sizes wide a price is on the flaps, spaces included, so one with cents can be made to fit. */
+export function flapEms(text: string): number {
+  const marks = text.replace(/[^.,]/g, '').length;
+  const digits = text.replace(/\D/g, '').length;
+  return 0.6 + 0.94 * digits + 0.46 * marks;
+}
+
 /** The board's alert line. A trip that isn't checked comes first: nothing is being watched then. */
 export function alertStatus(
   alert: PriceAlert | null | undefined,
@@ -249,12 +288,7 @@ export function alertStatus(
       : alert.threshold_type === 'hotel_total'
         ? 'Hotel '
         : '';
-  const price =
-    lead === 'Flights '
-      ? prices.flight
-      : lead === 'Hotel '
-        ? prices.hotel
-        : prices.total;
+  const price = prices[watchedSide(alert)];
   const off = Math.round(Math.abs((price ?? 0) - target));
   if (off === 0) return startUpper(`${lead}${price === target ? 'at' : `just ${gap.reached ? 'below' : 'above'} ${formatMoney(target)}`} target`);
   return `${lead}${formatPrice(off)} ${gap.reached ? 'below' : 'above'} ${formatMoney(target)} target`;

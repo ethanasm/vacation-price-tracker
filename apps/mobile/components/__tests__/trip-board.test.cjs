@@ -205,6 +205,47 @@ it('shows the tracked total, its change, the low and the alert', async () => {
   assert.match(board, /\$70 above \$3,600 target/);
 });
 
+for (const [flight, total, status] of [
+  [1820.74, '$3,670.74', 'Just below $3,670.75 target'],
+  [1820.75, '$3,670.75', 'At target'],
+  [1820.76, '$3,670.76', 'Just above $3,670.75 target'],
+  [1822, '$3,672', '$1 above $3,670.75 target'],
+]) {
+  it(`shows ${total} beside an alert at $3,670.75, and the same in the breakdown`, async () => {
+    const page = await show(
+      {
+        trip: trip({ alert: { threshold_type: 'trip_total', threshold_value: '3670.75' } }, { price: String(flight) }),
+        prices: { total: flight + 1850, flight, hotel: 1850 },
+      },
+      [320, 568],
+    );
+    assert.equal(page.text('trip-total').replace(/ /g, ''), total);
+    assert.ok(page.text('price-board').includes(status));
+    const spoken = page.host('price-board')[0].find((n) => n.type === 'rn-view' && /^Tracked price/.test(n.props.accessibilityLabel));
+    assert.ok(spoken.props.accessibilityLabel.includes(`, ${total},`));
+    await page.tap('open-bill');
+    assert.ok(page.text('bill-total').includes(total));
+  });
+}
+
+for (const [type, value, status, side] of [
+  ['flight_total', '1820.75', 'Flights just below $1,820.75 target', '$1,820.74'],
+  ['hotel_total', '1850.5', 'Hotel just below $1,850.50 target', '$1,850.49'],
+]) {
+  it(`shows the side a ${type} alert watches to the cent, not the total`, async () => {
+    const page = await show({
+      trip: trip({ alert: { threshold_type: type, threshold_value: value } }, { price: '1820.74' }),
+      prices: { total: 3671.23, flight: 1820.74, hotel: 1850.49 },
+    });
+    assert.equal(page.text('trip-total').replace(/ /g, ''), '$3,671');
+    assert.ok(page.text('price-board').includes(status));
+    assert.ok(page.text('itinerary').includes(side));
+    assert.ok(!page.text('itinerary').includes(side === '$1,820.74' ? '$1,850.49' : '$1,820.74'));
+    await page.tap('open-alert');
+    assert.ok(page.text('alert-editor').includes(`Currently ${side}`));
+  });
+}
+
 it('says why there is no total, and that a last price is being checked', async () => {
   const gone = await show({ trip: trip({}, { status: 'pick_not_found', price: null }), prices: { total: null, flight: null, hotel: 1850 } });
   assert.match(gone.text('price-board'), /No total Choose an available option for a total\./);

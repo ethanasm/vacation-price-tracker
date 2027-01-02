@@ -6,6 +6,7 @@ import type { components } from './api/types';
 import { formatMoneyString } from './aurora';
 export { arrivalDays } from './aurora';
 import { formatLocalShortDate } from './pair-verdict';
+import { toCents } from './typed-price';
 
 export type TripLegDetail = components["schemas"]["TripLegDetail"];
 export type TripTicketOut = components["schemas"]["TripTicketOut"];
@@ -224,7 +225,7 @@ export function ticketTripTotal(
 ): number | null {
   if (sides.trackFlights && flight === null) return null;
   if (sides.trackHotels && hotel === null) return null;
-  return Math.round((sides.trackFlights ? (flight ?? 0) : 0) + (sides.trackHotels ? (hotel ?? 0) : 0));
+  return toCents((sides.trackFlights ? (flight ?? 0) : 0) + (sides.trackHotels ? (hotel ?? 0) : 0)) / 100;
 }
 
 /** A check slower than this says so. Most take 15 to 30 seconds. */

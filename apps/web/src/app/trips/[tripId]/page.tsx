@@ -1855,7 +1855,8 @@ export default function TripDetailPage({
   if (flightsPaused) effectiveTotalPrice = effectiveHotelPrice;
   else if (ticketPriceMissing || hotelPriceMissing || hotelNote) effectiveTotalPrice = null;
   else if (effectiveFlightPrice != null && effectiveHotelPrice != null)
-    effectiveTotalPrice = effectiveFlightPrice + effectiveHotelPrice;
+    // To the cent: an alert at the same price must read as equal.
+    effectiveTotalPrice = Math.round((effectiveFlightPrice + effectiveHotelPrice) * 100) / 100;
   else effectiveTotalPrice = effectiveFlightPrice ?? effectiveHotelPrice;
 
   // No check has priced anything: one panel instead of empty prices, chart and lists.
