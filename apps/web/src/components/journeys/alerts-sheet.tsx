@@ -10,7 +10,8 @@ import { useAuth } from "@/context/AuthContext";
 import {
   type AlertDraft,
   alertDraft,
-  alertPriceProblem, alertPrefs,
+  alertEditProblem,
+  alertPrefs,
   parseAlertPrice,
 } from "@/lib/alert-line";
 import { api, type TripResponse } from "@/lib/api";
@@ -66,7 +67,7 @@ export function AlertsSheet({
     if (!draft || saving) return;
     const price = rule === "below" ? parseAlertPrice(draft.price) : 0;
     if (price === null) {
-      setProblem(alertPriceProblem(draft.price) ?? "Enter a budget above $0.");
+      setProblem(alertEditProblem(draft.price));
       return;
     }
     setSaving(true);

@@ -8,7 +8,7 @@ import { problemText } from '@/components/compare/use-comparison';
 import { usePushRegistration } from '@/components/push-registration';
 import { Note } from '@/components/trip-detail/sheets';
 import { T } from '@/components/trip-detail/text';
-import { type AlertDraft, alertDraft, alertPriceProblem, alertPrefs, parseAlertPrice } from '@/lib/alert-line';
+import { type AlertDraft, alertDraft, alertEditProblem, alertPrefs, parseAlertPrice } from '@/lib/alert-line';
 import type { CurrentUser, TripSummary } from '@/lib/api/client';
 import { useApiClient } from '@/lib/api/provider';
 import { ensureNotificationPermissionAsync, hasNotificationPermissionAsync } from '@/lib/notifications';
@@ -68,7 +68,7 @@ export function AlertsForm({
     if (!draft || saving) return;
     const price = rule === 'below' ? parseAlertPrice(draft.price) : 0;
     if (price === null) {
-      setProblem(alertPriceProblem(draft.price) ?? 'Enter a budget above $0.');
+      setProblem(alertEditProblem(draft.price));
       return;
     }
     setSaving(true);

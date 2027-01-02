@@ -664,7 +664,7 @@ describe("the trips list", () => {
       type("Notify me", "below");
       type(/Trip budget/, "0");
       await press("Save alerts", sheet());
-      expect(sheet()).toHaveTextContent("Enter a budget above $0.");
+      expect(sheet()).toHaveTextContent("Enter a price above $0");
       type(/Trip budget/, "1,400");
       fireEvent.click(screen.getByLabelText(/^Push notifications/));
       fireEvent.click(screen.getByLabelText(/^Email/));
