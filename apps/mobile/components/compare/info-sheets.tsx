@@ -1,6 +1,7 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { PressRow } from '@/components/trip-detail/press-row';
 import { T } from '@/components/trip-detail/text';
 import { useApiClient } from '@/lib/api/provider';
 import {
@@ -158,17 +159,14 @@ export function MakeRoom({
         </T>
       ) : null}
       {(trips.data ?? []).map((trip) => (
-        <Pressable
+        <PressRow
           key={trip.id}
           testID={`pause-${trip.id}`}
           accessibilityRole="button"
           accessibilityLabel={`Pause ${trip.name}`}
           disabled={pause.isPending}
           onPress={() => pause.mutate(trip.id)}
-          style={({ pressed }) => [
-            styles.trip,
-            { borderBottomColor: c.soft, backgroundColor: pressed ? c.surfaceAlt : 'transparent' },
-          ]}
+          style={[styles.trip, { borderBottomColor: c.soft }]}
         >
           <View style={styles.grow}>
             <T size={16} weight={700}>
@@ -179,7 +177,7 @@ export function MakeRoom({
           <T size={16} weight={700} c="blue">
             {pause.isPending && pause.variables === trip.id ? 'Pausing…' : 'Pause'}
           </T>
-        </Pressable>
+        </PressRow>
       ))}
       <View style={styles.back}>
         <Action quiet label="Go back" onPress={onClose} />

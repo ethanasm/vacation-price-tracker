@@ -7,6 +7,7 @@ import { placeFor } from '@/components/compare/place';
 import { COMPARISON_KEY, problemText } from '@/components/compare/use-comparison';
 import { MODAL_CLOSE_MS, type FocusTarget, useFocusTargets } from '@/components/trip-detail/focus';
 import { type BillLine, BillSheet, MenuItem, Note, RenameSheet, Save, Sheet } from '@/components/trip-detail/sheets';
+import { PressRow, PressTint } from '@/components/trip-detail/press-row';
 import { T } from '@/components/trip-detail/text';
 import { useBoardLayout } from '@/components/trip-detail/use-board-layout';
 import { useFeatures } from '@/components/use-features';
@@ -441,15 +442,12 @@ function RowLink({
 }): React.JSX.Element {
   const c = useTheme().tokens.color;
   return (
-    <Pressable
+    <PressRow
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${title}, ${about}`}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.rowLink,
-        { borderTopColor: c.soft, backgroundColor: pressed ? c.surfaceAlt : 'transparent' },
-      ]}
+      style={[styles.rowLink, { borderTopColor: c.soft }]}
     >
       <Icon size={20} color={c.ink} />
       <View style={styles.grow}>
@@ -459,7 +457,7 @@ function RowLink({
         <Hint>{about}</Hint>
       </View>
       <ChevronRight size={18} color={c.ink} />
-    </Pressable>
+    </PressRow>
   );
 }
 
@@ -478,6 +476,7 @@ function Entry({
   onOpen: () => void;
   onMenu: () => void;
 }): React.JSX.Element {
+  const [pressed, setPressed] = React.useState(false);
   const c = useTheme().tokens.color;
   const { shape, stackedRows } = useBoardLayout();
   const phone = shape === 'phone';
@@ -523,6 +522,7 @@ function Entry({
   );
   return (
     <View testID="trip-entry" style={[styles.entry, phone ? styles.top : null, { borderBottomColor: c.soft }]}>
+      {pressed ? <PressTint /> : null}
       <Pressable
         testID={`trip-row-${trip.id}`}
         accessibilityRole="button"
@@ -538,7 +538,9 @@ function Entry({
           .filter(Boolean)
           .join(', ')}
         onPress={onOpen}
-        style={({ pressed }) => [styles.grow, phone ? styles.openPhone : styles.open, { opacity: pressed ? 0.7 : 1 }]}
+        onPressIn={() => setPressed(true)}
+        onPressOut={() => setPressed(false)}
+        style={[styles.grow, phone ? styles.openPhone : styles.open]}
       >
         {phone ? (
           <>
@@ -598,15 +600,12 @@ function MenuRow({
   const c = useTheme().tokens.color;
   const ink = danger ? c.stop : c.ink;
   return (
-    <Pressable
+    <PressRow
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={[label, about].filter(Boolean).join(', ')}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.menuRow,
-        { borderBottomColor: c.soft, backgroundColor: pressed ? c.surfaceAlt : 'transparent' },
-      ]}
+      style={[styles.menuRow, { borderBottomColor: c.soft }]}
     >
       {Icon ? <Icon size={20} color={ink} /> : null}
       <View style={styles.grow}>
@@ -616,7 +615,7 @@ function MenuRow({
         {about ? <Hint>{about}</Hint> : null}
       </View>
       <ChevronRight size={18} color={ink} />
-    </Pressable>
+    </PressRow>
   );
 }
 

@@ -1030,8 +1030,7 @@
   color: inherit;
 }
 
-.close:hover,
-.menuItem:hover {
+.close:hover {
   background: var(--wf-surface-alt);
 }
 
@@ -1055,6 +1054,7 @@
 }
 
 .menuItem {
+  composes: row from "./row.module.css";
   display: flex;
   align-items: center;
   justify-content: space-between;

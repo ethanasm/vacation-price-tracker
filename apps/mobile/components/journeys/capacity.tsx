@@ -1,8 +1,9 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Action, Hint, useSpoken } from '@/components/compare/parts';
 import { problemText } from '@/components/compare/use-comparison';
+import { PressRow } from '@/components/trip-detail/press-row';
 import { Note } from '@/components/trip-detail/sheets';
 import { T } from '@/components/trip-detail/text';
 import type { TripSummary } from '@/lib/api/client';
@@ -71,7 +72,7 @@ export function Capacity({
       ) : null}
       {wrong && !trips.data ? <Action quiet label="Try again" onPress={() => void trips.refetch()} /> : null}
       {trips.data?.map((trip) => (
-        <Pressable
+        <PressRow
           key={trip.id}
           testID={`pause-${trip.id}`}
           accessibilityRole="button"
@@ -79,10 +80,7 @@ export function Capacity({
           accessibilityState={{ disabled: pausing !== null }}
           disabled={pausing !== null}
           onPress={() => void pause(trip)}
-          style={({ pressed }) => [
-            styles.trip,
-            { borderBottomColor: c.soft, backgroundColor: pressed ? c.surfaceAlt : 'transparent' },
-          ]}
+          style={[styles.trip, { borderBottomColor: c.soft }]}
         >
           <View style={styles.grow}>
             <T size={16} weight={700}>
@@ -93,7 +91,7 @@ export function Capacity({
           <T size={16} weight={700} c="blue">
             {pausing === trip.id ? 'Pausing…' : 'Pause'}
           </T>
-        </Pressable>
+        </PressRow>
       ))}
       <View style={styles.keep}>
         <Action quiet label="Keep my trips" testID="keep-trips" disabled={pausing !== null} onPress={onClose} />

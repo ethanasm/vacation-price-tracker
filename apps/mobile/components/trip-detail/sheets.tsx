@@ -22,6 +22,7 @@ import { useTheme } from '@/lib/theme';
 import { chartShape, formatPrice, lowestOf, nearestDot, type PricePoint, typicalLine } from '@/lib/trip-board';
 import { Wash } from './gradients';
 import { Pair, Rule } from './itinerary';
+import { PressRow } from './press-row';
 import { T } from './text';
 
 export type SheetName = 'more' | 'alert' | 'schedule' | 'bill' | 'history' | 'rename' | 'delete';
@@ -140,21 +141,18 @@ export interface MenuEntry {
 export function MenuItem({ label, onPress, disabled = false, danger = false }: MenuEntry): React.JSX.Element {
   const c = useTheme().tokens.color;
   return (
-    <Pressable
+    <PressRow
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.menuItem,
-        { borderTopColor: c.soft, opacity: disabled ? 0.5 : 1, backgroundColor: pressed ? c.surfaceAlt : 'transparent' },
-      ]}
+      style={[styles.menuItem, { borderTopColor: c.soft, opacity: disabled ? 0.5 : 1 }]}
     >
       <T size={16} weight={600} c={danger ? 'stop' : 'ink'} style={styles.shrink}>
         {label}
       </T>
       <ChevronRight size={18} color={danger ? c.stop : c.ink} />
-    </Pressable>
+    </PressRow>
   );
 }
 

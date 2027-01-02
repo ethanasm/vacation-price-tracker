@@ -314,6 +314,14 @@ button.border {
   line-height: 1.45;
 }
 
+.option {
+  composes: row from "../trip-detail/row.module.css";
+}
+
+.pause {
+  composes: row from "../trip-detail/row.module.css";
+}
+
 .option,
 .pause {
   display: flex;
@@ -332,11 +340,6 @@ button.border {
 .shell .option {
   font-size: 1rem;
   font-weight: 700;
-}
-
-.option:hover,
-.pause:hover {
-  background: var(--wf-surface-alt);
 }
 
 .option b {

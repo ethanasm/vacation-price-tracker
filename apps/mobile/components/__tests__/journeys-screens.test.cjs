@@ -328,6 +328,20 @@ it(`resumes a paused trip in another one's place in one save, and says whether t
   assert.equal(/Lisbon is paused/.test(page.all()), outcome);
 });
 
+it('shows one highlight behind a whole trip while it is pressed', async () => {
+  draft = null;
+  const open = tracked();
+  api.listTrips = async () => [open];
+  const page = await show(React.createElement(TripsHome));
+  const hold = (name) => TestRenderer.act(async () => void page.host(`trip-row-${open.id}`)[0].props[name]());
+  assert.equal(page.host('press-tint').length, 0);
+  await hold('onPressIn');
+  assert.equal(page.host('press-tint').length, 1);
+  assert.equal(page.host('trip-entry')[0].findAll((n) => n.type === 'rn-view' && n.props.testID === 'press-tint').length, 1);
+  await hold('onPressOut');
+  assert.equal(page.host('press-tint').length, 0);
+});
+
 it('starts empty, and offers another try when the list cannot be read', async () => {
   draft = null;
   api.listTrips = async () => [];

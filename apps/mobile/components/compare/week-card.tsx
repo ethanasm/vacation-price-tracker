@@ -1,8 +1,9 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { BoardFill } from '@/components/trip-detail/gradients';
 import { Flaps } from '@/components/trip-detail/price-board';
 import type { FocusTarget } from '@/components/trip-detail/focus';
+import { PressRow } from '@/components/trip-detail/press-row';
 import { T } from '@/components/trip-detail/text';
 import { Bed, Check, ChevronRight, Plane, Star, type LucideIcon } from '@/lib/icons';
 import {
@@ -216,17 +217,14 @@ export function TopOptions({
           const lowest = index === 0 && !running;
           const dates = daySpan(day.depart, day.back);
           return (
-            <Pressable
+            <PressRow
               key={day.depart}
               testID={`option-${day.depart}`}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               accessibilityLabel={[dates, lowest ? 'Lowest' : null, formatPrice(day.total)].filter(Boolean).join(', ')}
               onPress={() => onPick(day.depart)}
-              style={({ pressed }) => [
-                styles.option,
-                { borderBottomColor: c.soft, backgroundColor: pressed ? c.surfaceAlt : 'transparent' },
-              ]}
+              style={[styles.option, { borderBottomColor: c.soft }]}
             >
               <View style={[styles.radio, { borderColor: on ? c.ink : c.muted }]}>
                 {on ? <View style={[styles.dot, { backgroundColor: c.ink }]} /> : null}
@@ -244,7 +242,7 @@ export function TopOptions({
               <T size={18.4} weight={800}>
                 {formatPrice(day.total)}
               </T>
-            </Pressable>
+            </PressRow>
           );
         })}
       </View>
