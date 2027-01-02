@@ -536,7 +536,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
     minHeight: 56,
-    paddingHorizontal: 10,
+    paddingHorizontal: 2,
     borderTopWidth: 1,
   },
   quiet: { minHeight: 44, justifyContent: 'center' },

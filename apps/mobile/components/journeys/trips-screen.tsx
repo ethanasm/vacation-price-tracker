@@ -521,7 +521,7 @@ function Entry({
     </View>
   );
   return (
-    <View testID="trip-entry" style={[styles.entry, phone ? styles.top : null, { borderBottomColor: c.soft }]}>
+    <View testID="trip-entry" style={[styles.entry, { borderBottomColor: c.soft }]}>
       {pressed ? <PressTint /> : null}
       <Pressable
         testID={`trip-row-${trip.id}`}
@@ -540,7 +540,7 @@ function Entry({
         onPress={onOpen}
         onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
-        style={[styles.grow, phone ? styles.openPhone : styles.open]}
+        style={phone ? styles.openPhone : styles.open}
       >
         {phone ? (
           <>
@@ -574,7 +574,7 @@ function Entry({
         accessibilityRole="button"
         accessibilityLabel={`Actions for ${view.name}, ${tripDays(trip)}`}
         onPress={onMenu}
-        style={styles.dots}
+        style={[styles.dots, phone ? null : styles.dotsMiddle]}
       >
         <Ellipsis size={22} color={c.muted} />
       </Pressable>
@@ -741,10 +741,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     borderTopWidth: 1,
   },
-  entry: { flexDirection: 'row', alignItems: 'center', gap: 4, borderBottomWidth: 1 },
-  top: { alignItems: 'flex-start' },
-  open: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 24 },
-  openPhone: { paddingVertical: 18, gap: 10 },
+  // The trip opens from anywhere in its row. The menu's button lies over the room kept free for it.
+  entry: { borderBottomWidth: 1 },
+  open: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 24, paddingRight: 48 },
+  openPhone: { paddingVertical: 18, gap: 10, paddingRight: 48 },
   topRow: { flexDirection: 'row', gap: 8 },
   stacked: { gap: 10 },
   route: { marginTop: 4 },
@@ -757,7 +757,8 @@ const styles = StyleSheet.create({
   quoteStacked: { gap: 4 },
   price: { flexDirection: 'row', flexWrap: 'wrap-reverse', alignItems: 'center', columnGap: 6, rowGap: 4 },
   badge: { paddingVertical: 3, paddingHorizontal: 5, borderRadius: 6 },
-  dots: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  dots: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  dotsMiddle: { top: '50%', marginTop: -22 },
   menuIntro: { marginBottom: 12 },
   menuRow: {
     flexDirection: 'row',
