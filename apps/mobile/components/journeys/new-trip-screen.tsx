@@ -310,6 +310,9 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
     setSheet((was) => was && { ...was, open: false });
     if (run) setTimeout(run, MODAL_CLOSE_MS);
   };
+  /** What this form becomes leads back to Pinpoints, if it began there. */
+  const leadBack = (id: string) =>
+    arrival ? wayBackStore.keep(id, arrival.back || PINPOINTS_URL) : wayBackStore.pass(draft?.trip_id ?? ended, id);
   const submit = async () => {
     if (sending || window) return;
     if (problem) {
@@ -338,8 +341,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
             : { ...payload, source: 'vpt', continues: draft?.trip_id ?? ended },
           confirmation.current.key,
         );
-        if (arrival) await wayBackStore.keep(made.trip_id, arrival.back || PINPOINTS_URL);
-        else await wayBackStore.pass(draft?.trip_id ?? ended, made.trip_id);
+        await leadBack(made.trip_id);
       }
       await formStore.saveForm(userId, null);
       router.dismissTo('/trip/review');
@@ -682,7 +684,7 @@ function Builder({ userId, opened }: { userId: string; opened: Opened }): React.
         wanted={problem ? { problem } : readDraft(windowSearch(trip), null, today)}
         runLabel="Compare dates"
         onStarted={(comparison) => {
-          if (arrival) void wayBackStore.keep(comparison.id, arrival.back || PINPOINTS_URL);
+          void leadBack(comparison.id);
           void formStore.saveForm(userId, null);
           queryClient.setQueryData([...COMPARISON_KEY, 'newest'], comparison);
           router.replace('/trip/compare');

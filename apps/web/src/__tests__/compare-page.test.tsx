@@ -336,6 +336,7 @@ describe("the Best Week Finder", () => {
         week("2027-09-12", null, "checking"),
       ]),
     );
+    keepWayBack("c1", "https://pinpoints.ethanasm.me/?fly=BOS");
     await open();
     await press("Edit search");
     await waitFor(() =>
@@ -352,6 +353,18 @@ describe("the Best Week Finder", () => {
     expect(screen.getByTestId("top-options")).toHaveTextContent(
       "Checking options",
     );
+    expect(wayBackFrom("c2")).toBe("https://pinpoints.ethanasm.me/?fly=BOS");
+  });
+
+  it("is no longer the trip from Pinpoints once it goes somewhere else", async () => {
+    calls.start.mockResolvedValue(made({ id: "c3", search: { ...SEARCH, destination: "LIS" } }));
+    keepWayBack("c1", "https://pinpoints.ethanasm.me/?fly=BOS");
+    await open();
+    await press("Edit search");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Compare dates" })).toBeEnabled());
+    await press("Compare dates");
+    expect(calls.start).toHaveBeenCalled();
+    expect(wayBackFrom("c3")).toBeNull();
   });
 
   it("can't start a search that is refused or not filled in", async () => {
@@ -717,7 +730,8 @@ describe("Nearby dates", () => {
 
   it("asks before spending when the last comparison was of something else", async () => {
     calls.newest.mockResolvedValue(made({ search: { ...SEARCH, adults: 1 } }));
-    calls.start.mockResolvedValue(made());
+    calls.start.mockResolvedValue(made({ id: "near" }));
+    keepWayBack("t1", "https://pinpoints.ethanasm.me/?fly=BOS");
     await open("t1");
     const sheet = screen.getByRole("dialog", { name: "Compare nearby dates" });
     expect(sheet).toHaveTextContent(
@@ -744,6 +758,7 @@ describe("Nearby dates", () => {
       last_day: "2027-09-13",
     });
     expect(card()).toBeInTheDocument();
+    expect(wayBackFrom("near")).toBe("https://pinpoints.ethanasm.me/?fly=BOS");
   });
 
   it("says why a trip can't be compared", async () => {

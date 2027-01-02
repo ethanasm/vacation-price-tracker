@@ -393,6 +393,11 @@ function Builder({
     ([kind]) => kind !== "multi_city" || multiCityTrips || multi,
   );
 
+  /** What this form becomes leads back to Pinpoints, if it began there. */
+  const leadBack = (id: string) => {
+    if (arrival) keepWayBack(id, arrival.back || PINPOINTS_URL);
+    else passWayBack(draft?.trip_id ?? ended, id);
+  };
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (sending || window) return;
@@ -427,8 +432,7 @@ function Builder({
             : { ...payload, source: "vpt", continues: draft?.trip_id ?? ended },
           confirmation.current.key,
         );
-        if (arrival) keepWayBack(made.trip_id, arrival.back || PINPOINTS_URL);
-        else passWayBack(draft?.trip_id ?? ended, made.trip_id);
+        leadBack(made.trip_id);
       }
       saveForm(userId, null);
       router.push("/trips/review");
@@ -842,7 +846,7 @@ function Builder({
             }
             runLabel="Compare dates"
             onStarted={(comparison) => {
-              if (arrival) keepWayBack(comparison.id, arrival.back || PINPOINTS_URL);
+              leadBack(comparison.id);
               saveForm(userId, null);
               router.push("/trips/compare");
             }}

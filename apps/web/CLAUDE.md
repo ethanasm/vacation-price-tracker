@@ -71,7 +71,8 @@ after a failed read, a page under `/trips` draws `PageWait`, never the old desig
   `lib/pinpoints-store.ts`. It waits in `sessionStorage`, never a cookie, for 30 minutes from its arrival, and `noteRoute`
   takes it out of the address, so a reload doesn't start the time again. The first account that sees it owns it. Opening
   the form uses it up; from then on the saved form's `arrival` carries the source and the end. Middleware passes only
-  `ROUTE_FIELDS` on to the landing page. There is no "Get the app" button until the app is in the App Store.
+  `ROUTE_FIELDS` on to the landing page. `lib/way-back.ts` keeps the map's address by trip id until sign-out, for the trip
+  page's "Return to Pinpoints"; whatever turns a route into something else (a draft, a comparison) must hand it on. There is no "Get the app" button until the app is in the App Store.
 
 ## Nx targets
 

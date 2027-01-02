@@ -617,6 +617,7 @@ describe("the redesigned trip page", () => {
   });
 
   it("shows what everything came to once both are bought, and undoes one", async () => {
+    keepWayBack("t1", "https://pinpoints.ethanasm.me/?fly=BOS");
     await open(
       detail({
         ...oneBought,
@@ -629,6 +630,8 @@ describe("the redesigned trip page", () => {
     );
     expect(total()).toBe("$3,670.50");
     expect(screen.getByTestId("paid-board")).toHaveTextContent("Paid · 2 adults");
+    expect(screen.getByRole("link", { name: "Return to Pinpoints" })).toBeInTheDocument();
+    forgetWaysBack();
     expect(screen.getByTestId("paid-board")).toHaveTextContent("All bought · Price checks stopped");
     expect(screen.getByTestId("bought-flight")).toHaveTextContent("SFO to MUC · Sep 18MUC to SFO · Sep 26UA 194 / UA 195");
     press(/Breakdown/);

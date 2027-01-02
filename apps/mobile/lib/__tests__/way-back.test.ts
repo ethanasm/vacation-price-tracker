@@ -29,6 +29,21 @@ it('leads back to the map, in the order things happened and after a restart', as
   assert.equal(await later.from('draft'), MAP);
 });
 
+it('keeps what fits in secure storage, the newest first', async () => {
+  const kept = new Map<string, string>();
+  const small: Partial<TextStorage> = {
+    read: async (key) => kept.get(key) ?? null,
+    write: async (key, value) => (value.length > 2048 ? Promise.reject(new Error('too large')) : void kept.set(key, value)),
+  };
+  const { store } = phone(small);
+  for (let n = 0; n < 20; n++) await store.keep(`t${n}`, `${MAP}&name=${'x'.repeat(200)}`);
+  // As after a restart.
+  const later = phone(small).store;
+  assert.ok(await later.from('t19'));
+  assert.ok(await later.from('t13'));
+  assert.equal(await later.from('t0'), null);
+});
+
 it('keeps the newest twenty, and nothing once signed out', async () => {
   const { kept, store } = phone();
   for (let n = 0; n <= 20; n++) await store.keep(`t${n}`, MAP);

@@ -12,6 +12,9 @@ const KEY = 'vpt.way-back';
 /** More trips than an account may track, so only ones long gone lose theirs. */
 const MOST = 20;
 
+/** Secure storage may refuse more than 2,048 bytes. An address is plain ASCII, so characters are bytes. */
+const ROOM = 2000;
+
 /** Newest last. */
 type Kept = [id: string, back: string][];
 
@@ -43,7 +46,9 @@ export function createWayBackStore(storage: TextStorage): WayBackStore {
   };
   const find = async (id: string) => wayBack((await read()).find(([kept]) => kept === id)?.[1]) ?? null;
   const add = async (id: string, back: string) => {
-    const text = JSON.stringify([...(await read()).filter(([kept]) => kept !== id), [id, back]].slice(-MOST));
+    const kept = [...(await read()).filter(([other]) => other !== id), [id, back]].slice(-MOST);
+    while (kept.length > 1 && JSON.stringify(kept).length > ROOM) kept.shift();
+    const text = JSON.stringify(kept);
     try {
       await storage.write(KEY, text);
       unstored = null;

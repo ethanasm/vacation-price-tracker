@@ -202,13 +202,27 @@ it('shows the price details', async () => {
 
 it('asks first when there is nothing yet, and says what it uses before it starts', async () => {
   api.comparisons.newest = async () => null;
+  await wayBackStore.keep('t1', MAP);
   const page = await show('t1');
   await costed();
   assert.match(page.text('compare-cost'), /4 departures · Uses 1 comparison 2 comparisons left/);
   assert.equal(calls.filter(([name]) => name === 'start').length, 0);
   await page.tap('start-comparison');
   assert.deepEqual(calls.at(-1), ['start', SEARCH]);
+  assert.equal(await wayBackStore.from('c2'), MAP);
   assert.match(page.text('week-card'), /\$520 less than your tracked price/);
+});
+
+it('is no longer the trip from Pinpoints once it goes somewhere else', async () => {
+  await wayBackStore.keep('c1', MAP);
+  for (const [id, destination] of [['same', 'MUC'], ['other', 'LIS']]) {
+    api.comparisons.start = async () => comparison({ id, search: { ...SEARCH, destination } });
+    const page = await show();
+    await page.tap('edit-search');
+    await costed();
+    await page.tap('start-comparison');
+    assert.equal(await wayBackStore.from(id), id === 'same' ? MAP : null);
+  }
 });
 
 it('asks for both airports before it asks the server anything', async () => {

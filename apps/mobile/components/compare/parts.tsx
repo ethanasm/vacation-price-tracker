@@ -69,6 +69,7 @@ export function TextLink({
   before: Before,
   after: After,
   boxed = false,
+  role = 'button',
   testID,
   ref,
 }: {
@@ -82,6 +83,8 @@ export function TextLink({
   after?: LucideIcon;
   /** With a thin outline. */
   boxed?: boolean;
+  /** `link` for one that leaves the app. */
+  role?: 'button' | 'link';
   testID?: string;
   ref?: ButtonRef;
 }): React.JSX.Element {
@@ -91,7 +94,7 @@ export function TextLink({
     <Pressable
       ref={ref}
       testID={testID}
-      accessibilityRole="button"
+      accessibilityRole={role}
       accessibilityLabel={spoken}
       onPress={onPress}
       style={({ pressed }) => [styles.link, boxed ? [styles.boxed, { borderColor: colors.soft }] : null, { opacity: pressed ? 0.6 : 1 }]}

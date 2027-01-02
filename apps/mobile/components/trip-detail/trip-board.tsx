@@ -415,6 +415,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     <View style={styles.toPinpoints}>
       <TextLink
         testID="return-to-pinpoints"
+        role="link"
         label="Return to Pinpoints"
         size={phone ? 15 : 16}
         before={ArrowLeft}
