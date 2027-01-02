@@ -149,7 +149,9 @@ export function SSEProvider({
           ? `New total: $${update.total_price}`
           : update.flight_price
             ? `Flights: $${update.flight_price}, no trip total yet`
-            : "No trip total yet";
+            : update.hotel_price
+              ? `Hotel: $${update.hotel_price}, no trip total yet`
+              : "No trip total yet";
         toast.success(`Price updated for ${update.trip_name}`, {
           description,
           duration: 4000,
