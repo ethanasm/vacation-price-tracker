@@ -1,8 +1,18 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { T } from '@/components/trip-detail/text';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, type LucideIcon } from '@/lib/icons';
 import { calendarMonths, calendarNote, type Cell, type ComparisonSearch, type DayView } from '@/lib/compare';
+import { offsetToShow } from '@/lib/layout/compare-layout';
 import { useTheme } from '@/lib/theme';
 import { formatPrice } from '@/lib/trip-board';
 import { Head, Hint } from './parts';
@@ -82,15 +92,33 @@ export function DepartureCalendar({
     months.findIndex(({ key }) => key === turned.key),
   );
   const month = months[at];
+  const gap = folds ? 4 : 6;
+  const needs = MIN_WIDTH * Math.max(1, fontScale);
+  const scrolls = needs > width && width > 0;
+  const scroller = React.useRef<ScrollViewInstance>(null);
+  const offset = React.useRef(0);
+  const picked = month ? month.cells.findIndex((cell) => typeof cell !== 'number' && cell.depart === selected) : -1;
+  const column = month && picked >= 0 ? (month.blanks + picked) % 7 : null;
+  // The picked day shows whole when the calendar opens, turns or the pick moves.
+  React.useEffect(() => {
+    // A folded calendar starts from the left when it opens again.
+    if (!open && folds) offset.current = 0;
+    if (!scrolls || column === null) return;
+    const size = (needs - 6 * gap) / 7;
+    const x = offsetToShow({ from: column * (size + gap), size }, { offset: offset.current, width });
+    scroller.current?.scrollTo({ x, animated: false });
+  }, [scrolls, column, month?.key, needs, gap, width, open, folds]);
   if (!month) return null;
-  const turn = (step: number) => setTurned({ selected, key: months[at + step].key });
+  const turn = (step: number) => {
+    const next = months[at + step];
+    setTurned({ selected, key: next.key });
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(next.title);
+  };
 
   const places: (Cell | number | null)[] = [...Array.from({ length: month.blanks }, () => null), ...month.cells];
   while (places.length % 7 > 0) places.push(null);
   const weeks = Array.from({ length: places.length / 7 }, (_, index) => places.slice(index * 7, index * 7 + 7));
-  const gap = folds ? 4 : 6;
   const small = folds ? 13.4 : 14.7;
-  const needs = MIN_WIDTH * Math.max(1, fontScale);
   const Chevron = open ? ChevronUp : ChevronDown;
 
   const grid = (
@@ -143,7 +171,7 @@ export function DepartureCalendar({
         </Pressable>
       ) : null}
       {folds && !open ? null : (
-        <View style={folds ? styles.unfolded : null} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+        <View testID="calendar-body" style={folds ? styles.unfolded : null} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
           <Head
             icon={Calendar}
             size={folds ? 19.2 : 22.4}
@@ -160,7 +188,21 @@ export function DepartureCalendar({
             {month.title}
           </Head>
           <View style={styles.grid}>
-            {needs > width && width > 0 ? <ScrollView horizontal>{grid}</ScrollView> : grid}
+            {scrolls ? (
+              <ScrollView
+                ref={scroller}
+                horizontal
+                testID="calendar-days"
+                onScroll={({ nativeEvent }) => {
+                  offset.current = nativeEvent.contentOffset.x;
+                }}
+                scrollEventThrottle={32}
+              >
+                {grid}
+              </ScrollView>
+            ) : (
+              grid
+            )}
           </View>
           <View style={styles.legend} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <T size={14.4} weight={600} c="go">

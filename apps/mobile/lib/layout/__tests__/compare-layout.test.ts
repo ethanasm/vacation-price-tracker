@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareLayout } from '../compare-layout';
+import { compareLayout, offsetToShow } from '../compare-layout';
 
 const at = (width: number, fontScale = 1) => compareLayout({ width, fontScale, pad: 16 });
 
@@ -23,4 +23,11 @@ test('the price fits the card at every size', () => {
         const room = layout.card - 52;
         assert.ok(wide(text, layout.amount(text)) <= room, `${text} at ${width} and ${scale}`);
       }
+});
+
+test('a day past either edge is brought in whole, and one in view stays put', () => {
+  const view = { offset: 10, width: 288 };
+  assert.equal(offsetToShow({ from: 288, size: 44 }, view), 44);
+  assert.equal(offsetToShow({ from: 0, size: 44 }, view), 0);
+  assert.equal(offsetToShow({ from: 96, size: 44 }, view), 10);
 });

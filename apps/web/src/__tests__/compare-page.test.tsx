@@ -492,6 +492,56 @@ describe("the Best Week Finder", () => {
     );
   });
 
+  it("keeps the focus on a working arrow at the first and last month", async () => {
+    const three = made();
+    for (const depart of ["2027-10-02", "2027-11-02"])
+      three.result.days.push({
+        depart,
+        back: depart.replace("-02", "-10"),
+        total: "3000",
+        status: "estimated",
+      });
+    calls.newest.mockResolvedValue(three);
+    await open();
+    await press("Departure calendar");
+    const arrow = (name: string) => screen.getByRole("button", { name });
+    arrow("Next month").focus();
+    await press("Next month");
+    expect(arrow("Next month")).toHaveFocus();
+    await press("Next month");
+    expect(arrow("Next month")).toBeDisabled();
+    expect(arrow("Previous month")).toHaveFocus();
+    await press("Previous month");
+    await press("Previous month");
+    expect(arrow("Next month")).toHaveFocus();
+    // A press that never had the focus, as in Safari, doesn't take it.
+    act(() => arrow("Next month").blur());
+    await press("Next month");
+    await press("Next month");
+    expect(document.body).toHaveFocus();
+  });
+
+  it("scrolls the days, not the page, until a day reached by keyboard or picked shows whole", async () => {
+    await open();
+    await press("Departure calendar");
+    const day = screen.getByRole("button", { name: /^Sep 11, Estimate/ });
+    const days = day.closest(".scroller") as HTMLElement;
+    const box = (left: number, right: number) => () =>
+      ({ left, right }) as DOMRect;
+    days.getBoundingClientRect = box(12, 308);
+    days.scrollLeft = 0;
+    day.getBoundingClientRect = box(304, 348);
+    const visible = jest.spyOn(day, "matches").mockReturnValue(false);
+    fireEvent.focus(day);
+    expect(days.scrollLeft).toBe(0);
+    visible.mockReturnValue(true);
+    fireEvent.focus(day);
+    expect(days.scrollLeft).toBe(46);
+    day.getBoundingClientRect = box(-10, 34);
+    await act(async () => fireEvent.click(day));
+    expect(days.scrollLeft).toBe(18);
+  });
+
   it("starts with the question when there is no comparison", async () => {
     calls.newest.mockResolvedValue(null);
     await open();
