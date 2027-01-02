@@ -130,17 +130,6 @@ export function priceMove(
     : { direction: 'up', text: `↑ ${amount}`, spoken: `Up ${amount}` };
 }
 
-/** How a price sits against the typical one: '$240 above typical'. */
-export function typicalLine(
-  now: number | null,
-  typical: number | null,
-): string | null {
-  if (now === null || typical === null) return null;
-  const gap = Math.round(now - typical);
-  if (gap === 0) return 'Today is the typical price.';
-  return `Today is ${formatPrice(Math.abs(gap))} ${gap > 0 ? 'above' : 'below'} typical.`;
-}
-
 // ---------------------------------------------------------------- chart
 
 export interface ChartShape {

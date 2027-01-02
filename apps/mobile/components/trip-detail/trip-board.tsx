@@ -22,14 +22,13 @@ import { ApiError } from '@/lib/api/errors';
 import { useApiClient } from '@/lib/api/provider';
 import type { HotelOffer, PriceSnapshot } from '@/lib/aurora';
 import { BOOK_COPY } from '@/lib/booking';
-import { type BudgetLine, budgetLines, paymentsNote, remainingAlert } from '@/lib/bought';
+import { costLines, remainingAlert } from '@/lib/bought';
 import type { PickedHotel } from '@/lib/hotel-pick';
 import { PAGE_MAX_WIDTH } from '@/lib/layout/trip-board-layout';
 import { isPricing, SLOW_PRICING_MS, SLOW_PRICING_TEXT } from '@/lib/leg-board';
-import { formatMoney, orderedPurchases, paidTotal, purchaseFor } from '@/lib/purchases';
+import { formatMoney, paidTotal, purchaseFor } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import {
-  alertFollows,
   alertStatus,
   cabinName,
   dailyPrices,
@@ -42,7 +41,6 @@ import {
   priceMove,
   quote,
   recentPoints,
-  ticketTitle,
   TRACKING_STOPPED,
   trackingOf,
   typicalOf,
@@ -59,9 +57,6 @@ import { PaidBoard, PriceBoard } from './price-board';
 import { type PurchaseRequest, PurchaseSheet, type SideForSale } from './purchase-sheet';
 import {
   AlertSheet,
-  type BillLine,
-  BillSheet,
-  HistorySheet,
   type MenuEntry,
   MenuItem,
   Note,
@@ -83,8 +78,6 @@ const ALERT_COVERS = {
 const SHEET_TITLES: Record<SheetName, string> = {
   more: 'Trip actions',
   alert: 'Edit price alert',
-  bill: 'Price breakdown',
-  history: 'Price history',
   schedule: 'Price checks',
   rename: 'Rename trip',
   delete: 'Delete this trip?',
@@ -322,10 +315,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
   };
   const menu: MenuEntry[] = [
     ...(tracked && !instead
-      ? [
-          { label: 'Edit price alert', onPress: swap('alert') },
-          { label: 'Price breakdown', onPress: swap('bill') },
-        ]
+      ? [{ label: 'Edit price alert', onPress: swap('alert') }]
       : []),
     ...(tracked ? [{ label: 'Check schedule & refresh', onPress: swap('schedule') }] : []),
     ...(instead
@@ -350,41 +340,10 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     { label: 'Delete trip', onPress: swap('delete'), danger: true },
   ];
 
-  const billLines: BillLine[] = [
-    ...tickets.map((ticket, index) => ({
-      label: [
-        ticketTitle(ticket, index, tickets.length).split(' · ')[0],
-        tickets.length > 1 &&
-          legs
-            .filter((leg) => leg.ticket_id === ticket.id)
-            .map((leg) => `${leg.origin} → ${leg.destination}`)
-            .join(', '),
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      amount: !old && (ticket.status === 'ok' || ticket.status === 'pricing') && ticket.price != null ? Number(ticket.price) : null,
-    })),
-    ...(sides.trackHotels
-      ? [
-          {
-            label: nights > 0 ? `Hotel · ${nights} ${nights === 1 ? 'night' : 'nights'}` : 'Hotel',
-            amount: prices.hotel,
-          },
-        ]
-      : []),
-  ];
-  const paid: BudgetLine[] = orderedPurchases(trip.purchases).map(({ kind, price }) => ({
-    label: kind === 'flight' ? 'Flights · Paid' : 'Hotel · Paid',
-    amount: formatMoney(price),
-  }));
-  const extras: BillLine[] = (trip.receipt?.extra_costs ?? []).map(({ label, amount }) => ({
-    label,
-    amount: Number(amount),
-  }));
-  const estimate =
-    trip.receipt?.estimated_total != null && !old && (prices.total !== null || props.allBought)
-      ? Number(trip.receipt.estimated_total)
-      : null;
+  const costs = costLines(trip, {
+    complete: !old && (prices.total !== null || props.allBought),
+    allBought: props.allBought,
+  });
 
   const openLeg = legs.find((leg) => leg.id === comparing?.id);
   const openTicket = tickets.find((ticket) => ticket.id === openLeg?.ticket_id);
@@ -466,7 +425,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         <FlightGroups
           legs={legs}
           tickets={tickets}
-          cents={cents.flight}
+          cents={cents.flight || cents.total}
           move={old ? null : priceMove(prices.flight, beforeRow?.minFlight)}
           since={since}
           busyLegId={busyLegId}
@@ -486,7 +445,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           picked={pickedHotel !== null}
           count={hotels.length}
           price={prices.hotel}
-          cents={cents.hotel}
+          cents={cents.hotel || cents.total}
           nights={nights}
           stay={stay}
           move={priceMove(prices.hotel, hotelBefore?.value)}
@@ -508,8 +467,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     <PaidBoard
       paid={formatMoney(paidTotal(trip.purchases ?? []))}
       people={people}
-      focus={focus}
-      onOpen={openSheet}
+      costs={costs}
     />
   ) : (
     <PriceBoard
@@ -525,9 +483,9 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       typical={typical}
       target={props.target}
       alertText={remainingAlert(trip, tracking) ?? alertStatus(trip.alert, held, tracking)}
-      budget={budgetLines(trip)}
+      costs={costs}
       focus={focus}
-      onOpen={openSheet}
+      onEditAlert={() => openSheet('alert', 'open-alert')}
     />
   );
 
@@ -564,7 +522,9 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             </T>
             <View style={styles.when}>
               <When icon={Calendar}>{dates}</When>
-              <When icon={Users}>{people}</When>
+              <When icon={Users}>
+                {sides.trackFlights ? `${people} · ${cabinName(trip.flight_prefs?.cabin)}` : people}
+              </When>
             </View>
             {phone ? nearby : null}
           </View>
@@ -669,30 +629,6 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             }
             onSave={props.onSaveAlert}
             onClose={closeSheet}
-          />
-        ) : null}
-        {sheet?.name === 'bill' ? (
-          <BillSheet
-            about={[trip.name, people, sides.trackFlights && cabinName(trip.flight_prefs?.cabin)]
-              .filter(Boolean)
-              .join(' · ')}
-            lines={billLines}
-            paid={paid}
-            paidNote={paymentsNote(trip, props.allBought)}
-            total={old ? null : prices.total}
-            cents={cents.total || cents.flight || cents.hotel}
-            follows={alertFollows(trip.alert, held, tracking)}
-            extras={extras}
-            estimate={estimate}
-          />
-        ) : null}
-        {sheet?.name === 'history' ? (
-          <HistorySheet
-            covers={covers}
-            points={points}
-            now={old || tracking !== 'on' ? null : prices.total}
-            typical={typical}
-            target={props.target}
           />
         ) : null}
         {sheet?.name === 'schedule' ? (

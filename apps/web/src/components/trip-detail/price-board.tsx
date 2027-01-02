@@ -1,7 +1,14 @@
 "use client";
 
-import { Bell, Check, ChevronRight, Pencil } from "lucide-react";
-import { type CSSProperties, useId, useState } from "react";
+import { Bell, Check, Pencil } from "lucide-react";
+import {
+  type CSSProperties,
+  type PointerEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { BudgetLine } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
 import { formatMoney } from "@/lib/typed-price";
@@ -9,6 +16,7 @@ import {
   chartShape,
   flapEms,
   lowestOf,
+  nearestDot,
   type PriceMove,
   type PricePoint,
   quote,
@@ -64,55 +72,144 @@ export function Wash({ d }: Readonly<{ d: string }>) {
 }
 
 const SPARK = { width: 342, height: 123 };
+/** How long a touched day's price stays once the finger lifts, so a tap can be read. */
+const LINGER_MS = 2500;
 
-function Spark({
+/** The last 30 days. Point, drag or use the arrow keys for a day's own price. */
+function Trend({
   points,
   target,
 }: Readonly<{ points: PricePoint[]; target: number | null }>) {
+  // By day, so a check that lands meanwhile doesn't move the reading.
+  const [day, setDay] = useState<string | null>(null);
+  const linger = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(linger.current), []);
+  const show = (next: string | null) => {
+    clearTimeout(linger.current);
+    setDay(next);
+  };
   const shape = chartShape(points, target, SPARK);
   const low = lowestOf(points);
   const lowDot = low ? shape.dots[points.indexOf(low)] : null;
-  const now = shape.dots[shape.dots.length - 1];
+  const last = points.length - 1;
+  const found = points.findIndex((point) => point.day === day);
+  const index = found === -1 ? last : found;
+  const now = shape.dots[last];
+  const point = points[index];
+  const dot = shape.dots[index];
+  const across = (dot.x / SPARK.width) * 100;
+  const read = (event: PointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - box.left) * SPARK.width) / box.width;
+    show(points[nearestDot(shape.dots, x)].day);
+  };
   return (
-    <svg
-      className={styles.spark}
-      viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}
-      aria-hidden="true"
-    >
-      <path
-        className={styles.sparkGrid}
-        d={`M7 0V${SPARK.height}M89 0V${SPARK.height}M171 0V${SPARK.height}M253 0V${SPARK.height}M335 0V${SPARK.height}`}
+    <div className={styles.trend} data-testid="price-history">
+      <input
+        type="range"
+        className="sr-only"
+        aria-label="Price history, last 30 days"
+        aria-valuetext={`${point.label}, ${formatPrice(point.value)}`}
+        min={0}
+        max={last}
+        value={index}
+        onChange={(event) => show(points[Number(event.target.value)].day)}
+        onFocus={() => show(point.day)}
+        onBlur={() => show(null)}
       />
-      <Wash d={shape.area} />
-      {shape.targetY !== null && (
-        <>
-          <line
-            className={styles.sparkTarget}
-            x1="7"
-            x2="335"
-            y1={shape.targetY}
-            y2={shape.targetY}
-          />
-          <text
-            className={styles.sparkLabel}
-            x="7"
-            y={shape.targetY < 24 ? shape.targetY + 17 : shape.targetY - 8}
+      <div className={styles.plot}>
+        {found !== -1 && (
+          <div
+            className={styles.reading}
+            data-testid="reading"
+            aria-hidden="true"
+            style={{ left: `${across}%`, transform: `translateX(-${across}%)` }}
           >
-            Target {formatMoney(target ?? 0)}
-          </text>
-        </>
-      )}
-      <path className={styles.sparkLine} d={shape.line} />
-      {lowDot && (
-        <circle
-          className={styles.sparkLow}
-          cx={lowDot.x}
-          cy={lowDot.y}
-          r="4.5"
-        />
-      )}
-      <circle className={styles.sparkNow} cx={now.x} cy={now.y} r="5.5" />
-    </svg>
+            {point.label} <b>{formatPrice(point.value)}</b>
+          </div>
+        )}
+        <svg
+          className={styles.spark}
+          viewBox={`0 0 ${SPARK.width} ${SPARK.height}`}
+          aria-hidden="true"
+          onPointerDown={read}
+          onPointerMove={read}
+          onPointerCancel={() => show(null)}
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") show(null);
+            else linger.current = setTimeout(() => setDay(null), LINGER_MS);
+          }}
+        >
+          {/* Takes the pointer everywhere, not only on the line. */}
+          <rect width={SPARK.width} height={SPARK.height} fill="transparent" />
+          <path
+            className={styles.sparkGrid}
+            d={`M7 0V${SPARK.height}M89 0V${SPARK.height}M171 0V${SPARK.height}M253 0V${SPARK.height}M335 0V${SPARK.height}`}
+          />
+          <Wash d={shape.area} />
+          {shape.targetY !== null && (
+            <>
+              <line
+                className={styles.sparkTarget}
+                x1="7"
+                x2="335"
+                y1={shape.targetY}
+                y2={shape.targetY}
+              />
+              <text
+                className={styles.sparkLabel}
+                x="7"
+                y={shape.targetY < 24 ? shape.targetY + 17 : shape.targetY - 8}
+              >
+                Target {formatMoney(target ?? 0)}
+              </text>
+            </>
+          )}
+          {found !== -1 && (
+            <line
+              className={styles.sparkGuide}
+              x1={dot.x}
+              x2={dot.x}
+              y1="0"
+              y2={SPARK.height}
+            />
+          )}
+          <path className={styles.sparkLine} d={shape.line} />
+          {lowDot && (
+            <circle
+              className={styles.sparkLow}
+              cx={lowDot.x}
+              cy={lowDot.y}
+              r="4.5"
+            />
+          )}
+          <circle className={styles.sparkNow} cx={now.x} cy={now.y} r="5.5" />
+          {found !== -1 && (
+            <circle className={styles.sparkRead} cx={dot.x} cy={dot.y} r="6" />
+          )}
+        </svg>
+      </div>
+      <div className={styles.axis} aria-hidden="true">
+        <span>{points[0].label}</span>
+        <span>{points[last].label}</span>
+      </div>
+    </div>
+  );
+}
+
+/** What is paid or added besides the tracked price, and what it all comes to. */
+function Costs({ lines }: Readonly<{ lines: BudgetLine[] }>) {
+  if (lines.length === 0) return null;
+  return (
+    <div className={styles.budget} data-testid="budget">
+      {lines.map(({ label, amount }, index) => (
+        // Two added costs can have the same name.
+        <div key={`${index}-${label}`} className={styles.pair}>
+          <span>{label}</span>
+          <b>{amount}</b>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -134,9 +231,9 @@ export interface PriceBoardProps {
   typical: number | null;
   target: number | null;
   alertText: string;
-  /** What is paid already and the budget it counts toward, once a side is bought. */
-  budget: BudgetLine[];
-  onOpen: (sheet: "history" | "alert" | "bill", opener: string) => void;
+  /** What is paid or added besides, and what it all comes to. Empty for most trips. */
+  costs: BudgetLine[];
+  onEditAlert: () => void;
 }
 
 /** The trip's one tracked price, how it moved, and where it sits. */
@@ -154,8 +251,8 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
     typical,
     target,
     alertText,
-    budget,
-    onOpen,
+    costs,
+    onEditAlert,
   } = props;
   const text = total === null ? null : quote(total, cents);
   const low = lowestOf(points);
@@ -200,28 +297,12 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
             </span>
           )}
         </div>
-        {showsHistory && (
-          <button
-            type="button"
-            id="open-history"
-            className={styles.trend}
-            onClick={() => onOpen("history", "open-history")}
-            aria-label={`Price history, last 30 days${low ? `, lowest ${formatPrice(low.value)}` : ""}`}
-          >
-            <Spark points={points} target={target} />
-            <span className={styles.axis}>
-              <span className={styles.period}>Last 30 days</span>
-              <span>
-                Price history <ChevronRight size={15} aria-hidden="true" />
-              </span>
-            </span>
-          </button>
-        )}
+        {showsHistory && <Trend points={points} target={target} />}
       </div>
       {showsHistory && low && (
         <div className={styles.bench}>
           <div>
-            30-day low <b>{formatPrice(low.value)}</b>
+            30-day low <b>{formatPrice(low.value)}</b> {low.label}
           </div>
           {typical !== null && (
             <div>
@@ -235,35 +316,18 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
           {message}
         </p>
       )}
-      {budget.length > 0 && (
-        <div className={styles.budget} data-testid="budget">
-          {budget.map(({ label, amount }) => (
-            <div key={label} className={styles.pair}>
-              <span>{label}</span>
-              <b>{amount}</b>
-            </div>
-          ))}
-        </div>
-      )}
+      <Costs lines={costs} />
       <div className={styles.tools}>
         <button
           type="button"
           id="open-alert"
           className={styles.alert}
-          onClick={() => onOpen("alert", "open-alert")}
+          onClick={onEditAlert}
         >
           <Bell size={18} aria-hidden="true" />
           <span>{alertText}</span>
           <Pencil size={13} className={styles.pencil} aria-hidden="true" />
           <span className="sr-only">, edit price alert</span>
-        </button>
-        <button
-          type="button"
-          id="open-bill"
-          className={styles.bill}
-          onClick={() => onOpen("bill", "open-bill")}
-        >
-          Breakdown <ChevronRight size={17} aria-hidden="true" />
         </button>
       </div>
     </section>
@@ -274,13 +338,14 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
 export function PaidBoard({
   paid,
   people,
-  onOpen,
+  costs,
 }: Readonly<{
   /** "$3,670.50" */
   paid: string;
   /** "2 adults" */
   people: string;
-  onOpen: (sheet: "bill", opener: string) => void;
+  /** What the traveler added, and the total with it. */
+  costs: BudgetLine[];
 }>) {
   return (
     <section
@@ -306,19 +371,12 @@ export function PaidBoard({
           <span className={styles.move}>Trip slot released</span>
         </div>
       </div>
+      <Costs lines={costs} />
       <div className={styles.tools}>
         <span className={styles.done}>
           <Check size={18} aria-hidden="true" />
           All bought · Price checks stopped
         </span>
-        <button
-          type="button"
-          id="open-bill"
-          className={styles.bill}
-          onClick={() => onOpen("bill", "open-bill")}
-        >
-          Breakdown <ChevronRight size={17} aria-hidden="true" />
-        </button>
       </div>
     </section>
   );

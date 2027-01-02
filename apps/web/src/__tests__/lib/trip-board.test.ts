@@ -28,7 +28,6 @@ import {
   stopsLine,
   ticketTitle,
   toggleChip,
-  typicalLine,
   typicalOf,
 } from "@/lib/trip-board";
 
@@ -101,13 +100,6 @@ describe("history", () => {
     expect(priceMove(5, 5)?.direction).toBe("flat");
     expect(priceMove(null, 5)).toBeNull();
     expect(priceMove(5, undefined)).toBeNull();
-  });
-
-  it("says how today sits against the typical price", () => {
-    expect(typicalLine(3670, 3430)).toBe("Today is $240 above typical.");
-    expect(typicalLine(3400, 3430)).toBe("Today is $30 below typical.");
-    expect(typicalLine(3430, 3430)).toBe("Today is the typical price.");
-    expect(typicalLine(null, 3430)).toBeNull();
   });
 });
 

@@ -22,7 +22,7 @@ Track the flights and hotels for a trip you're planning and find out when the to
 
 Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 
-**Know when a price is good.** The trip page puts today's total beside its 30-day low, its typical price and your target, with the flights and hotel that make it up. The breakdown shows how the total adds up.
+**Know when a price is good.** The trip page puts today's total beside its 30-day low, its typical price and your target, with the flights and hotel that make it up. Point at a day on the chart, or drag along it, to see its price.
 
 ![Trip page with the tracked total, price history, flights and hotel](docs/screenshots/web-trip-detail-dark.webp)
 
@@ -39,7 +39,7 @@ Screens from a demo account; `pnpm screenshots:readme` regenerates them.
 <p>
   <img src="docs/screenshots/mobile-trips.webp" width="200" alt="Mobile trips list with tracked prices">
   <img src="docs/screenshots/mobile-trip-detail.webp" width="200" alt="Mobile trip page with the tracked total, flights and hotel">
-  <img src="docs/screenshots/mobile-trip-history.webp" width="200" alt="Mobile price history with the lowest and typical price">
+  <img src="docs/screenshots/mobile-trip-history.webp" width="200" alt="Mobile trip page with a day's price read from the chart">
   <img src="docs/screenshots/mobile-chat.webp" width="200" alt="Mobile assistant chat">
 </p>
 

@@ -203,7 +203,7 @@ test.describe("README screenshots", () => {
     const context = await webContext(browser, "dark");
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips/${SEED.ids.lisbon}`);
-    await expect(page.getByText("Price history")).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("price-history")).toBeVisible({ timeout: 90_000 });
     await shoot(page, "web-trip-detail-dark");
     await context.close();
   });
@@ -212,7 +212,7 @@ test.describe("README screenshots", () => {
     const context = await webContext(browser, "light");
     const page = await context.newPage();
     await page.goto(`${WEB_URL}/trips/${SEED.ids.maui}`);
-    await expect(page.getByText("Price history")).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("price-history")).toBeVisible({ timeout: 90_000 });
     // The flights come first, so the last Compare button is the hotel's.
     await page.getByRole("button", { name: /^Compare/ }).last().click();
     await expect(page.getByText("Wailea Beach Resort - Marriott, Maui")).toBeVisible();
@@ -245,12 +245,10 @@ test.describe("README screenshots", () => {
     await expect(page.getByText("Round-trip flights")).toBeVisible({ timeout: 30_000 });
     await shoot(page, "mobile-trip-detail");
 
-    await page.getByText("Price history").first().click();
-    await expect(page.getByText("Typical price")).toBeVisible();
+    await page.getByTestId("price-history").click();
+    await expect(page.getByTestId("reading")).toBeVisible();
     await shoot(page, "mobile-trip-history");
 
-    // The dimmed page behind the sheet is a Close button too, and comes first.
-    await page.getByRole("button", { name: "Close" }).last().click();
     await page.goBack();
     await page.getByText("Chat", { exact: true }).last().click();
     const input = page.getByTestId("chat-input");

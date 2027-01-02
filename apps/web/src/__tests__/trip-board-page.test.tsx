@@ -385,10 +385,6 @@ describe("the redesigned trip page", () => {
     expect(screen.getByTestId("trip-total")).toHaveTextContent("No total");
     expect(screen.getByTestId("itinerary")).toHaveTextContent("BA 949 + BA 285 unavailable");
     expect(screen.getByRole("button", { name: /Choose return/ })).toBeInTheDocument();
-    press(/Breakdown/);
-    const bill = screen.getByRole("dialog");
-    expect(bill).toHaveTextContent("Your alert is waiting for a complete price.");
-    expect(bill).not.toHaveTextContent("—");
   });
 
   it("offers another try when a fare couldn't be checked", async () => {
@@ -438,35 +434,55 @@ describe("the redesigned trip page", () => {
     expect(calls.update).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the cents of the target on the chart and in the history", async () => {
+  it("keeps the cents of the target on the chart", async () => {
     const alert = { threshold_type: "trip_total", threshold_value: "3600.25" };
     await open(detail({ alert, notification_prefs: { ...alert, notify_without_threshold: false, email_enabled: true } }));
     expect(screen.getByText("Target $3,600.25")).toBeInTheDocument();
-    press(/Price history/);
-    expect(screen.getByText("Your target").parentElement).toHaveTextContent("Your target$3,600.25");
   });
 
-  it("reads one check at a time in the history", async () => {
+  const chart = () => {
+    const graph = screen.getByTestId("price-history").querySelector("svg") as SVGSVGElement;
+    graph.getBoundingClientRect = () => ({ left: 0, width: 342 }) as DOMRect;
+    return graph;
+  };
+  const point = (graph: Element, type: string, clientX: number, pointerType: string) =>
+    fireEvent(graph, Object.assign(new MouseEvent(type, { bubbles: true, clientX }), { pointerType }));
+
+  it("reads one day at a time on the chart with the keyboard", async () => {
     await open();
-    press(/Price history/);
+    const slider = screen.getByRole("slider", { name: "Price history, last 30 days" });
+    fireEvent.focus(slider);
     expect(screen.getByTestId("reading")).toHaveTextContent("$3,670");
-    fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+    fireEvent.change(slider, { target: { value: "0" } });
     expect(screen.getByTestId("reading")).toHaveTextContent("$3,610");
-    const graph = screen.getByRole("dialog").querySelector("svg[viewBox='0 0 335 140']") as SVGElement;
-    graph.getBoundingClientRect = () => ({ left: 0, width: 335 }) as DOMRect;
-    fireEvent(graph, new MouseEvent("pointerdown", { bubbles: true, clientX: 330 }));
-    expect(screen.getByTestId("reading")).toHaveTextContent("$3,670");
+    expect(slider).toHaveAttribute("aria-valuetext", expect.stringMatching(/, \$3,610$/));
+    fireEvent.blur(slider);
+    expect(screen.queryByTestId("reading")).not.toBeInTheDocument();
   });
 
-  it("adds up the breakdown, with added costs kept apart", async () => {
-    await open(
-      detail({
-        receipt: { sides: [], extra_costs: [{ id: "e", label: "Airport train", amount: "80" }], tracked_total: "3670", paid_total: "0", extra_costs_total: "80", estimated_total: "3750" },
-      }),
-    );
-    press(/Breakdown/);
-    expect(screen.getByTestId("bill-total")).toHaveTextContent("Tracked price$3,670");
-    expect(screen.getByRole("dialog")).toHaveTextContent("Airport train$80Estimated total$3,750");
+  it("dates the 30-day low, names the cabin, and has no dialog for either price", async () => {
+    await open();
+    expect(screen.getByTestId("price-board")).toHaveTextContent(/30-day low \$3,610 [A-Z][a-z]{2} \d+/);
+    expect(screen.getByTestId("trip-board")).toHaveTextContent("2 adults · Economy");
+    expect(screen.queryByRole("button", { name: /history|breakdown/i })).not.toBeInTheDocument();
+    press("Trip actions");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("Price breakdown");
+  });
+
+  const receipt = (over = {}) => ({ sides: [], extra_costs: [{ id: "e", label: "Airport train", amount: "80" }], tracked_total: "3670", paid_total: "0", extra_costs_total: "80", estimated_total: "3750", ...over });
+
+  it("lists added costs under the tracked price, and what it all comes to", async () => {
+    await open(detail({ receipt: receipt() }));
+    expect(total()).toBe("$3,670");
+    expect(screen.getByTestId("budget")).toHaveTextContent(/^Airport train\$80Estimated total\$3,750$/);
+  });
+
+  it("has no estimate while a price is missing, and no extra rows without extra costs", async () => {
+    await open(detail({ receipt: receipt(), total_price: null, current_flight_price: null }, { status: "failed", price: null }));
+    expect(screen.getByTestId("budget")).toHaveTextContent(/^Airport train\$80$/);
+    cleanup();
+    await open(detail({ receipt: receipt({ extra_costs: [], estimated_total: "3670" }) }));
+    expect(screen.queryByTestId("budget")).not.toBeInTheDocument();
   });
 
   describe("the trip menu", () => {
@@ -609,10 +625,6 @@ describe("the redesigned trip page", () => {
     expect(board).toHaveTextContent("Flights under $1,750");
     expect(screen.getByTestId("bought-hotel")).toHaveTextContent("Bought Jul 14 · $1,850");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo hotel purchase" })));
-    press(/Breakdown/);
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Hotel · Paid$1,850Payments count toward your $3,600 budget. Only unbought items get price checks.",
-    );
   });
 
   it("shows what everything came to once both are bought, and undoes one", async () => {
@@ -630,10 +642,7 @@ describe("the redesigned trip page", () => {
     expect(screen.getByTestId("paid-board")).toHaveTextContent("Paid · 2 adults");
     expect(screen.getByTestId("paid-board")).toHaveTextContent("All bought · Price checks stopped");
     expect(screen.getByTestId("bought-flight")).toHaveTextContent("SFO to MUC · Sep 18MUC to SFO · Sep 26UA 194 / UA 195");
-    press(/Breakdown/);
-    expect(screen.getByRole("dialog")).toHaveTextContent("Everything is bought, so price checks have stopped.");
-    expect(screen.queryByTestId("bill-total")).not.toBeInTheDocument();
-    press("Close", screen.getByRole("dialog"));
+    expect(screen.queryByTestId("budget")).not.toBeInTheDocument();
     press("Undo flights purchase");
     expect(screen.getByRole("dialog")).toHaveTextContent("This removes the flights receipt. Price checks resume.");
     calls.undoPurchase.mockResolvedValue(undefined);
@@ -645,7 +654,7 @@ describe("the redesigned trip page", () => {
 
   it("closes a sheet or a list on Escape", async () => {
     await open();
-    press(/Breakdown/);
+    press(/edit price alert/);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     press(/Compare 2 ?, SFO/);
@@ -668,13 +677,31 @@ describe("the redesigned trip page", () => {
     expect(band).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("reads the day under the pointer in the history", async () => {
+  it("reads the day under the pointer on the chart, and stops when it leaves", async () => {
     await open();
-    press(/Price history/);
-    const graph = screen.getByRole("dialog").querySelector("svg[viewBox]:not(.lucide)") as SVGSVGElement;
-    graph.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect;
-    fireEvent(graph, Object.assign(new MouseEvent("pointermove", { bubbles: true, buttons: 1, clientX: 0 })));
+    expect(screen.queryByTestId("reading")).not.toBeInTheDocument();
+    const graph = chart();
+    point(graph, "pointermove", 0, "mouse");
     expect(screen.getByTestId("reading")).toHaveTextContent("$3,610");
+    point(graph, "pointermove", 330, "mouse");
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,670");
+    point(graph, "pointerout", 330, "mouse");
+    expect(screen.queryByTestId("reading")).not.toBeInTheDocument();
+  });
+
+  it("keeps a tapped day's price for a moment, and drops it when the page scrolls", async () => {
+    await open();
+    const graph = chart();
+    jest.useFakeTimers();
+    point(graph, "pointerdown", 0, "touch");
+    point(graph, "pointerout", 0, "touch");
+    expect(screen.getByTestId("reading")).toHaveTextContent("$3,610");
+    act(() => void jest.advanceTimersByTime(3000));
+    expect(screen.queryByTestId("reading")).not.toBeInTheDocument();
+    jest.useRealTimers();
+    point(graph, "pointerdown", 0, "touch");
+    point(graph, "pointercancel", 0, "touch");
+    expect(screen.queryByTestId("reading")).not.toBeInTheDocument();
   });
 
   it("stops tracking a hotel from its details", async () => {
@@ -713,10 +740,9 @@ describe("the redesigned trip page", () => {
     expect(screen.getByTestId("compare-picker")).toHaveTextContent("Tracking the cheapest: United UA 194");
   });
 
-  it("keeps a price in the breakdown while it is checked again", async () => {
+  it("keeps a ticket's price on its row while it is checked again", async () => {
     await open(detail({}, { status: "pricing" }));
-    press(/Breakdown/);
-    expect(screen.getByRole("dialog")).toHaveTextContent("Round-trip flights$1,820");
+    expect(screen.getByTestId("itinerary")).toHaveTextContent("Round-trip flights$1,820");
   });
 
   it("says nothing is watched once the trip's dates have passed", async () => {
@@ -743,10 +769,7 @@ describe("the redesigned trip page", () => {
     expect(total()).toBe(shown);
     expect(screen.getByTestId("price-board")).toHaveTextContent(status);
     expect(screen.getByTestId("itinerary")).toHaveTextContent(/Hotel\$1,850↑/);
-    press("Breakdown");
-    const bill = screen.getByRole("dialog");
-    expect(bill).toHaveTextContent(shown);
-    expect(bill).toHaveTextContent(shown.includes(".") ? `$${Number(flights).toLocaleString("en-US")}` : "$1,822");
+    expect(screen.getByTestId("itinerary")).toHaveTextContent(shown.includes(".") ? `$${Number(flights).toLocaleString("en-US")}` : "$1,822");
   });
 
   it.each([

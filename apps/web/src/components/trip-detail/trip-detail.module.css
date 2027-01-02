@@ -276,10 +276,6 @@
 }
 
 .face {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 7px;
   padding: 16px 16px 13px;
 }
 
@@ -311,9 +307,9 @@
   font-size: min(2.3rem, 11.4cqw);
 }
 
-/* With cents, the price shrinks to fit beside the chart. --ems is its width in type sizes. */
+/* With cents, the price shrinks to fit the board. --ems is its width in type sizes. */
 .amount.fitted {
-  font-size: min(clamp(1.8rem, 9.3vw, 2.66rem), calc((60cqw - 30px) / var(--ems)));
+  font-size: min(clamp(1.8rem, 9.3vw, 2.66rem), calc((100cqw - 32px) / var(--ems)));
 }
 
 /* The last price, while the new one is on its way. */
@@ -371,16 +367,41 @@
 }
 
 .trend {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  position: relative;
+  user-select: none;
+  display: grid;
   gap: 6px;
-  width: 40%;
-  margin-top: 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
+  margin-top: 30px;
+}
+
+.trend:has(input:focus-visible) {
+  border-radius: 4px;
+  outline: 3px solid var(--wf-sign);
+  outline-offset: 5px;
+}
+
+.plot {
+  position: relative;
+}
+
+/* Above the line, so the finger on it doesn't cover the price. */
+.reading {
+  position: absolute;
+  bottom: calc(100% - 4px);
+  z-index: 1;
+  padding: 2px 9px;
+  border-radius: 7px;
+  background: var(--wf-board-ink);
+  color: var(--wf-board);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.reading b {
+  margin-left: 3px;
+  font-weight: 780;
 }
 
 .spark {
@@ -388,12 +409,14 @@
   width: 100%;
   height: auto;
   overflow: visible;
+  cursor: crosshair;
+  touch-action: pan-y;
 }
 
 .sparkLine {
   fill: none;
   stroke: var(--wf-sign);
-  stroke-width: 5;
+  stroke-width: 2.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -410,12 +433,11 @@
 
 .sparkTarget {
   stroke: var(--wf-board-muted);
-  stroke-width: 2.6;
-  stroke-dasharray: 8 9;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 5;
 }
 
 .sparkGrid {
-  display: none;
   stroke: var(--wf-board-line);
   stroke-width: 0.8;
 }
@@ -430,8 +452,18 @@
   stroke-width: 2.5;
 }
 
+.sparkGuide {
+  stroke: var(--wf-board-muted);
+  stroke-width: 1;
+}
+
+.sparkRead {
+  fill: var(--wf-sign);
+  stroke: var(--wf-board-ink);
+  stroke-width: 2.5;
+}
+
 .sparkLabel {
-  display: none;
   fill: var(--wf-board-ink);
   font-size: 13px;
   font-weight: 600;
@@ -439,28 +471,11 @@
 
 .axis {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 4px;
-  font-size: 0.84rem;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.axis span {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.trend:hover .axis span:last-child {
-  text-decoration: underline;
-}
-
-.axis .period {
-  display: none;
   color: var(--wf-board-muted);
-  font-weight: 500;
+  font-size: 0.84rem;
+  line-height: 1.4;
 }
 
 .bench {
@@ -551,8 +566,7 @@
   text-decoration: underline;
 }
 
-.tools .alert svg:first-child,
-.page .tools .bill {
+.tools .alert svg:first-child {
   color: var(--wf-board-sign);
 }
 
@@ -1195,77 +1209,6 @@
   background: var(--wf-surface-alt);
 }
 
-.reading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.reading b {
-  font-size: 1.9rem;
-  font-weight: 800;
-}
-
-.reading span {
-  color: var(--wf-muted);
-}
-
-.graph {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin-top: 12px;
-  cursor: crosshair;
-  touch-action: pan-y;
-}
-
-.graph .sparkLine {
-  stroke: currentColor;
-  stroke-width: 2.9;
-}
-
-.graph .wash {
-  stop-opacity: 0.36;
-}
-
-.graph .sparkTarget {
-  stroke: var(--wf-muted);
-  stroke-width: 1.6;
-  stroke-dasharray: 4 4;
-}
-
-.graph .sparkNow {
-  stroke: currentColor;
-  stroke-width: 2.5;
-}
-
-.graph circle.dot {
-  fill: currentColor;
-}
-
-.slider {
-  width: 100%;
-  height: 44px;
-  margin: 0;
-  accent-color: var(--wf-ink);
-  cursor: pointer;
-}
-
-.historyFacts {
-  margin-top: 4px;
-  padding-top: 13px;
-  border-top: 1px solid var(--wf-line);
-}
-
-.historyFacts .pair {
-  margin-top: 10px;
-}
-
-.historyFacts small {
-  margin: 2px 0;
-}
-
 .sheet.wide {
   max-height: 96dvh;
 }
@@ -1730,15 +1673,6 @@
 }
 
 @container (max-width: 15.8rem) {
-  .face {
-    display: block;
-  }
-
-  .trend {
-    width: 100%;
-    margin-top: 14px;
-  }
-
   .amount {
     font-size: min(2.4rem, 18cqw);
   }
@@ -1838,7 +1772,6 @@
   }
 
   .face {
-    display: block;
     padding: 23px 21px 16px;
   }
 
@@ -1868,27 +1801,10 @@
 
   .trend {
     gap: 10px;
-    width: 100%;
-    margin-top: 26px;
-  }
-
-  .sparkLine {
-    stroke-width: 2.8;
-  }
-
-  .sparkTarget {
-    stroke-width: 1.2;
-    stroke-dasharray: 4 5;
-  }
-
-  .sparkGrid,
-  .sparkLabel,
-  .axis .period {
-    display: block;
+    margin-top: 32px;
   }
 
   .axis {
-    justify-content: space-between;
     font-size: 0.91rem;
   }
 
@@ -2078,18 +1994,6 @@
   }
 }
 
-@media (min-width: 700px) and (max-width: 1099px) and (orientation: landscape) {
-  .tools {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .tools .bill {
-    justify-content: space-between;
-    border-top: 1px solid var(--wf-board-line);
-  }
-}
-
 @media (min-width: 700px) and (max-width: 1099px) and (orientation: portrait) {
   .page {
     --pad: 5vw;
@@ -2102,6 +2006,7 @@
   .face {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
     gap: 30px;
     padding: 26px 30px 20px;
   }

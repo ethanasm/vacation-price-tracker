@@ -1,5 +1,5 @@
 import type { Purchase, TripDetail } from "@/lib/api";
-import { budgetLines, paymentsNote, remainingAlert, sideFacts, soldName } from "@/lib/bought";
+import { budgetLines, costLines, paymentsNote, remainingAlert, sideFacts, soldName } from "@/lib/bought";
 
 const hotel = { id: "p1", kind: "hotel", price: "1850.25" } as Purchase;
 const trip = (over: Record<string, unknown> = {}) =>
@@ -34,6 +34,24 @@ it("counts what is paid toward a whole-trip budget only", () => {
   expect(budgetLines(trip(prefs({ email_enabled: false })))).toEqual(paidOnly);
   expect(budgetLines(trip(prefs({ threshold_value: "0" })))).toEqual(paidOnly);
   expect(budgetLines(trip({ purchases: [] }))).toEqual([]);
+});
+
+it("lists added costs, and what the trip comes to once every price is known", () => {
+  const receipt = (estimated_total: string | null, costs = ["80.5"]) => ({
+    receipt: { extra_costs: costs.map((amount, i) => ({ id: `e${i}`, label: "Train", amount })), estimated_total },
+  });
+  const open = { complete: true, allBought: false };
+  expect(costLines(trip({ purchases: [], ...receipt("3750.5") }), open)).toEqual([
+    { label: "Train", amount: "$80.50" },
+    { label: "Estimated total", amount: "$3,750.50" },
+  ]);
+  const labels = (over: Record<string, unknown>, state = open) => costLines(trip(over), state).map(({ label }) => label);
+  expect(labels(receipt("3670", []))).toEqual(["Already paid", "Trip budget", "Estimated total"]);
+  expect(labels(receipt("3750"), { ...open, complete: false })).toEqual(["Already paid", "Trip budget", "Train"]);
+  expect(labels({ purchases: [], ...receipt("3670", []) })).toEqual([]);
+  expect(labels({ receipt: null })).toEqual(["Already paid", "Trip budget"]);
+  expect(labels(receipt("3750"), { complete: true, allBought: true })).toEqual(["Train", "Estimated total"]);
+  expect(labels(receipt("3670", []), { complete: true, allBought: true })).toEqual([]);
 });
 
 it("says what is still watched", () => {

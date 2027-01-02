@@ -34,7 +34,6 @@ import {
   stopsLine,
   ticketTitle,
   toggleChip,
-  typicalLine,
   typicalOf,
   dailyPrices,
   formatFlightTime,
@@ -113,13 +112,6 @@ describe('history', () => {
     assert.equal(priceMove(5, 5)?.direction, 'flat');
     assert.equal(priceMove(null, 5), null);
     assert.equal(priceMove(5, undefined), null);
-  });
-
-  it('says how today sits against the typical price', () => {
-    assert.equal(typicalLine(3670, 3430), 'Today is $240 above typical.');
-    assert.equal(typicalLine(3400, 3430), 'Today is $30 below typical.');
-    assert.equal(typicalLine(3430, 3430), 'Today is the typical price.');
-    assert.equal(typicalLine(null, 3430), null);
   });
 });
 

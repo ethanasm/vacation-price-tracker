@@ -7,10 +7,8 @@ import {
   TextInput,
   useWindowDimensions,
   View,
-  type GestureResponderEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { ChevronRight, X } from '@/lib/icons';
 import { BottomSheet } from '@/components/aurora/bottom-sheet';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
@@ -19,13 +17,12 @@ import type { TripDetail } from '@/lib/api/client';
 import type { BudgetLine } from '@/lib/bought';
 import { formatMoney } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
-import { chartShape, formatPrice, lowestOf, nearestDot, type PricePoint, quote, typicalLine } from '@/lib/trip-board';
-import { Wash } from './gradients';
+import { formatPrice, quote } from '@/lib/trip-board';
 import { Pair, Rule } from './itinerary';
 import { PressRow } from './press-row';
 import { T } from './text';
 
-export type SheetName = 'more' | 'alert' | 'schedule' | 'bill' | 'history' | 'rename' | 'delete';
+export type SheetName = 'more' | 'alert' | 'schedule' | 'rename' | 'delete';
 
 /** A bottom sheet on a phone, a small dialog on anything wider. */
 export function Sheet({
@@ -358,124 +355,6 @@ export function BillSheet({
   );
 }
 
-const GRAPH = { width: 335, height: 140 };
-const THUMB = 18;
-
-/** Every check of the last 30 days, one at a time: drag along the line or the slider under it. */
-export function HistorySheet({
-  covers,
-  points,
-  now,
-  typical,
-  target,
-}: {
-  covers: string;
-  points: PricePoint[];
-  now: number | null;
-  typical: number | null;
-  target: number | null;
-}): React.JSX.Element {
-  const c = useTheme().tokens.color;
-  // By day, so a check that lands while this is open doesn't move the reading.
-  const [day, setDay] = React.useState<string | null>(null);
-  const [width, setWidth] = React.useState(0);
-  const start = React.useRef({ x: 0, y: 0 });
-  const found = points.findIndex((point) => point.day === day);
-  const index = found === -1 ? points.length - 1 : found;
-  const point = points[index];
-  const low = lowestOf(points);
-  if (!point || !low) return <Note>No prices yet.</Note>;
-  const shape = chartShape(points, target, GRAPH);
-  const dot = shape.dots[index];
-  const show = (next: number) => setDay(points[Math.max(0, Math.min(next, points.length - 1))].day);
-  const read = (x: number) => width > 0 && show(nearestDot(shape.dots, (x * GRAPH.width) / width));
-  const upright = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) =>
-    Math.abs(pageY - start.current.y) > Math.max(8, Math.abs(pageX - start.current.x));
-  return (
-    <View>
-      <Note>{`${covers} · Last 30 days`}</Note>
-      <View style={styles.reading}>
-        <T size={30.4} weight={800} testID="reading" maxFontSizeMultiplier={1.6}>
-          {formatPrice(point.value)}
-        </T>
-        <T size={16} c="muted">
-          {point.label}
-        </T>
-      </View>
-      <View
-        testID="history-slider"
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel="Choose a price check"
-        accessibilityValue={{ text: `${point.label}, ${formatPrice(point.value)}` }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={({ nativeEvent }) => show(index + (nativeEvent.actionName === 'increment' ? 1 : -1))}
-        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-        onStartShouldSetResponder={() => true}
-        onMoveShouldSetResponder={() => true}
-        // An up or down swipe scrolls the sheet.
-        onResponderTerminationRequest={upright}
-        onResponderGrant={(event) => {
-          start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-          read(event.nativeEvent.locationX);
-        }}
-        onResponderMove={(event) => read(event.nativeEvent.locationX)}
-      >
-        {/* Touches land on the box itself, so their place is measured from its edge. */}
-        <View pointerEvents="none">
-          <View style={{ width: '100%', aspectRatio: GRAPH.width / GRAPH.height, marginTop: 12 }}>
-            <Svg width="100%" height="100%" viewBox={`0 0 ${GRAPH.width} ${GRAPH.height}`}>
-              <Wash d={shape.area} strength={0.36} />
-              {shape.targetY !== null ? (
-                <Line
-                  x1={8}
-                  x2={GRAPH.width - 8}
-                  y1={shape.targetY}
-                  y2={shape.targetY}
-                  stroke={c.muted}
-                  strokeWidth={1.6}
-                  strokeDasharray="4 4"
-                />
-              ) : null}
-              <Line x1={dot.x} x2={dot.x} y1={dot.y} y2={GRAPH.height} stroke={c.muted} strokeWidth={1} strokeDasharray="2 3" />
-              <Path d={shape.line} fill="none" stroke={c.ink} strokeWidth={2.9} strokeLinecap="round" strokeLinejoin="round" />
-              {shape.dots.map((at) => (
-                <Circle key={at.x} cx={at.x} cy={at.y} r={3} fill={c.ink} />
-              ))}
-              <Circle cx={dot.x} cy={dot.y} r={5.7} fill={c.sign} stroke={c.ink} strokeWidth={2.5} />
-            </Svg>
-          </View>
-          <View style={styles.apart}>
-            <T size={15.4} c="muted">
-              {points[0].label}
-            </T>
-            <T size={15.4} c="muted">
-              {points[points.length - 1].label}
-            </T>
-          </View>
-          <View style={styles.track}>
-            <View style={[styles.rail, { backgroundColor: c.soft }]} />
-            <View style={[styles.rail, styles.done, { backgroundColor: c.ink, width: `${(dot.x / GRAPH.width) * 100}%` }]} />
-            <View style={[styles.thumb, { backgroundColor: c.ink, left: `${(dot.x / GRAPH.width) * 100}%` }]} />
-          </View>
-        </View>
-      </View>
-      <View style={[styles.historyFacts, { borderTopColor: c.soft }]}>
-        <Pair label={`Lowest · ${low.label}`} value={formatPrice(low.value)} size={16} />
-        {typical !== null ? (
-          <View>
-            <Pair label="Typical price" value={formatPrice(typical)} size={16} />
-            <T size={15.4} line={1.45} c="muted">
-              {typicalLine(now, typical)}
-            </T>
-          </View>
-        ) : null}
-        {target !== null ? <Pair label="Your target" value={formatMoney(target)} size={16} /> : null}
-      </View>
-    </View>
-  );
-}
-
 export function RenameSheet({
   name,
   saving,
@@ -559,11 +438,4 @@ const styles = StyleSheet.create({
   text: { minHeight: 48, marginTop: 8, marginBottom: 20, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8, fontSize: 18 },
   lines: { gap: 10 },
   extras: { marginTop: 24, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 11, gap: 8 },
-  reading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 },
-  apart: { flexDirection: 'row', justifyContent: 'space-between' },
-  track: { height: 44, justifyContent: 'center' },
-  rail: { position: 'absolute', left: 0, right: 0, height: 6, borderRadius: 3 },
-  done: { right: undefined },
-  thumb: { position: 'absolute', width: THUMB, height: THUMB, marginLeft: -THUMB / 2, borderRadius: THUMB / 2 },
-  historyFacts: { marginTop: 4, paddingTop: 13, borderTopWidth: 1, gap: 10 },
 });
