@@ -1040,6 +1040,17 @@
   overflow-wrap: anywhere;
 }
 
+/* At large text sizes the title can cover the disclosure, error and retry controls. */
+.reflowTitle {
+  container-type: inline-size;
+}
+
+@container (max-width: 16rem) {
+  .reflowTitle .sheetHead {
+    position: static;
+  }
+}
+
 .sheetTitle {
   margin: 0;
   font-size: 1.61rem;
