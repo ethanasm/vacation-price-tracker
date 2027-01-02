@@ -7,9 +7,11 @@ import { formatPrice } from "@/lib/format";
 import { formatMoney } from "@/lib/typed-price";
 import {
   chartShape,
+  flapEms,
   lowestOf,
   type PriceMove,
   type PricePoint,
+  quote,
   type Tracking,
   TRACKING_WORD,
 } from "@/lib/trip-board";
@@ -119,6 +121,8 @@ export interface PriceBoardProps {
   covers: string;
   tracking: Tracking;
   total: number | null;
+  /** Show the total to the cent: it nearly equals the alert. */
+  cents: boolean;
   /** The price shown is the last pick's: the new one is being checked. */
   old: boolean;
   /** In place of a total, or under it: what is going on. */
@@ -141,6 +145,7 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
     covers,
     tracking,
     total,
+    cents,
     old,
     message,
     move,
@@ -152,7 +157,7 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
     budget,
     onOpen,
   } = props;
-  const text = total === null ? null : formatPrice(total);
+  const text = total === null ? null : quote(total, cents);
   const low = lowestOf(points);
   const showsHistory = points.length > 1 && total !== null && !old;
   return (
@@ -175,7 +180,8 @@ export function PriceBoard(props: Readonly<PriceBoardProps>) {
             </span>
           ) : (
             <span
-              className={`${styles.amount} ${old ? styles.old : ""}`}
+              className={`${styles.amount} ${old ? styles.old : ""} ${text.includes(".") ? styles.fitted : ""}`}
+              style={{ "--ems": flapEms(text) } as CSSProperties}
               data-testid="trip-total"
             >
               <span className="sr-only">{text}</span>

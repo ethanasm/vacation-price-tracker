@@ -20,6 +20,7 @@ import {
   legView,
   type LegView,
   type PriceMove,
+  quote,
   stopsLine,
   ticketTitle,
 } from '@/lib/trip-board';
@@ -33,6 +34,7 @@ export function Group({
   title,
   icon: Icon,
   price,
+  cents = false,
   paid,
   waiting = false,
   move = null,
@@ -42,6 +44,8 @@ export function Group({
   title: string;
   icon: LucideIcon;
   price: number | string | null;
+  /** Show the price to the cent: it nearly equals the alert. */
+  cents?: boolean;
   /** What a bought side cost, to the cent, in place of a price. */
   paid?: string;
   waiting?: boolean;
@@ -71,7 +75,7 @@ export function Group({
           accessibilityLabel={
             waiting
               ? 'Checking'
-              : [paid ?? formatPrice(price), moved ? `${moved.spoken}${since ? ` since ${since}` : ''}` : null]
+              : [paid ?? quote(price, cents), moved ? `${moved.spoken}${since ? ` since ${since}` : ''}` : null]
                   .filter(Boolean)
                   .join(', ')
           }
@@ -81,7 +85,7 @@ export function Group({
             <Pill text="Checking" />
           ) : (
             <T size={size} weight={800} line={1.2} tracking={-0.02}>
-              {paid ?? formatPrice(price)}
+              {paid ?? quote(price, cents)}
             </T>
           )}
           {moved ? <Pill text={moved.text} direction={moved.direction} /> : null}
@@ -285,6 +289,7 @@ function Warn({ children }: { children: string }): React.JSX.Element {
 export interface FlightGroupsProps {
   legs: TripLegDetail[];
   tickets: TripTicketOut[];
+  cents?: boolean;
   /** The flights' change since the last check. Only one ticket can carry it. */
   move: PriceMove | null;
   since: string | null;
@@ -302,6 +307,7 @@ export interface FlightGroupsProps {
 export function FlightGroups({
   legs,
   tickets,
+  cents = false,
   move,
   since,
   busyLegId,
@@ -327,6 +333,7 @@ export function FlightGroups({
             title={ticketTitle(ticket, index, tickets.length)}
             icon={Plane}
             price={priced ? (ticket.price ?? null) : null}
+            cents={cents}
             waiting={waiting}
             move={tickets.length === 1 ? move : null}
             since={since}
@@ -393,7 +400,7 @@ export function FlightGroups({
                           <Pair
                             bold
                             label={own.length > 1 ? 'One ticket for these flights' : 'One-way ticket'}
-                            value={priced && !waiting ? formatPrice(ticket.price ?? null) : null}
+                            value={priced && !waiting ? quote(ticket.price ?? null, cents) : null}
                           />
                           <Body testID={`fare-${leg.id}`}>{view.fare}</Body>
                         </>
@@ -507,6 +514,7 @@ export interface HotelGroupProps {
   picked: boolean;
   count: number;
   price: number | null;
+  cents?: boolean;
   nights: number;
   stay: { from: string; to: string } | null;
   move: PriceMove | null;
@@ -525,7 +533,7 @@ export interface HotelGroupProps {
 }
 
 export function HotelGroup(props: HotelGroupProps): React.JSX.Element {
-  const { hotel, pickedName, picked, count, price, nights, stay, move, since, checking, saving, isRemoving } = props;
+  const { hotel, pickedName, picked, count, price, cents, nights, stay, move, since, checking, saving, isRemoving } = props;
   const { by } = useBoardLayout();
   const nightsText = `${nights} ${nights === 1 ? 'night' : 'nights'}`;
   const { onRemove } = props;
@@ -541,7 +549,7 @@ export function HotelGroup(props: HotelGroupProps): React.JSX.Element {
   const facts = hotel ? [hotelFacts(hotel), picked ? null : 'Cheapest'].filter(Boolean).join(' · ') : null;
   const key = hotel?.stable_key;
   return (
-    <Group title="Hotel" icon={Bed} price={price} waiting={checking} move={move} since={since}>
+    <Group title="Hotel" icon={Bed} price={price} cents={cents} waiting={checking} move={move} since={since}>
       <Row
         id="hotel"
         name="hotels"

@@ -9,6 +9,7 @@ import type { components } from './api/types';
 import { AIRLINE_NAMES } from './airlines';
 import { localDayKey } from './local-day';
 import { nothingLeftToTrack } from './purchases';
+import { toCents } from './typed-price';
 
 export type FlightOffer = components['schemas']['FlightOffer'];
 export type FlightItinerary = components['schemas']['FlightItinerary'];
@@ -328,12 +329,13 @@ export function selectReducer(state: Selection, action: SelectAction): Selection
 /**
  * total = flight price + hotel price. A hotel offer's `price` is the whole stay
  * (every night and room, taxes included), the same basis as the price history
- * and the pair verdict, so nothing is multiplied by nights.
+ * and the pair verdict, so nothing is multiplied by nights. Kept to the cent: an
+ * alert is held to this.
  */
 export function computeTripTotal(flight: FlightOffer | null, hotel: HotelOffer | null): number {
   const f = flight ? parsePrice(flight.price) ?? 0 : 0;
   const h = hotel ? parsePrice(hotel.price) ?? 0 : 0;
-  return Math.round(f + h);
+  return toCents(f + h) / 100;
 }
 
 export interface ChartPoint {

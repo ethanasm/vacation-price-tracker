@@ -19,7 +19,7 @@ import type { TripDetail } from '@/lib/api/client';
 import type { BudgetLine } from '@/lib/bought';
 import { formatMoney } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
-import { chartShape, formatPrice, lowestOf, nearestDot, type PricePoint, typicalLine } from '@/lib/trip-board';
+import { chartShape, formatPrice, lowestOf, nearestDot, type PricePoint, quote, typicalLine } from '@/lib/trip-board';
 import { Wash } from './gradients';
 import { Pair, Rule } from './itinerary';
 import { PressRow } from './press-row';
@@ -293,6 +293,7 @@ export function BillSheet({
   paid,
   paidNote,
   total,
+  cents = false,
   follows,
   extras,
   estimate,
@@ -303,6 +304,8 @@ export function BillSheet({
   /** What paying changed. */
   paidNote: string;
   total: number | null;
+  /** Show the prices to the cent: one nearly equals the alert. */
+  cents?: boolean;
   follows: string;
   extras: BillLine[];
   estimate: number | null;
@@ -313,13 +316,13 @@ export function BillSheet({
       <Note>{about}</Note>
       <View style={styles.lines}>
         {lines.map(({ label, amount }) => (
-          <Pair key={label} size={16.8} label={label} value={amount === null ? 'No price' : formatPrice(amount)} />
+          <Pair key={label} size={16.8} label={label} value={amount === null ? 'No price' : quote(amount, cents)} />
         ))}
       </View>
       {lines.length > 0 ? (
         <>
           <Rule />
-          <Pair sum size={19} testID="bill-total" label="Tracked price" value={total === null ? 'No total' : formatPrice(total)} />
+          <Pair sum size={19} testID="bill-total" label="Tracked price" value={total === null ? 'No total' : quote(total, cents)} />
           <T size={14.6} line={1.45} c="muted">
             {follows}
           </T>

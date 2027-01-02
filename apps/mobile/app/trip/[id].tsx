@@ -542,8 +542,7 @@ function TripDetailBody({
       ? (parsePrice(selectedFlight.price) ?? 0)
       : 0;
   // A hotel offer's price is the whole stay; the per-night figure is derived.
-  const parsedHotelPrice = selectedHotel ? parsePrice(selectedHotel.price) : null;
-  const hotelPrice = parsedHotelPrice !== null ? Math.round(parsedHotelPrice) : null;
+  const hotelPrice = selectedHotel ? parsePrice(selectedHotel.price) : null;
   const hotelTotal = hotelPrice ?? 0;
   // What the pair verdict and chart views track (the web page's definitions).
   const { trackFlights, trackHotels } = trackedSides(trip);

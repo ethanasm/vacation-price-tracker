@@ -728,6 +728,60 @@ describe("the redesigned trip page", () => {
     expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Refresh prices" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["1820.74", "$3,670.74", "Just below $3,670.75 target"],
+    ["1820.75", "$3,670.75", "At target"],
+    ["1820.76", "$3,670.76", "Just above $3,670.75 target"],
+    ["1822.00", "$3,672", "$1 above $3,670.75 target"],
+  ])("shows the total to the cent only beside an alert it nearly equals: flights $%s", async (flights, shown, status) => {
+    await open(
+      detail(
+        { alert: { threshold_type: "trip_total", threshold_value: "3670.75" }, current_flight_price: flights, total_price: String(Number(flights) + 1850) },
+        { price: flights },
+      ),
+    );
+    expect(total()).toBe(shown);
+    expect(screen.getByTestId("price-board")).toHaveTextContent(status);
+    expect(screen.getByTestId("itinerary")).toHaveTextContent(/Hotel\$1,850↑/);
+    press("Breakdown");
+    const bill = screen.getByRole("dialog");
+    expect(bill).toHaveTextContent(shown);
+    expect(bill).toHaveTextContent(shown.includes(".") ? `$${Number(flights).toLocaleString("en-US")}` : "$1,822");
+  });
+
+  it.each([
+    ["flight_total", "1820.75", "Flights just below $1,820.75 target", "Round-trip flights$1,820.74", "Hotel$1,850"],
+    ["hotel_total", "1850.50", "Hotel just below $1,850.50 target", "Round-trip flights$1,821", "Hotel$1,850.49"],
+  ])("shows the side a %s alert watches to the cent, not the trip's total", async (type, value, status, flights, stay) => {
+    await open(
+      detail(
+        { alert: { threshold_type: type, threshold_value: value }, current_flight_price: "1820.74", total_price: "3671.23" },
+        { price: "1820.74" },
+        [{ ...check("15", 1820.74, 1850.49), hotel_offers: [hotel("Hof", "1850.49", 4.7, "included")] }],
+      ),
+    );
+    expect(total()).toBe("$3,671");
+    expect(screen.getByTestId("price-board")).toHaveTextContent(status);
+    const list = screen.getByTestId("itinerary");
+    expect(list).toHaveTextContent(flights);
+    expect(list).toHaveTextContent(stay);
+    expect(list).not.toHaveTextContent(type === "hotel_total" ? "$1,820.74" : "$1,850.49");
+    press(/target/);
+    expect(screen.getByRole("dialog")).toHaveTextContent(`Currently $${type === "hotel_total" ? "1,850.49" : "1,820.74"}`);
+  });
+
+  it("shows one tracked side to the cent on the board and its row", async () => {
+    await open(
+      detail(
+        { track_hotels: false, picked_hotel: null, alert: { threshold_type: "flight_total", threshold_value: "1820.75" }, current_flight_price: "1820.74", current_hotel_price: null, total_price: "1820.74" },
+        { price: "1820.74" },
+        [{ ...check("15", 1820.74, null), hotel_offers: [] }],
+      ),
+    );
+    expect(total()).toBe("$1,820.74");
+    expect(screen.getByTestId("itinerary")).toHaveTextContent("Round-trip flights$1,820.74");
+  });
+
   it("says what an alert on one side is for", async () => {
     await open(detail({ alert: { threshold_type: "flight_total", threshold_value: "1700" } }));
     press(/target/);

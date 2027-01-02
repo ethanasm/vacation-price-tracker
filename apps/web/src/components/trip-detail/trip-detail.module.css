@@ -311,6 +311,11 @@
   font-size: min(2.3rem, 11.4cqw);
 }
 
+/* With cents, the price shrinks to fit beside the chart. --ems is its width in type sizes. */
+.amount.fitted {
+  font-size: min(clamp(1.8rem, 9.3vw, 2.66rem), calc((60cqw - 30px) / var(--ems)));
+}
+
 /* The last price, while the new one is on its way. */
 .amount.old {
   opacity: 0.55;
@@ -1738,6 +1743,10 @@
     font-size: min(2.4rem, 18cqw);
   }
 
+  .amount.fitted {
+    font-size: min(2.4rem, calc((100cqw - 32px) / var(--ems)));
+  }
+
   .tools button {
     flex-wrap: nowrap;
     padding: 10px 0;
@@ -1842,6 +1851,10 @@
   .amount {
     gap: 0.07em;
     font-size: min(4rem, 14.4cqw);
+  }
+
+  .amount.fitted {
+    font-size: min(4rem, 14.4cqw, calc((100cqw - 60px) / var(--ems)));
   }
 
   .amount.pending {
@@ -2095,6 +2108,10 @@
 
   .amount {
     font-size: min(3.65rem, 9cqw);
+  }
+
+  .amount.fitted {
+    font-size: min(3.65rem, 9cqw, calc((50cqw - 45px) / var(--ems)));
   }
 
   .trend {

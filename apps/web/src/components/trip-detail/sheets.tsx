@@ -28,6 +28,7 @@ import {
   lowestOf,
   nearestDot,
   type PricePoint,
+  quote,
   typicalLine,
 } from "@/lib/trip-board";
 import { Wash } from "./price-board";
@@ -260,6 +261,7 @@ export function BillSheet({
   paid,
   paidNote,
   total,
+  cents = false,
   follows,
   extras,
   estimate,
@@ -270,6 +272,8 @@ export function BillSheet({
   /** What paying changed. */
   paidNote: string;
   total: number | null;
+  /** Show the prices to the cent: one nearly equals the alert. */
+  cents?: boolean;
   follows: string;
   extras: BillLine[];
   estimate: number | null;
@@ -280,7 +284,7 @@ export function BillSheet({
       {lines.map(({ label, amount }) => (
         <div key={label} className={styles.pair}>
           <span>{label}</span>
-          <b>{amount === null ? "No price" : formatPrice(amount)}</b>
+          <b>{amount === null ? "No price" : quote(amount, cents)}</b>
         </div>
       ))}
       {lines.length > 0 && (
@@ -291,7 +295,7 @@ export function BillSheet({
             data-testid="bill-total"
           >
             <span>Tracked price</span>
-            <b>{total === null ? "No total" : formatPrice(total)}</b>
+            <b>{total === null ? "No total" : quote(total, cents)}</b>
           </div>
           <small>{follows}</small>
         </>

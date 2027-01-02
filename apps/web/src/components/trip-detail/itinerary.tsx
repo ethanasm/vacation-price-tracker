@@ -29,6 +29,7 @@ import {
   hotelFacts,
   legView,
   type PriceMove,
+  quote,
   stopsLine,
   ticketTitle,
 } from "@/lib/trip-board";
@@ -40,6 +41,7 @@ export function Group({
   title,
   icon,
   price,
+  cents = false,
   paid,
   waiting = false,
   move = null,
@@ -50,6 +52,8 @@ export function Group({
   title: string;
   icon: ReactNode;
   price: number | string | null;
+  /** Show the price to the cent: it nearly equals the alert. */
+  cents?: boolean;
   /** What a bought side cost, to the cent, in place of a price. */
   paid?: string;
   waiting?: boolean;
@@ -74,7 +78,7 @@ export function Group({
           {waiting ? (
             <span className={styles.pill}>Checking</span>
           ) : (
-            (paid ?? formatPrice(price))
+            (paid ?? quote(price, cents))
           )}
           {move && !waiting && price !== null && (
             <span
@@ -173,6 +177,7 @@ function Row({
 export interface FlightGroupsProps {
   legs: TripLegDetail[];
   tickets: TripTicketOut[];
+  cents?: boolean;
   /** The flights' change since the last check. Only one ticket can carry it. */
   move: PriceMove | null;
   since: string | null;
@@ -189,6 +194,7 @@ export function FlightGroups(props: Readonly<FlightGroupsProps>) {
   const {
     legs,
     tickets,
+    cents = false,
     move,
     since,
     busyLegId,
@@ -209,6 +215,7 @@ export function FlightGroups(props: Readonly<FlightGroupsProps>) {
         title={ticketTitle(ticket, index, tickets.length)}
         icon={<Plane />}
         price={priced ? (ticket.price ?? null) : null}
+        cents={cents}
         waiting={waiting}
         move={tickets.length === 1 ? move : null}
         since={since}
@@ -287,7 +294,7 @@ export function FlightGroups(props: Readonly<FlightGroupsProps>) {
                             : "One-way ticket"}
                         </strong>
                         {priced && !waiting && (
-                          <b>{formatPrice(ticket.price ?? null)}</b>
+                          <b>{quote(ticket.price ?? null, cents)}</b>
                         )}
                       </div>
                       <p data-testid={`fare-${leg.id}`}>{view.fare}</p>
@@ -368,6 +375,7 @@ export interface HotelGroupProps {
   picked: boolean;
   count: number;
   price: number | null;
+  cents?: boolean;
   nights: number;
   stay: { from: string; to: string } | null;
   move: PriceMove | null;
@@ -390,6 +398,7 @@ export function HotelGroup(props: Readonly<HotelGroupProps>) {
     picked,
     count,
     price,
+    cents = false,
     nights,
     stay,
     move,
@@ -410,6 +419,7 @@ export function HotelGroup(props: Readonly<HotelGroupProps>) {
       title="Hotel"
       icon={<Bed />}
       price={price}
+      cents={cents}
       waiting={checking}
       move={move}
       since={since}
