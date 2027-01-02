@@ -191,17 +191,35 @@
 }
 
 .schedule {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  column-gap: 6px;
+  color: var(--wf-muted);
+}
+
+.schedule span,
+.schedule button {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
   min-height: 44px;
+}
+
+.schedule button {
   padding: 0 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
+  color: var(--wf-ink);
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.schedule button[aria-disabled] {
   color: var(--wf-muted);
-  overflow-wrap: anywhere;
+  cursor: default;
 }
 
 .page .schedule {
@@ -209,7 +227,7 @@
   font-weight: 550;
 }
 
-.schedule:hover,
+.schedule button:hover,
 .more:hover {
   background: var(--wf-surface-alt);
 }
@@ -1158,8 +1176,7 @@
   font-weight: 770;
 }
 
-.field input,
-.text {
+.field input {
   width: 100%;
   min-width: 0;
   min-height: 48px;
@@ -1179,45 +1196,9 @@
   box-shadow: 0 0 0 2px var(--wf-blue);
 }
 
-.text {
-  margin: 8px 0 20px;
-  padding: 8px 12px;
-  border: 1px solid var(--wf-muted);
-  border-radius: 8px;
-  font-size: 1.125rem;
-}
-
 .sheetBody .error {
   color: var(--wf-stop);
   font-weight: 700;
-}
-
-.receipt .pair {
-  margin-top: 10px;
-  font-size: 1.05rem;
-  line-height: 1.4;
-}
-
-.receipt .pair span {
-  overflow-wrap: anywhere;
-}
-
-.receipt .sum {
-  margin: 13px 0 4px;
-  font-size: 1.19rem;
-  font-weight: 800;
-}
-
-.receipt small {
-  margin: 1px 0 9px;
-  font-size: 0.915rem;
-}
-
-.extras {
-  margin-top: 24px;
-  padding: 6px 16px 10px;
-  border-radius: 11px;
-  background: var(--wf-surface-alt);
 }
 
 .sheet.wide {
@@ -1752,6 +1733,10 @@
   .actions .schedule,
   .nearbyBeside {
     display: inline-flex;
+  }
+
+  .actions .schedule {
+    justify-content: flex-end;
   }
 
   .nearbyLow {

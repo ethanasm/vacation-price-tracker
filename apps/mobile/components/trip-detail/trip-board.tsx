@@ -6,9 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Calendar,
-  ChevronDown,
   Clock,
   Ellipsis,
+  RefreshCw,
   Users,
   type LucideIcon,
 } from '@/lib/icons';
@@ -42,7 +42,7 @@ import {
   priceMove,
   quote,
   recentPoints,
-  TRACKING_STOPPED,
+  TRIP_OVER,
   trackingOf,
   typicalOf,
   watchedSide,
@@ -54,7 +54,7 @@ import { TextLink } from '@/components/compare/parts';
 import { wayBackStore } from '@/components/journeys/form-store';
 import { FlightPicker, HotelPicker } from './compare-picker';
 import { MODAL_CLOSE_MS, useFocusTargets } from './focus';
-import { FlightGroups, HotelGroup, Pair, Rule } from './itinerary';
+import { FlightGroups, HotelGroup } from './itinerary';
 import { PaidBoard, PriceBoard } from './price-board';
 import { type PurchaseRequest, PurchaseSheet, type SideForSale } from './purchase-sheet';
 import {
@@ -62,7 +62,6 @@ import {
   type MenuEntry,
   MenuItem,
   Note,
-  RenameSheet,
   Save,
   Sheet,
   type SheetName,
@@ -80,8 +79,6 @@ const ALERT_COVERS = {
 const SHEET_TITLES: Record<SheetName, string> = {
   more: 'Trip actions',
   alert: 'Edit price alert',
-  schedule: 'Price checks',
-  rename: 'Rename trip',
   delete: 'Delete this trip?',
 };
 
@@ -143,18 +140,10 @@ const failed = (title: string) => (err: unknown) =>
   Alert.alert(title, err instanceof ApiError ? err.detail : 'Please try again in a moment.');
 
 /** What the menu changes about the trip itself. */
-function useTripActions(tripId: string, onRenamed: () => void) {
+function useTripActions(tripId: string) {
   const api = useApiClient();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const rename = useMutation({
-    mutationFn: (name: string) => api.updateTrip(tripId, { name }),
-    onSuccess: async () => {
-      await invalidateTrip(queryClient, tripId);
-      onRenamed();
-    },
-    onError: failed('Couldn’t save that'),
-  });
   const status = useMutation({
     mutationFn: (next: 'active' | 'paused') => api.updateTripStatus(tripId, next),
     onSuccess: () => invalidateTrip(queryClient, tripId),
@@ -168,7 +157,7 @@ function useTripActions(tripId: string, onRenamed: () => void) {
     },
     onError: failed('Delete failed'),
   });
-  return { rename, status, remove };
+  return { status, remove };
 }
 
 /** The redesigned trip page: one tracked price, the itinerary it is for, and everything else a press away. */
@@ -197,9 +186,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     if (comparing) returnTo(comparing.opener);
     setComparing(null);
   };
-  const actions = useTripActions(trip.id, () => {
-    if (sheet?.name === 'rename') closeSheet();
-  });
+  const actions = useTripActions(trip.id);
   // Booking opens from the menu, over the page.
   const { dialogOpen } = props;
   const wasOpen = React.useRef(dialogOpen);
@@ -321,7 +308,6 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     ...(tracked && !instead
       ? [{ label: 'Edit price alert', onPress: swap('alert') }]
       : []),
-    ...(tracked ? [{ label: 'Check schedule & refresh', onPress: swap('schedule') }] : []),
     ...(instead
       ? []
       : openSides.flatMap((kind) => [
@@ -331,7 +317,6 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             disabled: !props.canBook(kind) || (kind === 'flight' ? prices.flight : prices.hotel) === null,
           },
         ])),
-    { label: 'Rename trip', onPress: swap('rename') },
     { label: 'Edit trip', onPress: then(() => router.push(`/trip/${trip.id}/edit`)) },
     {
       label: trip.status === 'active' ? 'Pause tracking' : 'Resume tracking',
@@ -383,27 +368,38 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
       />
     </View>
   ) : null;
-  const schedule = (id: string) => (
-    <Pressable
-      ref={focus(id)}
-      testID={id}
-      accessibilityRole="button"
-      accessibilityLabel={`${paused ? 'Paused, ' : ''}${checked}, price checks`}
-      onPress={() => openSheet('schedule', id)}
-      style={styles.schedule}
-    >
-      <Clock size={16} color={c.muted} />
-      <T size={by(13.8, 15.4, 15.4, 15.4)} weight={600} c="muted" style={styles.shrink}>
-        {`${paused ? 'Paused · ' : ''}${checked}`}
-      </T>
-      <ChevronDown size={16} color={c.muted} />
-    </Pressable>
+  /** When the last check was, and a way to ask for another. */
+  const schedule = (
+    <View style={[styles.schedule, phone ? null : styles.right]}>
+      <View style={[styles.inline, styles.shrink, { gap: 8 }]}>
+        <Clock size={16} color={c.muted} />
+        <T testID="last-checked" size={by(13.8, 15.4, 15.4, 15.4)} weight={600} c="muted" style={styles.shrink}>
+          {`${paused ? 'Paused · ' : ''}${checked}`}
+        </T>
+      </View>
+      {tracking === 'over' ? null : (
+        <Pressable
+          testID="refresh-prices"
+          accessibilityRole="button"
+          accessibilityLabel={busy.refresh ? 'Checking…' : 'Refresh prices'}
+          accessibilityState={{ disabled: busy.refresh, busy: busy.refresh }}
+          disabled={busy.refresh}
+          onPress={props.onRefresh}
+          style={styles.refresh}
+        >
+          <RefreshCw size={16} color={c.ink} />
+          <T size={by(13.8, 15.4, 15.4, 15.4)} weight={700}>
+            {busy.refresh ? 'Checking…' : 'Refresh'}
+          </T>
+        </Pressable>
+      )}
+    </View>
   );
 
   const notices = [
     trip.status === 'error' || trip.status === 'expired' ? (
       <Notice key="stopped">
-        {TRACKING_STOPPED[tracking] ?? 'The last check didn’t start. We’ll check again in the morning.'}
+        {tracking === 'over' ? TRIP_OVER : 'The last check didn’t start. We’ll check again in the morning.'}
       </Notice>
     ) : null,
     fareFailed ? (
@@ -549,7 +545,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
           </View>
           <View style={[styles.inline, styles.shrink, { gap: 8 }]}>
             {phone ? null : nearby}
-            {tracked && !phone ? schedule('open-schedule') : null}
+            {tracked && !phone ? schedule : null}
             <Pressable
               ref={focus('open-more')}
               testID="open-more"
@@ -583,7 +579,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
               </View>
             </View>
             {phone && tracked ? (
-              <View style={[styles.foot, { borderTopColor: c.soft }]}>{schedule('open-schedule-foot')}</View>
+              <View style={[styles.foot, { borderTopColor: c.soft }]}>{schedule}</View>
             ) : null}
           </>
         )}
@@ -657,31 +653,6 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
             onSave={props.onSaveAlert}
             onClose={closeSheet}
           />
-        ) : null}
-        {sheet?.name === 'schedule' ? (
-          <>
-            <Note>{`${trip.name} · ${dates}`}</Note>
-            <Pair
-              size={16}
-              label="Last checked"
-              value={trip.last_refreshed ? formatDateTime(trip.last_refreshed) : 'Not yet'}
-            />
-            <Rule />
-            <Note>
-              {TRACKING_STOPPED[tracking] ?? 'We check every morning.'}
-            </Note>
-            {tracking === 'over' ? null : (
-              <Save
-                testID="refresh-prices"
-                label={busy.refresh ? 'Checking…' : 'Refresh prices'}
-                disabled={busy.refresh}
-                onPress={props.onRefresh}
-              />
-            )}
-          </>
-        ) : null}
-        {sheet?.name === 'rename' ? (
-          <RenameSheet name={trip.name} saving={actions.rename.isPending} onSave={(name) => actions.rename.mutate(name)} />
         ) : null}
         {sheet?.name === 'delete' ? (
           <>
@@ -771,13 +742,14 @@ const styles = StyleSheet.create({
   when: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 4, marginTop: 2 },
   schedule: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 10,
+    columnGap: 6,
     flexShrink: 1,
   },
+  right: { justifyContent: 'flex-end' },
+  refresh: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 10 },
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 22 },
   columns: { flexDirection: 'row', alignItems: 'flex-start' },
   notices: { gap: 8, marginBottom: 16 },

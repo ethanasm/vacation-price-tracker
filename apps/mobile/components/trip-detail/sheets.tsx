@@ -14,15 +14,11 @@ import { BottomSheet } from '@/components/aurora/bottom-sheet';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { type AlertPrefs, alertDraft, alertEditProblem, alertFieldLabel, alertPrefs, parseAlertPrice } from '@/lib/alert-line';
 import type { TripDetail } from '@/lib/api/client';
-import { type BudgetLine, EXTRAS_NOTE } from '@/lib/bought';
-import { formatMoney } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
-import { formatPrice, quote } from '@/lib/trip-board';
-import { Pair, Rule } from './itinerary';
 import { PressRow } from './press-row';
 import { T } from './text';
 
-export type SheetName = 'more' | 'alert' | 'schedule' | 'rename' | 'delete';
+export type SheetName = 'more' | 'alert' | 'delete';
 
 /** A bottom sheet on a phone, a small dialog on anything wider. */
 export function Sheet({
@@ -278,115 +274,6 @@ export function AlertSheet({
   );
 }
 
-export interface BillLine {
-  label: string;
-  amount: number | null;
-}
-
-/** What the tracked price adds up from, and apart from it, the costs the traveler added. */
-export function BillSheet({
-  about,
-  lines,
-  paid,
-  paidNote,
-  total,
-  cents = false,
-  follows,
-  extras,
-  estimate,
-}: {
-  about: string;
-  lines: BillLine[];
-  paid: BudgetLine[];
-  /** What paying changed. */
-  paidNote: string;
-  total: number | null;
-  /** Show the prices to the cent: one nearly equals the alert. */
-  cents?: boolean;
-  follows: string;
-  extras: BillLine[];
-  estimate: number | null;
-}): React.JSX.Element {
-  const c = useTheme().tokens.color;
-  return (
-    <View>
-      <Note>{about}</Note>
-      <View style={styles.lines}>
-        {lines.map(({ label, amount }) => (
-          <Pair key={label} size={16.8} label={label} value={amount === null ? 'No price' : quote(amount, cents)} />
-        ))}
-      </View>
-      {lines.length > 0 ? (
-        <>
-          <Rule />
-          <Pair sum size={19} testID="bill-total" label="Tracked price" value={total === null ? 'No total' : quote(total, cents)} />
-          <T size={14.6} line={1.45} c="muted">
-            {follows}
-          </T>
-        </>
-      ) : null}
-      {extras.length > 0 || paid.length > 0 ? (
-        <View style={[styles.extras, { backgroundColor: c.surfaceAlt }]}>
-          {paid.map(({ label, amount }) => (
-            <Pair key={label} size={16.8} label={label} value={amount} />
-          ))}
-          {paid.length > 0 ? (
-            <T size={14.6} line={1.45} c="muted">
-              {paidNote}
-            </T>
-          ) : null}
-          {extras.map(({ label, amount }) => (
-            <Pair key={label} size={16.8} label={label} value={formatPrice(amount)} />
-          ))}
-          {estimate !== null ? (
-            <>
-              <Rule />
-              <Pair size={16.8} label="Estimated total" value={formatMoney(estimate)} />
-            </>
-          ) : null}
-          {extras.length > 0 ? (
-            <T size={14.6} line={1.45} c="muted">
-              {EXTRAS_NOTE}
-            </T>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-export function RenameSheet({
-  name,
-  saving,
-  onSave,
-}: {
-  name: string;
-  saving: boolean;
-  onSave: (name: string) => void;
-}): React.JSX.Element {
-  const { tokens } = useTheme();
-  const c = tokens.color;
-  const [text, setText] = React.useState(name);
-  const ready = !saving && text.trim() !== '';
-  const submit = () => ready && onSave(text.trim());
-  return (
-    <View>
-      <T size={16}>Trip name</T>
-      <TextInput
-        testID="rename-input"
-        accessibilityLabel="Trip name"
-        value={text}
-        maxLength={100}
-        onChangeText={setText}
-        onSubmitEditing={submit}
-        returnKeyType="done"
-        style={[styles.text, { borderColor: c.muted, color: c.ink, fontFamily: tokens.font[500] }]}
-      />
-      <Save label="Save name" testID="rename-save" disabled={!ready} onPress={submit} />
-    </View>
-  );
-}
-
 export { Note };
 
 const styles = StyleSheet.create({
@@ -435,7 +322,4 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   input: { flex: 1, minWidth: 0, minHeight: 48, padding: 0 },
-  text: { minHeight: 48, marginTop: 8, marginBottom: 20, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8, fontSize: 18 },
-  lines: { gap: 10 },
-  extras: { marginTop: 24, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 11, gap: 8 },
 });

@@ -3,9 +3,9 @@
 import {
   ArrowLeft,
   Calendar,
-  ChevronDown,
   Clock,
   Ellipsis,
+  RefreshCw,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -53,7 +53,7 @@ import {
   priceMove,
   quote,
   recentPoints,
-  TRACKING_STOPPED,
+  TRIP_OVER,
   trackingOf,
   typicalOf,
   watchedSide,
@@ -69,7 +69,6 @@ import {
   AlertSheet,
   type MenuEntry,
   MenuSheet,
-  RenameSheet,
   Sheet,
   type SheetName,
 } from "./sheets";
@@ -85,8 +84,6 @@ const ALERT_COVERS = {
 const SHEET_TITLES: Record<SheetName, string> = {
   more: "Trip actions",
   alert: "Edit price alert",
-  schedule: "Price checks",
-  rename: "Rename trip",
   delete: "Delete this trip?",
 };
 
@@ -170,7 +167,6 @@ export interface TripBoardProps {
   onSaveAlert: (prefs: AlertPrefs) => Promise<boolean>;
   onRefresh: () => void;
   onTracking: (on: boolean) => void;
-  onRename: (name: string) => Promise<boolean>;
   onDelete: () => void;
   /** Booking is open over the page. */
   dialogOpen: boolean;
@@ -284,20 +280,26 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
   const checked = trip.last_refreshed
     ? `Checked ${formatDateTime(trip.last_refreshed).replace(", ", " at ")}`
     : "Not checked yet";
-  const schedule = (id: string) => (
-    <button
-      type="button"
-      id={id}
-      className={styles.schedule}
-      onClick={() => openSheet("schedule", id)}
-    >
-      <Clock size={16} aria-hidden="true" />
+  /** When the last check was, and a way to ask for another. */
+  const schedule = (
+    <div className={styles.schedule}>
       <span>
+        <Clock size={16} aria-hidden="true" />
         {paused && "Paused · "}
         {checked}
       </span>
-      <ChevronDown size={16} aria-hidden="true" />
-    </button>
+      {tracking !== "over" && (
+        <button
+          type="button"
+          aria-label={busy.refresh ? undefined : "Refresh prices"}
+          aria-disabled={busy.refresh || undefined}
+          onClick={() => !busy.refresh && props.onRefresh()}
+        >
+          <RefreshCw size={16} aria-hidden="true" />
+          {busy.refresh ? "Checking…" : "Refresh"}
+        </button>
+      )}
+    </div>
   );
 
   /** Under the dates on a phone, beside the name on anything wider. */
@@ -334,9 +336,6 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
     ...(tracked && !props.instead
       ? [{ label: "Edit price alert", onPress: swap("alert") }]
       : []),
-    ...(tracked
-      ? [{ label: "Check schedule & refresh", onPress: swap("schedule") }]
-      : []),
     ...(props.instead
       ? []
       : openSides.flatMap((kind) => [
@@ -348,7 +347,6 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               (kind === "flight" ? prices.flight : prices.hotel) === null,
           },
         ])),
-    { label: "Rename trip", onPress: swap("rename") },
     {
       label: "Edit trip",
       onPress: then(() => router.push(`/trips/${trip.id}/edit`)),
@@ -422,7 +420,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
           </div>
           <div className={styles.actions}>
             {nearby("nearbyBeside")}
-            {tracked && schedule("open-schedule")}
+            {tracked && schedule}
             <button
               type="button"
               id="open-more"
@@ -446,8 +444,9 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
             <div className={styles.notices}>
               {(trip.status === "error" || trip.status === "expired") && (
                 <p className={styles.notice}>
-                  {TRACKING_STOPPED[tracking] ??
-                    "The last check didn't start. We'll check again in the morning."}
+                  {tracking === "over"
+                    ? TRIP_OVER
+                    : "The last check didn't start. We'll check again in the morning."}
                 </p>
               )}
               {failed && (
@@ -544,7 +543,7 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               )}
               {tracked && (
                 <div className={styles.foot}>
-                  {schedule("open-schedule-foot")}
+                  {schedule}
                 </div>
               )}
             </div>
@@ -623,46 +622,6 @@ export function TripBoard(props: Readonly<TripBoardProps>) {
               }
               onSave={props.onSaveAlert}
               onClose={closeSheet}
-            />
-          )}
-          {sheet.name === "schedule" && (
-            <>
-              <p>
-                {trip.name} · {dateSpan(trip.depart_date, trip.return_date)}
-              </p>
-              <div className={styles.pair}>
-                <span>Last checked</span>
-                <b>
-                  {trip.last_refreshed
-                    ? formatDateTime(trip.last_refreshed)
-                    : "Not yet"}
-                </b>
-              </div>
-              <hr />
-              <p>
-                {TRACKING_STOPPED[tracking] ?? "We check every morning."}
-              </p>
-              {tracking !== "over" && (
-                <button
-                  type="button"
-                  className={styles.save}
-                  disabled={busy.refresh}
-                  onClick={props.onRefresh}
-                >
-                  {busy.refresh ? "Checking…" : "Refresh prices"}
-                </button>
-              )}
-            </>
-          )}
-          {sheet.name === "rename" && (
-            <RenameSheet
-              name={trip.name}
-              onSave={async (name) => {
-                if (await props.onRename(name))
-                  setSheet((current) =>
-                    current?.name === "rename" ? null : current,
-                  );
-              }}
             />
           )}
           {sheet.name === "delete" && (

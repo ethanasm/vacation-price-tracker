@@ -516,27 +516,6 @@ describe("the redesigned trip page", () => {
       await act(async () => press(entry, screen.getByRole("dialog")));
     };
 
-    it("renames the trip", async () => {
-      await menu("Rename trip");
-      fireEvent.change(screen.getByLabelText("Trip name"), { target: { value: " Bavaria " } });
-      calls.update.mockResolvedValue({});
-      await act(async () => press("Save name"));
-      expect(calls.update).toHaveBeenCalledWith("t1", { name: "Bavaria" });
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bavaria");
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-
-    it("keeps the name being typed when it can't be saved", async () => {
-      await menu("Rename trip");
-      calls.update.mockRejectedValue(new ApiError(422, "No", "That name is taken"));
-      await act(async () => press("Save name"));
-      expect(toast.error).toHaveBeenCalledWith("That name is taken");
-      expect(screen.getByLabelText("Trip name")).toBeInTheDocument();
-      calls.update.mockRejectedValue(new Error("offline"));
-      await act(async () => press("Save name"));
-      expect(toast.error).toHaveBeenLastCalledWith("Couldn't save that. Try again");
-    });
-
     it("pauses, and resumes a paused trip", async () => {
       calls.updateStatus.mockResolvedValue({ data: { ...detail().trip, status: "paused" } });
       await menu("Pause tracking");
@@ -551,12 +530,11 @@ describe("the redesigned trip page", () => {
       expect(calls.delete).toHaveBeenCalledWith("t1");
     });
 
-    it("leads to editing and to the price checks", async () => {
+    it("leads to editing, and has no second way to rename or refresh", async () => {
       await menu("Edit trip");
       expect(mockPush).toHaveBeenCalledWith("/trips/t1/edit");
       press("Trip actions");
-      press("Check schedule & refresh", screen.getByRole("dialog"));
-      expect(screen.getByRole("dialog")).toHaveTextContent("Price checks");
+      expect(screen.getByRole("dialog")).not.toHaveTextContent(/rename|refresh|schedule/i);
     });
   });
 
@@ -689,10 +667,19 @@ describe("the redesigned trip page", () => {
     expect(screen.queryByTestId("compare-picker")).not.toBeInTheDocument();
   });
 
-  it("opens the price checks from the line that says when the last one was", async () => {
+  it("refreshes from beside the time of the last check, once at a time", async () => {
     await open();
-    fireEvent.click(screen.getAllByRole("button", { name: /^Checked/ })[0]);
-    expect(screen.getByRole("dialog", { name: "Price checks" })).toBeInTheDocument();
+    expect(screen.getByTestId("trip-board")).toHaveTextContent(/Checked Jul 15 at [\d:]+ [AP]M/);
+    let answer = (_: unknown) => {};
+    calls.refresh.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    calls.getRefreshStatus.mockResolvedValue({ status: "completed" });
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Refresh prices" })[0]));
+    expect(calls.refresh).toHaveBeenCalledWith("t1");
+    const busy = screen.getAllByRole("button", { name: "Checking…" })[0];
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(busy);
+    expect(calls.refresh).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ refresh_group_id: "g" }));
   });
 
   it("opens the chat from the band and from the phone's bar", async () => {
@@ -776,9 +763,8 @@ describe("the redesigned trip page", () => {
     await open(detail({ status: "expired" }));
     expect(screen.getByTestId("price-board")).toHaveTextContent(/^Ended/);
     expect(screen.getByTestId("price-board")).toHaveTextContent("Alert ended");
-    fireEvent.click(screen.getAllByRole("button", { name: /^Checked/ })[0]);
-    expect(screen.getByRole("dialog")).toHaveTextContent("dates have passed");
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Refresh prices" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("trip-board")).toHaveTextContent("dates have passed");
+    expect(screen.queryByRole("button", { name: "Refresh prices" })).not.toBeInTheDocument();
   });
 
   it.each([

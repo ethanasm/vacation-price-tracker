@@ -605,7 +605,7 @@ describe("the trips list", () => {
 
   it("closes each of a trip's sheets without changing it", async () => {
     await open(listed());
-    for (const entry of [/Price alerts/, /Price breakdown/, /Rename trip/, /Delete trip/]) {
+    for (const entry of [/Price alerts/, /Delete trip/]) {
       await menu(entry);
       await press("Close", sheet());
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -704,41 +704,12 @@ describe("the trips list", () => {
     expect(toast.success).toHaveBeenLastCalledWith("Tracking Lisbon");
   });
 
-  it.each([
-    ["near its trip alert", "trip", "3166.75", "active", "Flights$1,324.74Hotel$1,842.50", "$3,167.24"],
-    ["near its flight alert", "flight", "1324.75", "active", "Flights$1,324.74Hotel$1,842.50", "$3,167.24"],
-    ["near its hotel alert", "hotel", "1842.49", "active", "Flights$1,324.74Hotel$1,842.50", "$3,167.24"],
-    ["far from its alert", "trip", "3000", "active", "Flights$1,325Hotel$1,843", "$3,167"],
-    ["near its alert while paused", "trip", "3166.75", "paused", "Flights$1,325Hotel$1,843", "$3,167"],
-  ])("breaks a price %s down as the trip page does", async (_, side, target, status, lines, total) => {
-    const alert = { threshold_type: `${side}_total`, threshold_value: target, notify_without_threshold: false };
-    await open(listed({ current_flight_price: "1324.74", current_hotel_price: "1842.50", total_price: "3167.24", alert, status }));
-    await menu(/Price breakdown/);
-    expect(sheet()).toHaveTextContent(lines);
-    expect(within(sheet()).getByText(total)).toBeInTheDocument();
-  });
-
-  it("gives no total while a tracked price is missing", async () => {
-    await open(listed({ current_flight_price: null, total_price: "500" }));
-    await menu(/Price breakdown/);
-    expect(sheet()).toHaveTextContent("FlightsNo priceHotel$500");
-    expect(sheet()).toHaveTextContent("No total");
-  });
-
-  it("renames, deletes, breaks down the price and compares nearby dates", async () => {
-    const legs = [{ origin: "SFO", destination: "LIS", depart_date: GO }, { origin: "LIS", destination: "SFO", depart_date: BACK }];
-    await open(listed({ legs, purchases: [{ kind: "flight", price: "900", bought_on: TODAY }], receipt: { tracked_total: "500", estimated_total: "1480", extra_costs: [{ id: "e", label: "Train", amount: "80" }], next_check_at: null } }));
-    await menu(/Price breakdown/);
-    expect(sheet()).toHaveTextContent("Train$80");
+  it("leads to editing, and deletes", async () => {
+    await open(listed());
+    await menu(/Edit trip/);
+    expect(mockRouter.push).toHaveBeenCalledWith("/trips/t1/edit");
+    expect(sheet()).not.toHaveTextContent(/Rename|breakdown/);
     await press("Close", sheet());
-    await menu(/Rename trip/);
-    fireEvent.change(within(sheet()).getByRole("textbox"), { target: { value: "Porto" } });
-    trips.update.mockRejectedValueOnce(problem(409, "Taken"));
-    await press(/Save/, sheet());
-    expect(toast.error).toHaveBeenCalled();
-    trips.update.mockResolvedValueOnce({});
-    await press(/Save/, sheet());
-    expect(trips.update).toHaveBeenLastCalledWith("t1", { name: "Porto" });
     await menu(/Delete trip/);
     await press("Cancel", sheet());
     await menu(/Delete trip/);

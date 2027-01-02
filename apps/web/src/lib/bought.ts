@@ -134,16 +134,3 @@ export function remainingAlert(
         : "Trip";
   return `${side} under ${formatMoney(price)}`;
 }
-
-/** Under the breakdown's paid lines: what paying changed. */
-export function paymentsNote(trip: AlertTrip, allBought: boolean): string {
-  if (allBought) return "Everything is bought, so price checks have stopped.";
-  const budget = budgetOf(trip);
-  return [
-    budget !== null &&
-      `Payments count toward your ${formatMoney(budget)} budget.`,
-    "Only unbought items get price checks.",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}

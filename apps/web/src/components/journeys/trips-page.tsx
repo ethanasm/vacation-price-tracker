@@ -21,28 +21,22 @@ import compare from "@/components/compare/compare.module.css";
 import { localToday } from "@/components/compare/search-sheet";
 import { problemText } from "@/components/compare/use-comparison";
 import { BoardPage } from "@/components/trip-detail/board-page";
-import {
-  type BillLine,
-  BillSheet,
-  RenameSheet,
-  Sheet,
-} from "@/components/trip-detail/sheets";
+import { Sheet } from "@/components/trip-detail/sheets";
 import shared from "@/components/trip-detail/trip-detail.module.css";
 import { useAuth } from "@/context/AuthContext";
 import { useFeatures } from "@/context/FeaturesContext";
 import { useSSE } from "@/hooks/use-sse";
-import { alertPrices } from "@/lib/alert-line";
 import { ApiError, api, type TripInsight, type TripResponse } from "@/lib/api";
-import { paymentsNote, remainingAlert } from "@/lib/bought";
+import { remainingAlert } from "@/lib/bought";
 import { type Comparison, offersNearby } from "@/lib/compare";
 import { refreshErrorCopy } from "@/lib/limits";
 import { isStarted, pauseProblem, type TripDraft } from "@/lib/new-trip";
 import { PINPOINTS_URL, previewOf, stillWaiting } from "@/lib/pinpoints";
 import { useWaitingRoute } from "@/lib/pinpoints-store";
 import type { Plan } from "@/lib/plan";
-import { formatMoney, nothingLeftToTrack } from "@/lib/purchases";
+import { formatMoney } from "@/lib/purchases";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
-import { alertFollows, centsShown, trackingOf } from "@/lib/trip-board";
+import { trackingOf } from "@/lib/trip-board";
 import { savedForm } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import {
@@ -63,7 +57,7 @@ const RELOAD_MS = 1_500;
 const menuId = (tripId: string) => `trip-menu-${tripId}`;
 
 type Open =
-  | { kind: "menu" | "alerts" | "bill" | "rename" | "delete"; trip: TripResponse }
+  | { kind: "menu" | "alerts" | "delete"; trip: TripResponse }
   | { kind: "full"; trip: TripResponse; why: string }
   | null;
 
@@ -73,8 +67,6 @@ interface Loaded {
   comparison: Comparison | null;
 }
 
-const number = (value: string | null | undefined) =>
-  value == null ? null : Number(value);
 
 /** The trips list: what each costs, how it moved, and when it is checked next. */
 export function TripsPage() {
@@ -236,16 +228,6 @@ export function TripsPage() {
       await api.trips.delete(trip.id);
       setOpen(null);
       toast.success("Trip deleted");
-      await load();
-    } catch (error) {
-      toast.error(problemText(error));
-    }
-  };
-  const rename = async (trip: TripResponse, name: string) => {
-    try {
-      await api.trips.update(trip.id, { name });
-      setOpen(null);
-      toast.success("Trip renamed");
       await load();
     } catch (error) {
       toast.error(problemText(error));
@@ -432,6 +414,7 @@ export function TripsPage() {
               void refresh(open.trip);
             }}
             onNearby={() => router.push(`/trips/${open.trip.id}/nearby`)}
+            onEdit={() => router.push(`/trips/${open.trip.id}/edit`)}
           />
         </Sheet>
       )}
@@ -445,27 +428,6 @@ export function TripsPage() {
           }}
           onClose={() => setOpen(null)}
         />
-      )}
-      {open?.kind === "bill" && (
-        <Sheet
-          title="Price breakdown"
-          opener={menuId(open.trip.id)}
-          onClose={() => setOpen(null)}
-        >
-          <Bill trip={open.trip} />
-        </Sheet>
-      )}
-      {open?.kind === "rename" && (
-        <Sheet
-          title="Rename trip"
-          opener={menuId(open.trip.id)}
-          onClose={() => setOpen(null)}
-        >
-          <RenameSheet
-            name={open.trip.name}
-            onSave={(name) => rename(open.trip, name)}
-          />
-        </Sheet>
       )}
       {open?.kind === "delete" && (
         <Sheet
@@ -610,14 +572,16 @@ function Menu({
   onTrack,
   onRefresh,
   onNearby,
+  onEdit,
 }: Readonly<{
   trip: TripResponse;
   view: TripRowView;
   nearby: boolean;
-  onOpen: (kind: "alerts" | "bill" | "rename" | "delete") => void;
+  onOpen: (kind: "alerts" | "delete") => void;
   onTrack: (on: boolean) => void;
   onRefresh: () => void;
   onNearby: () => void;
+  onEdit: () => void;
 }>) {
   const paused = trip.status === "paused";
   const live = !view.done && trip.status !== "expired";
@@ -674,52 +638,8 @@ function Menu({
           onPress={onNearby}
         />
       )}
-      {!view.missing && (
-        <MenuRow label="Price breakdown" onPress={() => onOpen("bill")} />
-      )}
-      <MenuRow label="Rename trip" onPress={() => onOpen("rename")} />
+      <MenuRow label="Edit trip" onPress={onEdit} />
       <MenuRow label="Delete trip" danger onPress={() => onOpen("delete")} />
     </>
-  );
-}
-
-function Bill({ trip }: Readonly<{ trip: TripResponse }>) {
-  const purchases = trip.purchases ?? [];
-  const bought = (kind: string) => purchases.some((each) => each.kind === kind);
-  const sides = {
-    trackFlights: trip.track_flights && !bought("flight"),
-    trackHotels: trip.track_hotels && !bought("hotel"),
-  };
-  const prices = {
-    flight: sides.trackFlights ? number(trip.current_flight_price) : null,
-    hotel: sides.trackHotels ? number(trip.current_hotel_price) : null,
-    total: number(trip.receipt?.tracked_total) ?? number(trip.total_price),
-  };
-  const lines: BillLine[] = [
-    ...(sides.trackFlights ? [{ label: "Flights", amount: prices.flight }] : []),
-    ...(sides.trackHotels ? [{ label: "Hotel", amount: prices.hotel }] : []),
-  ];
-  const all = nothingLeftToTrack(trip);
-  const held = alertPrices(prices, sides);
-  const tracking = trackingOf(trip.status);
-  const cents = centsShown(trip.alert, held, tracking, sides);
-  return (
-    <BillSheet
-      about={`${trip.name} · ${tripDays(trip)}`}
-      lines={lines}
-      paid={purchases.map(({ kind, price }) => ({
-        label: kind === "flight" ? "Flights · Paid" : "Hotel · Paid",
-        amount: formatMoney(price),
-      }))}
-      paidNote={paymentsNote(trip, all)}
-      total={all ? null : held.total}
-      cents={cents.total || cents.flight || cents.hotel}
-      follows={alertFollows(trip.alert, held, tracking)}
-      extras={(trip.receipt?.extra_costs ?? []).map(({ label, amount }) => ({
-        label,
-        amount: Number(amount),
-      }))}
-      estimate={number(trip.receipt?.estimated_total)}
-    />
   );
 }
