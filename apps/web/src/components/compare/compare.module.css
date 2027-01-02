@@ -397,8 +397,14 @@ button.border {
 
 .calendarBody {
   display: none;
-  margin: 15px -4px 0;
-  padding: 4px;
+  margin-top: 15px;
+  padding: 4px 0;
+}
+
+/* Seven prices don't fit a narrow phone, so the days scroll sideways by themselves. */
+.scroller {
+  margin: 2px -6px 9px;
+  padding: 6px;
   overflow-x: auto;
 }
 
@@ -433,7 +439,6 @@ button.border {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
   min-width: max(332px, 20.75rem);
-  margin: 8px 0 15px;
   text-align: center;
 }
 
@@ -456,6 +461,8 @@ button.border {
   gap: 4px;
   min-width: 0;
   min-height: 56px;
+  /* Clear of the tabs at the bottom of a phone when the keyboard gets here. */
+  scroll-margin-bottom: 96px;
   padding: 6px 0;
   border: 0;
   border-radius: 9px;
@@ -833,9 +840,12 @@ p.refused {
     margin-top: 0;
   }
 
+  .scroller {
+    margin: 10px -6px 14px;
+  }
+
   .grid {
     gap: 6px;
-    margin: 16px 0 20px;
   }
 
   .out {
