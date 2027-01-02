@@ -233,6 +233,11 @@ the web's: change both. Its three gradients are in `gradients.tsx`, the one file
 style audit lets draw any. iOS drops a modal shown while another fades out, so wait
 `MODAL_CLOSE_MS` between two.
 
+Buying a side and a booked hotel's cancellation deadline are `purchase-sheet.tsx`,
+`purchase-fields.tsx` and `bought-group.tsx` there, with words in `lib/bought.ts`,
+`lib/purchases.ts` and `lib/cancellation.ts`, copies of the web's. Only the app has
+`lib/cutoff-time.ts`: it reads a time typed on a number pad and finds a time zone by city.
+
 ## Maestro E2E flows
 
 E2E flows live under `e2e/flows/` (added by P4). Maestro selects elements by
