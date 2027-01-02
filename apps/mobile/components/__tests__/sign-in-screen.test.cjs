@@ -86,6 +86,19 @@ it('goes straight into the app, with no question', async () => {
   assert.equal(auth.user.id, 'u1');
 });
 
+it('shows the new screen when nobody has said which after six seconds', async (t) => {
+  TestRenderer.act(() => screen.unmount());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  globalThis.fetch = () => new Promise(() => {});
+  const host = (id) => screen.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id)[0];
+  await TestRenderer.act(async () => {
+    screen = TestRenderer.create(h(ThemeProvider, null, h(AuthProvider, null, h(SignInScreen))));
+  });
+  assert.ok(host('welcome-wait'));
+  await TestRenderer.act(async () => t.mock.timers.tick(6_000));
+  assert.ok(host('welcome'));
+});
+
 it('says why a sign-in was refused, and keeps the buttons', async () => {
   answers['/v1/auth/apple/mobile-token'] = [403, { detail: 'access_denied' }];
   await press('sign-in-apple-button');

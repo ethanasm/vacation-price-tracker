@@ -363,7 +363,8 @@ function DeleteAccountCard(): React.JSX.Element {
 
 export default function SettingsRoute(): React.JSX.Element {
   const { journeysV2, ready } = useFeatures();
-  if (!ready) return <PageWait title="Settings" />;
+  const me = useQueryClient().getQueryData<CurrentUser>(['me']);
+  if (!ready) return <PageWait title="Settings" locked={me?.locked === true} />;
   if (!journeysV2) return <OldSettingsScreen />;
   return (
     <SettingsScreen

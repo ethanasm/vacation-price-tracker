@@ -187,6 +187,13 @@ describe("HomePage (sign-in)", () => {
       await waitFor(() => expect(shown()).toBeInTheDocument());
     });
 
+    it("holds the plain page back for an address only the browser can read", () => {
+      const page = <HomePage options={{ apple: true, journeysV2: true }} held />;
+      expect(renderToString(page)).not.toContain("check your prices on a schedule");
+      render(page);
+      expect(shown()).toBeInTheDocument();
+    });
+
     it("has the first answer in the page itself", () => {
       expect(renderToString(<HomePage options={{ apple: true, journeysV2: true }} />)).toContain("check your prices on a schedule");
       expect(mockOptions).not.toHaveBeenCalled();

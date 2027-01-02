@@ -19,6 +19,36 @@ import { SampleBoard } from './sample-board';
 const BOARD_MAX = 560;
 const SPLIT = 1000;
 
+function Brand(): React.JSX.Element {
+  return (
+    <View style={styles.brand}>
+      <AppIcon size={30} />
+      <T size={16.2} weight={800} c="signInk" maxFontSizeMultiplier={1.35} style={styles.shrink}>
+        Vacation Price Tracker
+      </T>
+    </View>
+  );
+}
+
+/** Until it is known which sign-in screen the server has: only what both say. */
+export function WelcomeWait(): React.JSX.Element {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  return (
+    <View
+      testID="welcome-wait"
+      style={{
+        flex: 1,
+        backgroundColor: useTheme().tokens.color.sign,
+        paddingTop: insets.top + 12,
+        paddingHorizontal: width >= 700 ? 40 : 16,
+      }}
+    >
+      <Brand />
+    </View>
+  );
+}
+
 /** The sign-in screen of Release 1. Web twin: components/landing/welcome.tsx. */
 export function WelcomeScreen(): React.JSX.Element {
   const { tokens } = useTheme();
@@ -147,12 +177,7 @@ export function WelcomeScreen(): React.JSX.Element {
             paddingRight: insets.right + pad,
           }}
         >
-          <View style={styles.brand}>
-            <AppIcon size={30} />
-            <T size={16.2} weight={800} c="signInk" maxFontSizeMultiplier={1.35} style={styles.shrink}>
-              Vacation Price Tracker
-            </T>
-          </View>
+          <Brand />
           <View style={styles.middle}>{body}</View>
         </KeyboardScrollView>
       </View>

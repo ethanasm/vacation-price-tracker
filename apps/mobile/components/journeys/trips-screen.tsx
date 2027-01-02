@@ -9,6 +9,7 @@ import { MODAL_CLOSE_MS, type FocusTarget, useFocusTargets } from '@/components/
 import { type BillLine, BillSheet, MenuItem, Note, RenameSheet, Save, Sheet } from '@/components/trip-detail/sheets';
 import { T } from '@/components/trip-detail/text';
 import { useBoardLayout } from '@/components/trip-detail/use-board-layout';
+import { useTripsList } from './use-trips-list';
 import { useFeatures } from '@/components/use-features';
 import { alertPrices } from '@/lib/alert-line';
 import type { TripSummary } from '@/lib/api/client';
@@ -86,7 +87,7 @@ export function TripsHome(): React.JSX.Element {
   const enabled = !isLoading && user !== null;
   const userId = user?.id;
 
-  const query = useQuery({ queryKey: ['trips', 'list'], queryFn: () => api.listTrips({ limit: 50 }), enabled });
+  const query = useTripsList();
   const trips = query.data ?? [];
   // None of these holds up the list, nor hides it when it fails.
   const draft = useQuery({ queryKey: ['draft'], queryFn: () => api.drafts.current(), enabled }).data ?? null;

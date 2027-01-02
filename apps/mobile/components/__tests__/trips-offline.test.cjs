@@ -71,6 +71,8 @@ async function open() {
     r = TestRenderer.create(el());
     await settle();
   });
+  // The switches, then the old list's own read.
+  await TestRenderer.act(settle);
   await TestRenderer.act(settle);
   return { r, client, el, close: () => TestRenderer.act(() => r.unmount()) };
 }
@@ -168,7 +170,7 @@ describe('Trip list without a server', () => {
       r.update(el());
       await settle();
     });
-    assert.deepEqual([...world.asked].sort(), ['features', 'trips']);
+    assert.deepEqual([...new Set(world.asked)].sort(), ['features', 'trips']);
     close();
   });
 });

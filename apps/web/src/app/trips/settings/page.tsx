@@ -19,13 +19,13 @@ import { usePlan } from "../../../hooks/use-plan";
 import { LegalLinks } from "../../../components/legal-links";
 import { AI_SHARING } from "../../../lib/ai-sharing";
 import { api } from "../../../lib/api";
-import SettingsLoading from "./loading";
+import { PageWait } from "../../../components/trip-detail/page-wait";
 import { AdminUsersCard } from "../../../components/admin-users-card";
 
 export default function SettingsPage() {
   const { journeysV2, ready } = useFeatures();
   const { plan, failed, reload } = usePlan();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
 
   // Back from Stripe's billing page: what changed there shows at once, instead of up to two hours later.
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function SettingsPage() {
     void refreshUser();
   };
   const shared = { plan, planFailed: failed, reloadPlan: reload, onWithdrawn };
-  if (!ready) return <SettingsLoading />;
+  if (!ready) return <PageWait title="Settings" locked={user?.locked} />;
   return journeysV2 ? <NewSettingsPage {...shared} /> : <OldSettingsPage {...shared} />;
 }
 

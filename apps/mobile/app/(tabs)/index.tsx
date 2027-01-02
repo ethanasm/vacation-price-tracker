@@ -22,6 +22,7 @@ import { useAuth } from '@/lib/auth';
 import { useLargeText } from '@/lib/layout/text-size';
 import { TripsHome } from '@/components/journeys/trips-screen';
 import { PageWait } from '@/components/journeys/page-wait';
+import { useTripsList } from '@/components/journeys/use-trips-list';
 import { useFeatures } from '@/components/use-features';
 
 /** Grey placeholder card shown while the trip list loads. */
@@ -74,22 +75,11 @@ function EmptyPanel({
   );
 }
 
-function useTripsQuery() {
-  const api = useApiClient();
-  const { user, isLoading } = useAuth();
-  return useQuery({
-    queryKey: ['trips'],
-    queryFn: () => api.listTrips(),
-    // Asked before the saved sign-in has loaded, the server refuses.
-    enabled: !isLoading && user !== null,
-  });
-}
-
 /** Release 1's list (`journeys_v2`), or this one. Neither until the server says which. */
 export default function TripsScreen(): React.JSX.Element {
   const { ready, journeysV2 } = useFeatures();
   // Read while that is asked, so the list doesn't wait for both in turn.
-  useTripsQuery();
+  useTripsList(!ready);
   if (!ready) return <PageWait title="Trips" home />;
   return journeysV2 ? <TripsHome /> : <TripsList />;
 }
@@ -102,7 +92,13 @@ function TripsList(): React.JSX.Element {
   const api = useApiClient();
   const { multiCityTrips, compareWeeks } = useFeatures();
   const queryClient = useQueryClient();
-  const query = useTripsQuery();
+  const { user, isLoading: signInLoading } = useAuth();
+  const query = useQuery({
+    queryKey: ['trips'],
+    queryFn: () => api.listTrips(),
+    // Asked before the saved sign-in has loaded, the server refuses.
+    enabled: !signInLoading && user !== null,
+  });
 
   const focused = React.useRef(false);
   useFocusEffect(

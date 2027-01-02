@@ -106,14 +106,23 @@ function HowItWorks() {
   );
 }
 
-export default function HomePage({ options: asked = null }: Readonly<{ options?: SignInOptions | null }>) {
+export default function HomePage({
+  options: asked = null,
+  held = false,
+}: Readonly<{
+  options?: SignInOptions | null;
+  /** The address says more than the server can read, so nothing is drawn before the effects have. */
+  held?: boolean;
+}>) {
   const options = useSignInOptions(asked);
   const apple = options?.apple === true;
   const journeysV2 = options?.journeysV2 === true;
   const [failed, setFailed] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const waiting = useWaitingRoute();
+  const [holding, setHolding] = useState(held);
   useEffect(noteArrival, []);
+  useEffect(() => setHolding(false), []);
   useEffect(() => {
     if (journeysV2) noteRoute();
   }, [journeysV2]);
@@ -130,7 +139,7 @@ export default function HomePage({ options: asked = null }: Readonly<{ options?:
   }, []);
 
   if (deleted) return <AccountDeleted onDone={() => setDeleted(false)} />;
-  if (!options) return <WelcomeWait />;
+  if (!options || holding) return <WelcomeWait />;
   if (journeysV2 && waiting) return <PinpointsWelcome waiting={waiting} apple={apple} failed={failed} />;
   if (journeysV2) return <Welcome apple={apple} failed={failed} />;
   return (

@@ -7,6 +7,6 @@ import { useFeatures } from '@/components/use-features';
 
 export default function ReviewPricesScreen(): React.JSX.Element {
   const { ready, journeysV2 } = useFeatures();
-  if (!ready) return <PageWait />;
+  if (!ready) return <PageWait title="Review prices" />;
   return journeysV2 ? <ReviewScreen /> : <Redirect href="/" />;
 }

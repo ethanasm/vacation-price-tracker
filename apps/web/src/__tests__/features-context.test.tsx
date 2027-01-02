@@ -71,6 +71,24 @@ describe("FeaturesProvider", () => {
     }
   });
 
+  it("asks who is signed in when that is still unknown", async () => {
+    const refreshUser = jest.fn().mockResolvedValue(false);
+    mockUseAuth.mockReturnValue({ isAuthenticated: false, refreshUser });
+    let refresh: () => Promise<void> = async () => {};
+    function Grab() {
+      refresh = useFeatures().refresh;
+      return <Probe />;
+    }
+    render(
+      <FeaturesProvider>
+        <Grab />
+      </FeaturesProvider>,
+    );
+    await act(async () => refresh());
+    expect(refreshUser).toHaveBeenCalledTimes(1);
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
   it("does not fetch while signed out", () => {
     mockUseAuth.mockReturnValue({ isAuthenticated: false });
     render(

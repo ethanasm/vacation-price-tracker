@@ -49,7 +49,7 @@ const FeaturesContext = createContext<FeaturesContextType>(OFF);
 
 /** The server flags that decide which screens show. Fetched once per sign-in, and again after a failed read. */
 export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, refreshUser } = useAuth();
   const [multiCityTrips, setMultiCityTrips] = useState(false);
   const [tripDetailV2, setTripDetailV2] = useState(false);
   const [cancellationReminders, setCancellationReminders] = useState(false);
@@ -59,6 +59,11 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
   const [failures, setFailures] = useState(0);
 
   const refresh = useCallback(async () => {
+    // Nobody is known to ask for yet. Once the account is, the effect below asks.
+    if (!isAuthenticated) {
+      await refreshUser();
+      return;
+    }
     try {
       const features = await api.features.get();
       setMultiCityTrips(features.multi_city_trips);
@@ -71,7 +76,7 @@ export function FeaturesProvider({ children }: Readonly<{ children: ReactNode }>
     } catch {
       setFailures((count) => count + 1);
     }
-  }, []);
+  }, [isAuthenticated, refreshUser]);
 
   useEffect(() => {
     if (isAuthenticated) void refresh();

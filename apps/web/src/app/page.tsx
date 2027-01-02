@@ -1,4 +1,5 @@
 import type { SignInOptions } from "../hooks/use-sign-in-options";
+import { ROUTE_FIELDS } from "../lib/arrival";
 import HomePage from "./home-page";
 
 // Asked on every visit: a saved answer would show the old page once after a switch changes.
@@ -20,6 +21,9 @@ async function signInOptions(): Promise<SignInOptions | null> {
   }
 }
 
-export default async function Page() {
-  return <HomePage options={await signInOptions()} />;
+export default async function Page({ searchParams }: Readonly<{ searchParams: Promise<Record<string, unknown>> }>) {
+  const query = await searchParams;
+  // Only the browser can read a Pinpoints route or end a deletion. The plain page would flash by first.
+  const held = "deleted" in query || ROUTE_FIELDS.some((field) => field in query);
+  return <HomePage options={await signInOptions()} held={held} />;
 }
