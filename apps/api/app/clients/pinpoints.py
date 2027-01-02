@@ -34,17 +34,17 @@ def tell_ended(email_hash: str, revoked_at: int, access_until: int | None = None
 
 
 async def _send(body: dict[str, str | int]) -> None:
-    status = None
+    status, still_runs = None, "access_until" in body
     for wait in TRIES_AFTER:
         await asyncio.sleep(wait)
         status = await _post(body)
         if status == 200:
-            logger.info("Told Pinpoints that a plan ended early", extra={"event": "bundle.revoked.sent"})
+            logger.info("Told Pinpoints that a plan ended early", extra={"event": "bundle.revoked.sent", "still_runs": still_runs})
             return
         if status is not None and status < 500 and status not in (408, 429):
             break
     # Never the hash: it stands for an address.
-    logger.warning("Pinpoints was not told that a plan ended early", extra={"event": "bundle.revoked.failed", "status": status})
+    logger.warning("Pinpoints was not told that a plan ended early", extra={"event": "bundle.revoked.failed", "status": status, "still_runs": still_runs})
 
 
 async def _post(body: dict[str, str | int]) -> int | None:

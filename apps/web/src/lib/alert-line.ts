@@ -97,8 +97,8 @@ export function alertGap(
   const gap = Math.round(Math.abs(price - value));
   const reached = price <= value;
   if (gap === 0) {
-    // Within half a dollar above isn't at it: no alert goes out yet.
-    const near = reached ? "at" : "just above";
+    // Within half a dollar. The price shows whole dollars, so say which side it is on.
+    const near = price === value ? "at" : reached ? "just below" : "just above";
     return { text: startUpper(`${words.lead}${near} ${target}`), reached };
   }
   return { text: `${words.lead}${formatPrice(gap)} ${reached ? "below" : "above"} ${target}`, reached };

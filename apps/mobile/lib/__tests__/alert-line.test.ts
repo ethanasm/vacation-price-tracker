@@ -33,6 +33,7 @@ test("the gap compares the watched price with the alert", () => {
   same(alertGap(total("14000"), PRICES, { named: true }), { text: "$758 above your $14,000 alert", reached: false });
   same(alertGap(total("14758"), PRICES), { text: "At your alert", reached: true });
   same(alertGap(total("14757.75"), PRICES, { named: true }), { text: "Just above your $14,757.75 alert", reached: false });
+  same(alertGap(total("14758.25"), PRICES, { named: true }), { text: "Just below your $14,758.25 alert", reached: true });
   same(alertGap({ threshold_type: "flight_total", threshold_value: "899.75" }, PRICES), { text: "Flights just above your alert", reached: false });
   same(alertListLine(total("185.25"), { ...PRICES, total: null }), { text: "Alert below $185.25", reached: false });
   same(alertGap({ threshold_type: "flight_total", threshold_value: "900" }, PRICES), {

@@ -242,7 +242,7 @@ app-wide limits still count it. It returns 204 and clears the auth cookies.
   in the background with a few tries (`clients/pinpoints.py`); Pinpoints' daily question finds what is lost, and what
   changes by a setting (`AUTH_BLOCKED_EMAILS`). With two plans, the
   one left may end sooner than Pinpoints knows: the message then has that end (`access_until`), and Pinpoints must only
-  ever move its own end earlier by it. Never log the hash.
+  ever move its own end earlier by it (its server has to read that field before the secrets are set). Never log the hash.
 - A web sign-in that Google or Apple can't finish goes to `/?error=google` or
   `/?error=apple`, never to a JSON error. A wrong state, a used code and Google's own
   refusal are warnings (`auth.google.state_invalid`, `.code_rejected`, `.refused`);

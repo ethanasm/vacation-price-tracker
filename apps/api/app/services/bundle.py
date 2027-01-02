@@ -24,7 +24,7 @@ from app.core.admission import may_use_app
 from app.core.config import settings
 from app.core.pinpoints import link_on
 from app.models.user import User
-from app.services.accounts import as_utc, load_account
+from app.services.accounts import as_utc, load_account, paid_until, running_subscriptions
 
 logger = logging.getLogger(__name__)
 
@@ -61,13 +61,15 @@ async def entitlement(session: AsyncSession, wanted: str) -> Entitlement:
     user = next((user for user in users if _proved(user, wanted)), None)
     if user is None or not may_use_app(email=user.email, approved=user.approved):
         return nothing
-    account = await load_account(session, user.id)
-    bought = account.subscription
-    if account.state not in ("trial", "subscribed") or bought is None or account.until is None:
+    if (await load_account(session, user.id)).state not in ("trial", "subscribed"):
         return nothing
-    if bought.sandbox and settings.is_production:
+    # The one that ends last counts, whichever of them the account goes by.
+    bought = [row for row in await running_subscriptions(session, user.id) if not (row.sandbox and settings.is_production)]
+    last = max(bought, key=lambda row: paid_until(row, now), default=None)
+    if last is None or paid_until(last, now) <= now:
         return nothing
-    return Entitlement(True, int(account.until.timestamp()), account.until > as_utc(bought.expires_at), checked_at)
+    until = paid_until(last, now)
+    return Entitlement(True, int(until.timestamp()), until > as_utc(last.expires_at), checked_at)
 
 
 async def including(session: AsyncSession, *emails: str | None) -> dict[str, int]:

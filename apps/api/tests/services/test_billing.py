@@ -1648,6 +1648,15 @@ async def test_a_second_running_subscription_still_includes_it(test_session, wir
     assert (await _state(test_session, user), told) == ("subscribed", [])
 
 
+async def test_a_trial_that_outlasts_a_paid_plan_sets_the_end(test_session, wire, told):
+    user = await _payer(test_session, wire, _web(), google_email="me@gmail.com")
+    paid = _bought(kind="normal", ends=NOW + 5 * DAY, unsubscribe_detected_at=NOW)
+    wire.reported[str(user.id)] = {"vpt_monthly": paid}
+    await billing.refresh(test_session, user.id)
+    answer = await bundle.entitlement(test_session, bundle.email_hash("me@gmail.com"))
+    assert (answer.access_until, told) == (int((NOW + 13 * DAY).timestamp()), [])
+
+
 @pytest.mark.parametrize("refund", [False, True])
 async def test_what_still_runs_to_a_sooner_end_is_told_with_it(test_session, wire, told, refund):
     user = await _payer(test_session, wire, _web("sub_1", status="active"), google_email="me@gmail.com")
