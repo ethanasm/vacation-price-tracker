@@ -20,6 +20,7 @@ import {
   type TripTicketOut,
 } from './leg-board';
 import { formatShortDate } from './pair-verdict';
+import { formatMoney } from './typed-price';
 
 /** '$1,820', or a dash when there is no price. */
 export function formatPrice(price: number | string | null): string {
@@ -257,7 +258,7 @@ export function alertStatus(
   const off = Math.round(Math.abs((price ?? 0) - target));
   if (off === 0)
     return lead ? `${lead}at target` : 'At target';
-  return `${lead}${formatPrice(off)} ${gap.reached ? 'below' : 'above'} ${formatPrice(target)} target`;
+  return `${lead}${formatPrice(off)} ${gap.reached ? 'below' : 'above'} ${formatMoney(target)} target`;
 }
 
 /** Under the tracked price in the breakdown: what the alert is doing with it. */

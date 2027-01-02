@@ -4,6 +4,7 @@
  * (apps/mobile/lib/trip-board.ts); keep the two in step.
  */
 import { type AlertPrices, alertGap, type PriceAlert } from "./alert-line";
+import { formatMoney } from "./typed-price";
 import type { ApiHotelOffer as HotelOffer } from "./api";
 import { dayNumber } from "./chart-scale";
 import {
@@ -229,7 +230,7 @@ export function alertStatus(
   const off = Math.round(Math.abs((price ?? 0) - target));
   if (off === 0)
     return lead ? `${lead}at target` : "At target";
-  return `${lead}${formatPrice(off)} ${gap.reached ? "below" : "above"} ${formatPrice(target)} target`;
+  return `${lead}${formatPrice(off)} ${gap.reached ? "below" : "above"} ${formatMoney(target)} target`;
 }
 
 /** Under the tracked price in the breakdown: what the alert is doing with it. */

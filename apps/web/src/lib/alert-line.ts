@@ -3,7 +3,7 @@
  * an edit saves. Mirrored by apps/mobile/lib/alert-line.ts; keep them in step.
  */
 import { formatPrice } from "./format";
-import { readPrice } from "./typed-price";
+import { formatMoney, readPrice } from "./typed-price";
 
 export type AlertType = "trip_total" | "flight_total" | "hotel_total";
 
@@ -30,6 +30,7 @@ export interface AlertPrefs {
 
 /** The highest price the database column holds, rounded down. */
 const MAX_ALERT_PRICE = 99_999_999;
+const TOO_HIGH = "Enter a price up to $99,999,999";
 
 const WATCHED = {
   trip_total: { price: "total", below: "Alert me below", anyDrop: "Alert me on any drop", lead: "", label: "Alert me when the total is below" },
@@ -59,7 +60,7 @@ export function alertSummary(alert: PriceAlert | null | undefined): string {
   if (!alert) return "No price alert";
   const value = alertValue(alert);
   const words = WATCHED[alert.threshold_type];
-  return value === null ? words.anyDrop : `${words.below} ${formatPrice(value)}`;
+  return value === null ? words.anyDrop : `${words.below} ${formatMoney(value)}`;
 }
 
 /** The label of the price field in the editor. */
@@ -88,7 +89,7 @@ export function alertGap(
   const words = WATCHED[alert.threshold_type];
   const price = prices[words.price];
   if (price === null) return null;
-  const target = named ? `your ${formatPrice(value)} alert` : "your alert";
+  const target = named ? `your ${formatMoney(value)} alert` : "your alert";
   const gap = Math.round(Math.abs(price - value));
   const reached = price <= value;
   if (gap === 0) return { text: `${words.lead}${words.lead ? "at" : "At"} ${target}`, reached };
@@ -102,7 +103,7 @@ export function alertListLine(
 ): { text: string; reached: boolean } | null {
   const value = alertValue(alert);
   if (value === null) return null;
-  return alertGap(alert, prices, { named: true }) ?? { text: `Alert below ${formatPrice(value)}`, reached: false };
+  return alertGap(alert, prices, { named: true }) ?? { text: `Alert below ${formatMoney(value)}`, reached: false };
 }
 
 /** A typed alert price ("15,000", "$15000", "185,25"), or null when it isn't one. */
@@ -111,15 +112,21 @@ export function parseAlertPrice(text: string): number | null {
   return value !== null && value > 0 && value <= MAX_ALERT_PRICE ? value : null;
 }
 
+/** What is wrong with the price typed in an alert editor, where a price is needed, or null. */
+export function alertEditProblem(text: string): string | null {
+  if (parseAlertPrice(text) !== null) return null;
+  const value = text.trim() ? readPrice(text) : 0;
+  if (value === null) return "Enter a price like 185.25 or 185,25";
+  return value > MAX_ALERT_PRICE ? TOO_HIGH : "Enter a price above $0";
+}
+
 /**
  * What is wrong with the alert price typed on a trip form, or undefined. Blank and 0 are fine:
  * the alert is then on any drop.
  */
 export function alertPriceProblem(text: string): string | undefined {
   if (!text.trim() || readPrice(text) === 0 || parseAlertPrice(text) !== null) return undefined;
-  return (readPrice(text) ?? 0) > MAX_ALERT_PRICE
-    ? "Enter a price up to $99,999,999"
-    : "Enter a price above $0, or leave it blank";
+  return (readPrice(text) ?? 0) > MAX_ALERT_PRICE ? TOO_HIGH : "Enter a price above $0, or leave it blank";
 }
 
 /**

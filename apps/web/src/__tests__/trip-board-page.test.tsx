@@ -369,6 +369,12 @@ describe("the redesigned trip page", () => {
     fireEvent.change(field, { target: { value: "0" } });
     press("Save alert");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a price above $0");
+    fireEvent.change(field, { target: { value: "100000000" } });
+    press("Save alert");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a price up to $99,999,999");
+    fireEvent.change(field, { target: { value: "1,850,25" } });
+    press("Save alert");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a price like 185.25 or 185,25");
     fireEvent.change(field, { target: { value: "3550" } });
     expect(field).toHaveValue("3550");
     calls.update.mockResolvedValue({ data: detail().trip });

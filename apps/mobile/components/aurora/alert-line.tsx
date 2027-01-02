@@ -5,6 +5,7 @@ import { useTheme } from '@/lib/theme';
 import { useLargeText } from '@/lib/layout/text-size';
 import {
   alertDraft,
+  alertEditProblem,
   alertFieldLabel,
   alertGap,
   alertPrefs,
@@ -67,7 +68,7 @@ export function AlertLine({
   const largeText = useLargeText();
   const c = tokens.color;
   const [draft, setDraft] = React.useState<AlertDraft | null>(null);
-  const [invalid, setInvalid] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const alert = trip.alert ?? null;
   const gap = alertGap(alert, prices);
@@ -76,7 +77,7 @@ export function AlertLine({
 
   const close = () => {
     setDraft(null);
-    setInvalid(false);
+    setProblem(null);
   };
   const save = async (prefs: AlertPrefs) => {
     setSaving(true);
@@ -88,7 +89,7 @@ export function AlertLine({
   if (draft) {
     const submit = () => {
       const price = parseAlertPrice(draft.price);
-      if (price === null) setInvalid(true);
+      if (price === null) setProblem(alertEditProblem(draft.price));
       else void save(alertPrefs(draft, { kind: 'below', price }));
     };
     return (
@@ -100,9 +101,9 @@ export function AlertLine({
           value={draft.price}
           onChangeText={(price) => {
             setDraft({ ...draft, price });
-            setInvalid(false);
+            setProblem(null);
           }}
-          error={invalid ? 'Enter a price above $0' : null}
+          error={problem}
           right={<Button label="Save" onPress={submit} loading={saving} testID="alert-save" />}
         />
         <View style={styles.choices}>

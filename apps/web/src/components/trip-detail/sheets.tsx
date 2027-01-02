@@ -13,6 +13,7 @@ import {
 import {
   type AlertPrefs,
   alertDraft,
+  alertEditProblem,
   alertFieldLabel,
   alertPrefs,
   parseAlertPrice,
@@ -117,7 +118,7 @@ export function AlertSheet({
   const fieldId = useId();
   const errorId = useId();
   const [draft, setDraft] = useState(() => alertDraft(trip));
-  const [invalid, setInvalid] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const open = useRef(true);
   const save = async (prefs: AlertPrefs) => {
@@ -129,7 +130,7 @@ export function AlertSheet({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const price = parseAlertPrice(draft.price);
-    if (price === null) setInvalid(true);
+    if (price === null) setProblem(alertEditProblem(draft.price));
     else void save(alertPrefs(draft, { kind: "below", price }));
   };
   return (
@@ -158,17 +159,17 @@ export function AlertSheet({
           // biome-ignore lint/a11y/noAutofocus: opened by the user's own press on the alert
           autoFocus
           value={draft.price}
-          aria-invalid={invalid}
-          aria-describedby={invalid ? errorId : undefined}
+          aria-invalid={problem !== null}
+          aria-describedby={problem ? errorId : undefined}
           onChange={(event) => {
             setDraft({ ...draft, price: event.target.value });
-            setInvalid(false);
+            setProblem(null);
           }}
         />
       </div>
-      {invalid && (
+      {problem && (
         <p id={errorId} role="alert" className={styles.error}>
-          Enter a price above $0
+          {problem}
         </p>
       )}
       <p>{covers}</p>
@@ -389,7 +390,7 @@ export function HistorySheet({
         {target !== null && (
           <div className={styles.pair}>
             <span>Your target</span>
-            <b>{formatPrice(target)}</b>
+            <b>{formatMoney(target)}</b>
           </div>
         )}
       </div>

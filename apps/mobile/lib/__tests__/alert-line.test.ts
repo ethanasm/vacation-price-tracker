@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   alertDraft,
+  alertEditProblem,
   alertFieldLabel,
   alertGap,
   alertListLine,
@@ -21,6 +22,7 @@ test("the summary names what the alert waits for", () => {
   same(alertSummary(null), "No price alert");
   same(alertSummary(total(null)), "Alert me on any drop");
   same(alertSummary(total("15000.00")), "Alert me below $15,000");
+  same(alertSummary(total("185.25")), "Alert me below $185.25");
   same(alertSummary({ threshold_type: "flight_total", threshold_value: "900" }), "Alert me when flights are below $900");
   same(alertSummary({ threshold_type: "hotel_total" }), "Alert me when the hotel drops");
   same(alertFieldLabel("hotel_total"), "Alert me when the hotel is below");
@@ -115,4 +117,11 @@ test("after a purchase a change is still the trip's budget, so an undo brings it
   const saved = alertPrefs(draft, { kind: "below", price: 2_500 });
   same([saved.threshold_type, saved.threshold_value], ["trip_total", 14_500.1]);
   same(alertPrefs(draft, { kind: "off" }).threshold_value, 15_000);
+});
+
+test("the alert editor says what is wrong with the price", () => {
+  same(["", "0", "0.00"].map(alertEditProblem), Array(3).fill("Enter a price above $0"));
+  same(["99999999", "100000000"].map(alertEditProblem), [null, "Enter a price up to $99,999,999"]);
+  same(["1,850,25", "-5", "abc"].map(alertEditProblem), Array(3).fill("Enter a price like 185.25 or 185,25"));
+  same(alertEditProblem("185,25"), null);
 });

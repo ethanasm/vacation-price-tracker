@@ -4,6 +4,7 @@ import { Bell, Check, ChevronRight, Pencil } from "lucide-react";
 import { type CSSProperties, useId, useState } from "react";
 import type { BudgetLine } from "@/lib/bought";
 import { formatPrice } from "@/lib/format";
+import { formatMoney } from "@/lib/typed-price";
 import {
   chartShape,
   lowestOf,
@@ -95,7 +96,7 @@ function Spark({
             x="7"
             y={shape.targetY < 24 ? shape.targetY + 17 : shape.targetY - 8}
           >
-            Target {formatPrice(target)}
+            Target {formatMoney(target ?? 0)}
           </text>
         </>
       )}

@@ -13,6 +13,7 @@ import {
   type Tracking,
   TRACKING_WORD,
 } from '@/lib/trip-board';
+import { formatMoney } from '@/lib/typed-price';
 import { BoardFill, FlapFill, Wash } from './gradients';
 import { T } from './text';
 import { useBoardLayout } from './use-board-layout';
@@ -156,7 +157,7 @@ function Spark({
                 fontSize={13}
                 fontFamily={tokens.font[600]}
               >
-                {`Target ${formatPrice(target)}`}
+                {`Target ${formatMoney(target ?? 0)}`}
               </SvgText>
             ) : null}
           </>
