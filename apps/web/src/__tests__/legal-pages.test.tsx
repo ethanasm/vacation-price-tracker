@@ -107,6 +107,18 @@ describe("privacy page", () => {
     expect(screen.getByText(/the next check also sends the\s+error message/)).toBeInTheDocument();
   });
 
+  it("covers added costs, trips priced before tracking and the unfinished form", () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent?.replace(/\s+/g, " ");
+    for (const words of [
+      "any costs you add yourself",
+      "You have a day from pricing one to track it, and a week after that to open it again.",
+      "It isn't sent to us until you ask for prices.",
+    ]) {
+      expect(text).toContain(words);
+    }
+  });
+
   it("covers what people in the EU and UK must be told", () => {
     const { container } = render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Why we use it" })).toBeInTheDocument();
