@@ -52,7 +52,7 @@ import { FlightPicker, HotelPicker } from './compare-picker';
 import { MODAL_CLOSE_MS, useFocusTargets } from './focus';
 import { FlightGroups, HotelGroup, Pair, Rule } from './itinerary';
 import { PaidBoard, PriceBoard } from './price-board';
-import { purchaseOpener, type PurchaseRequest, PurchaseSheet, type SideForSale } from './purchase-sheet';
+import { type PurchaseRequest, PurchaseSheet, type SideForSale } from './purchase-sheet';
 import {
   AlertSheet,
   type BillLine,
@@ -206,8 +206,8 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
     if (wasOpen.current && !dialogOpen) returnTo('open-more');
     wasOpen.current = dialogOpen;
   }, [dialogOpen, returnTo]);
-  const closePurchase = () => {
-    if (props.purchase) returnTo(purchaseOpener(props.purchase));
+  const closePurchase = (opener: string) => {
+    returnTo(opener);
     props.onPurchase(null);
   };
   // What buying or undoing changed, said on the page for a while.

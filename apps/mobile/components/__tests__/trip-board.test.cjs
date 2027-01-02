@@ -352,7 +352,7 @@ it('keeps the receipt, the budget and the alert that is left', async () => {
   assert.match(page.text('price-board'), /Already paid \$1,850\.25 Trip budget \$3,600/);
   assert.match(page.text('price-board'), /Flights under \$1,749\.75/);
   assert.match(page.text('bought-hotel'), /Bayerischer Hof .*Bought Jul 14 · \$1,850\.25/);
-  assert.match(page.text('deadline'), /Cancel free until Sep 18, 6:00 PM .*no reminder can reach you/);
+  assert.match(page.text('deadline'), /Cancel free until Sep 18, 2099, 6:00 PM .*no reminder can reach you/);
   await page.tap('purchase-hotel');
   await page.tap('cancellation-deadline');
   assert.deepEqual(calls, [['purchase', { step: 'undo', kind: 'hotel' }], ['purchase', { step: 'deadline' }]]);

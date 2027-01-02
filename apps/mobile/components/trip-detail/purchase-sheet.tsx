@@ -16,12 +16,13 @@ import {
   PURCHASE_MIN_DATE,
   purchaseFor,
   type PurchaseForm,
+  typedPrice,
   undoLine,
   validatePurchaseForm,
 } from '@/lib/purchases';
 import { useTheme } from '@/lib/theme';
 import { trackingOf } from '@/lib/trip-board';
-import { sanitizeDecimal, todayIso } from '@/lib/trip-form';
+import { todayIso } from '@/lib/trip-form';
 import { CutoffFields, DayField, FieldPair, TextField, Toggle } from './purchase-fields';
 import { Quiet, Save, Sheet } from './sheets';
 import { T } from './text';
@@ -70,9 +71,18 @@ const TITLES: Record<Step, string> = {
 };
 
 /** The name of the button that focus goes back to. */
-export function purchaseOpener(request: PurchaseRequest): string {
-  return request.step === 'deadline' || request.step === 'remove' ? DEADLINE_BUTTON_ID : purchaseButtonId(request.kind);
+function openerOf(step: Step, kind: PurchaseKind): string {
+  return step === 'deadline' || step === 'remove' ? DEADLINE_BUTTON_ID : purchaseButtonId(kind);
 }
+
+const kindOf = (request: PurchaseRequest | null): PurchaseKind => (request && 'kind' in request ? request.kind : 'hotel');
+
+/** The purchase, and its deadline, that a form is about. */
+const seenOf = (trip: TripDetail, kind: PurchaseKind) => ({
+  purchase: purchaseFor(trip.purchases, kind),
+  saved: trip.hotel_cancellation ?? null,
+});
+const CHANGED = 'This deadline was changed somewhere else. Check it, then save again.';
 
 interface Problem {
   field: string | null;
@@ -94,8 +104,8 @@ interface PurchaseSheetProps {
   onReload: () => Promise<TripDetail | null>;
   /** Something to say on the page once this has closed. */
   onSay: (message: string) => void;
-  /** Closed, with the kind whose button focus goes back to. */
-  onClose: () => void;
+  /** Closed, with the name of the button that focus goes back to. */
+  onClose: (opener: string) => void;
 }
 
 /**
@@ -110,14 +120,27 @@ export function PurchaseSheet({
   // The last request stays while the sheet fades out. Each new one starts over.
   const [shown, setShown] = React.useState({ request, count: 0 });
   const [step, setStep] = React.useState<Step>(request?.step ?? 'mark');
+  const [kind, setKind] = React.useState(kindOf(request));
   if (request && request !== shown.request) {
     setShown({ request, count: shown.count + 1 });
     setStep(request.step);
+    setKind(kindOf(request));
   }
+  const close = () => props.onClose(openerOf(step, kind));
   return (
-    <Sheet title={TITLES[step]} open={request !== null} wide onClose={props.onClose}>
+    <Sheet title={TITLES[step]} open={request !== null} wide onClose={close}>
       {shown.request ? (
-        <PurchaseBody key={shown.count} request={shown.request} open={request !== null} step={step} onStep={setStep} {...props} />
+        <PurchaseBody
+          key={shown.count}
+          {...props}
+          request={shown.request}
+          open={request !== null}
+          step={step}
+          onStep={setStep}
+          kind={kind}
+          onKind={setKind}
+          onClose={close}
+        />
       ) : null}
     </Sheet>
   );
@@ -131,21 +154,28 @@ function PurchaseBody({
   open,
   step,
   onStep,
+  kind,
+  onKind,
   onReload,
   onSay,
   onClose,
-}: PurchaseSheetProps & {
+}: Omit<PurchaseSheetProps, 'onClose'> & {
   request: PurchaseRequest;
   open: boolean;
   step: Step;
   onStep: (step: Step) => void;
+  kind: PurchaseKind;
+  onKind: (kind: PurchaseKind) => void;
+  onClose: () => void;
 }): React.JSX.Element {
   const c = useTheme().tokens.color;
   const api = useApiClient();
   // As it was when this opened: prices that land meanwhile don't change what is being typed.
   const [forSale] = React.useState(offered);
-  const [kind, setKind] = React.useState<PurchaseKind>('kind' in request ? request.kind : 'hotel');
-  const saved = trip.hotel_cancellation ?? null;
+  // What this form was filled from. The trip can be read again while it is open, and a newer
+  // deadline must be refused by the server and shown, never replaced by what was typed before it.
+  const [seen, setSeen] = React.useState(() => seenOf(trip, kind));
+  const { purchase, saved } = seen;
   const [bought, setBought] = React.useState<Partial<Record<PurchaseKind, PurchaseForm>>>({});
   const [includes, setIncludes] = React.useState(false);
   // The count starts the fields over when another device's deadline replaces this one.
@@ -166,9 +196,10 @@ function PurchaseBody({
   const side = forSale[kind];
   const asked = request.step === 'mark' && request.kind === kind ? request.paid : undefined;
   const form = bought[kind] ?? markPrefill(side?.name, asked ?? side?.price, today);
-  const purchase = purchaseFor(trip.purchases, kind);
 
   const say = (found: Problem) => {
+    // Closed while saving: say it on the page instead.
+    if (!isOpen.current) return onSay(found.message);
     setProblem(found);
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(found.message);
   };
@@ -192,13 +223,15 @@ function PurchaseBody({
     done: string,
     failed: string,
     refused: (err: unknown) => Promise<boolean>,
+    // Buying or undoing changes what the price alert watches. A deadline doesn't.
+    movesAlert = true,
   ) => {
     setProblem(null);
     setBusy(true);
     try {
       await call();
       const fresh = await onReload();
-      onSay([`${done}.`, fresh?.alert_adjustment?.reason].filter(Boolean).join(' '));
+      onSay([`${done}.`, movesAlert && fresh?.alert_adjustment?.reason].filter(Boolean).join(' '));
       close();
     } catch (err) {
       if (!(await refused(err))) say({ field: null, message: refusal(err, failed) });
@@ -244,9 +277,12 @@ function PurchaseBody({
     if (err instanceof ApiError && err.status === 404) return giveUp(err, otherwise);
     if (!isProblem(err, 'cancellation-changed')) return false;
     const fresh = await onReload();
-    setCutoff({ draft: cutoffDraft(fresh?.hotel_cancellation), count: cutoff.count + 1 });
-    onStep('deadline');
-    say({ field: null, message: 'This deadline was changed somewhere else. Check it, then save again.' });
+    // Not read: keep what was typed, and say what the server said.
+    if (!fresh) return false;
+    setSeen(seenOf(fresh, 'hotel'));
+    setCutoff({ draft: cutoffDraft(fresh.hotel_cancellation), count: cutoff.count + 1 });
+    if (isOpen.current) onStep('deadline');
+    say({ field: null, message: CHANGED });
     return true;
   };
 
@@ -259,6 +295,7 @@ function PurchaseBody({
       'Deadline saved',
       DEADLINE_FAILED,
       (err) => startOver(err, DEADLINE_FAILED),
+      false,
     );
   };
 
@@ -269,6 +306,7 @@ function PurchaseBody({
       'Deadline removed',
       REMOVE_FAILED,
       (err) => startOver(err, REMOVE_FAILED),
+      false,
     );
   };
 
@@ -373,7 +411,7 @@ function PurchaseBody({
                 disabled={off}
                 onPress={() => {
                   setProblem(null);
-                  setKind(each);
+                  onKind(each);
                 }}
                 style={[
                   styles.tab,
@@ -406,9 +444,9 @@ function PurchaseBody({
           label="Total paid · USD"
           wrong={wrong('bought-price')}
           value={form.price}
-          maxLength={9}
+          maxLength={10}
           keyboardType="decimal-pad"
-          onChangeText={(price) => change({ price: sanitizeDecimal(price) })}
+          onChangeText={(price) => change({ price: typedPrice(price) })}
         />
         <DayField
           label="Purchase date"

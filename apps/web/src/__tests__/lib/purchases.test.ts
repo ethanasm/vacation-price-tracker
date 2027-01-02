@@ -240,6 +240,16 @@ describe("purchaseBody", () => {
     });
   });
 
+  it.each([
+    ["185,25", "185.25"],
+    ["185,5", "185.5"],
+    ["1,850.25", "1850.25"],
+    ["1,850", "1850"],
+    ["12,345,678", "12345678"],
+  ])("reads %p as %p", (price, sent) => {
+    expect(purchaseBody("hotel", { label: "Eviva", price, purchasedOn: "2026-12-10" }, null).price).toBe(sent);
+  });
+
   it("omits a missing offer key", () => {
     expect(purchaseBody("hotel", { label: "Eviva", price: "538", purchasedOn: "2026-12-10" }, null)).toEqual({
       kind: "hotel",

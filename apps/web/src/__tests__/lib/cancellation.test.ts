@@ -130,6 +130,7 @@ it("a saved deadline reads in the hotel's time", () => {
   same(lines("2027-09-18T12:00:00Z", { reminders: [] }).detail, "Europe/Berlin · No reminders left");
   same(lines("2027-09-15T16:01:00Z").detail, "Europe/Berlin · Sending a reminder");
   reads(lines("2027-09-20T00:00:00Z").headline, /^Free cancellation ended Sep 18, /);
+  reads(lines("2026-12-31T12:00:00Z").headline, /^Cancel free until Sep 18, 2027, 6:00 PM /);
   reads(lines("2027-03-01T12:00:00Z", { time_zone: "Europe/Atlantis" }).headline, /^Cancel free until Sep 1[89], /);
 });
 

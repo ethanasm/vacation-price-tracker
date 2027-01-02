@@ -222,9 +222,18 @@ export function markPrefill(
 // Whole digits, then optionally 1 or 2 decimals: `12.` and `.5` are refused, as on web.
 const PRICE_RE = /^\d+(\.\d{1,2})?$/;
 
-/** The typed price without a dollar sign, thousands separators or spaces, as on web: `$1,488` → `1488`. */
+/**
+ * The typed price without a dollar sign, separators or spaces. "185,25" means 185.25:
+ * some number pads only have a comma.
+ */
 function plainPrice(price: string): string {
-  return price.replace(/[$,\s]/g, '');
+  const typed = price.replace(/[$\s]/g, '');
+  return /^\d+,\d{1,2}$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, '');
+}
+
+/** What a price field keeps of what is typed: digits and both separators, which `plainPrice` reads. */
+export function typedPrice(text: string): string {
+  return text.replace(/[^0-9.,]/g, '');
 }
 
 /** The API's limits, checked before sending so the form can say what's wrong (web's copy). */

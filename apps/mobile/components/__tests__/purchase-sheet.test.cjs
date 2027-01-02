@@ -13,7 +13,7 @@ const TestRenderer = require('react-test-renderer');
 
 const { ThemeProvider } = require('../../lib/theme/index.tsx');
 const { ApiError } = require('../../lib/api/errors.ts');
-const { PurchaseSheet, purchaseOpener } = require('../trip-detail/purchase-sheet.tsx');
+const { PurchaseSheet } = require('../trip-detail/purchase-sheet.tsx');
 
 const year = new Date().getFullYear() + 1;
 const deadline = {
@@ -33,6 +33,7 @@ const SALE = {
 let calls;
 let said;
 let closed;
+let openers;
 let mounted;
 // The sheet's clock would keep the test running.
 afterEach(() => TestRenderer.act(() => { mounted?.unmount(); mounted = null; }));
@@ -40,6 +41,7 @@ beforeEach(() => {
   calls = [];
   said = [];
   closed = 0;
+  openers = [];
   for (const name of ['markBought', 'undoPurchase', 'saveCancellation', 'removeCancellation'])
     api[name] = async (...args) => { calls.push([name, ...args]); };
 });
@@ -49,7 +51,7 @@ async function mount(request, props = {}) {
   const element = (over) =>
     React.createElement(ThemeProvider, null, React.createElement(PurchaseSheet, {
       trip: TRIP, forSale: SALE, deadlines: true, request, onReload: async () => TRIP,
-      onSay: (line) => said.push(line), onClose: () => { closed += 1; }, ...props, ...over,
+      onSay: (line) => said.push(line), onClose: (opener) => { closed += 1; openers.push(opener); }, ...props, ...over,
     }));
   let r;
   await TestRenderer.act(async () => { r = TestRenderer.create(element()); });
@@ -142,7 +144,47 @@ it('undoes a purchase, and starts afresh for the next request', async () => {
   assert.deepEqual(calls[1], ['removeCancellation', 't1', 'p2', 'r1']);
 });
 
-it('names the button that focus returns to', () => {
-  assert.equal(purchaseOpener({ step: 'undo', kind: 'hotel' }), 'purchase-hotel');
-  assert.equal(purchaseOpener({ step: 'remove' }), 'cancellation-deadline');
+it('never saves over a deadline that arrived while the form was open', async () => {
+  const trip = { ...TRIP, purchases: [hotel], hotel_cancellation: deadline };
+  const newer = (revision) => ({ ...trip, hotel_cancellation: { ...deadline, time: '09:00:00', cutoff_at: `${year}-09-18T07:00:00Z`, revision } });
+  const r = await mount({ step: 'deadline' }, { trip, forSale: {}, onReload: async () => newer('r2') });
+  await type(r, 'cutoff-time', '500');
+  await TestRenderer.act(async () => r.again({ trip: newer('r2') }));
+  api.saveCancellation = async (...args) => { calls.push(args); throw refuse(409, 'cancellation-changed', 'Changed'); };
+  await press(r, 'deadline-save');
+  assert.deepEqual([calls[0][2].time, calls[0][2].revision], ['17:00', 'r1']);
+  assert.equal(node(r, 'cutoff-time').props.value, '9:00');
+  await TestRenderer.act(async () => r.again({ trip: newer('r3') }));
+  await press(r, 'deadline-save');
+  assert.equal(calls[1][2].revision, 'r2');
+});
+
+it('says on the page what failed after it was closed', async () => {
+  const request = { step: 'mark', kind: 'hotel' };
+  const r = await mount(request);
+  let fail;
+  api.markBought = () => new Promise((_, reject) => { fail = reject; });
+  await press(r, 'bought-save');
+  await TestRenderer.act(async () => r.again({ request: null }));
+  await TestRenderer.act(async () => { fail(refuse(500, 'oops', 'Try later')); });
+  assert.deepEqual([said, closed], [['Try later'], 0]);
+});
+
+it('tells of the price alert after buying, not after saving a deadline', async () => {
+  const trip = { ...TRIP, purchases: [hotel], hotel_cancellation: deadline, alert_adjustment: { reason: 'Watching flights.' } };
+  const r = await mount({ step: 'deadline' }, { trip, onReload: async () => trip });
+  await press(r, 'deadline-save');
+  await TestRenderer.act(async () => r.again({ request: { step: 'undo', kind: 'hotel' } }));
+  await press(r, 'purchase-confirm');
+  assert.deepEqual(said, ['Deadline saved.', 'Purchase removed. Watching flights.']);
+  assert.deepEqual(openers, ['cancellation-deadline', 'purchase-hotel']);
+});
+
+it('returns focus to the side that was bought, not the one it was opened for', async () => {
+  const r = await mount({ step: 'mark', kind: 'hotel' });
+  await press(r, 'bought-tab-flight');
+  await type(r, 'bought-price', '185,25');
+  await press(r, 'bought-save');
+  assert.equal(calls[0][2].price, '185.25');
+  assert.deepEqual(openers, ['purchase-flight']);
 });

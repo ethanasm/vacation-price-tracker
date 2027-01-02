@@ -83,13 +83,18 @@ export function momentsOf(
   return [...new Set(found)].sort((a, b) => a - b);
 }
 
-/** "Sep 18, 6:00 PM GMT+2": a moment on the clock of `timeZone`, or the reader's own. */
-export function formatMoment(at: number, timeZone?: string): string {
+/**
+ * "Sep 18, 6:00 PM GMT+2": a moment on the clock of `timeZone`, or the reader's own. With the
+ * year when it isn't this one, so a wrong year typed doesn't look right.
+ */
+export function formatMoment(at: number, now: number, timeZone?: string): string {
   const when = new Date(at);
+  const year = (moment: number) => new Date(moment).toLocaleDateString('en-US', { timeZone, year: 'numeric' });
   const day = when.toLocaleDateString('en-US', {
     timeZone,
     month: 'short',
     day: 'numeric',
+    year: year(at) === year(now) ? undefined : 'numeric',
   });
   const clock = when.toLocaleTimeString('en-US', {
     timeZone,
@@ -240,9 +245,9 @@ export function deadlineLines(
   const over = at <= now;
   let when: string;
   try {
-    when = formatMoment(at, saved.time_zone);
+    when = formatMoment(at, now, saved.time_zone);
   } catch {
-    when = formatMoment(at);
+    when = formatMoment(at, now);
   }
   const next = saved.reminders
     .filter((each) => each.status === 'pending')
@@ -253,7 +258,7 @@ export function deadlineLines(
   if (!saved.remind) reminders = 'Reminders off';
   else if (!over && next !== undefined)
     reminders =
-      next <= now ? 'Sending a reminder' : `Next reminder ${formatMoment(next)}`;
+      next <= now ? 'Sending a reminder' : `Next reminder ${formatMoment(next, now)}`;
   return {
     headline: `${over ? 'Free cancellation ended' : 'Cancel free until'} ${when}`,
     detail: `${zoneLabel(saved.time_zone)} · ${reminders}`,

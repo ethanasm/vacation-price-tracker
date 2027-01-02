@@ -70,9 +70,12 @@ const SALE = {
 const onClose = jest.fn();
 const onReload = jest.fn();
 
+let arrive: (trip: TripDetail) => void;
+
 function open(request: PurchaseRequest, first = trip(), { forSale = SALE as object, deadlines = true } = {}) {
   function Page() {
     const [current, setCurrent] = useState(first);
+    arrive = (next) => act(() => setCurrent(next));
     return (
       <PurchaseSheet
         trip={current}
@@ -246,6 +249,60 @@ describe("the receipt's cutoff", () => {
     expect(calls.saveCancellation).toHaveBeenLastCalledWith("t1", "p1", expect.objectContaining({ time: "15:00", revision: "r2" }));
   });
 
+  const newer = trip({ purchases: [hotel], hotel_cancellation: { ...deadline, time: "15:00:00", revision: "r2" } });
+
+  it("never saves over a deadline that arrived while the form was open", async () => {
+    open({ step: "deadline" }, booked, { forSale: {} });
+    type("Cutoff time", "12:00");
+    arrive(newer);
+    expect(screen.getByLabelText("Cutoff time")).toHaveValue("12:00");
+    calls.saveCancellation.mockRejectedValueOnce(new ApiError(409, "Changed", "Changed.", "x/cancellation-changed"));
+    onReload.mockResolvedValue(newer);
+    await press("Save deadline");
+    expect(calls.saveCancellation).toHaveBeenLastCalledWith("t1", "p1", expect.objectContaining({ time: "12:00", revision: "r1" }));
+    expect(screen.getByLabelText("Cutoff time")).toHaveValue("15:00");
+    await press("Remove deadline and reminders");
+    arrive(trip({ purchases: [hotel], hotel_cancellation: { ...deadline, revision: "r3" } }));
+    await press("Remove deadline");
+    expect(calls.removeCancellation).toHaveBeenCalledWith("t1", "p1", "r2");
+  });
+
+  it("keeps what was typed when the newer deadline can't be read", async () => {
+    open({ step: "deadline" }, booked, { forSale: {} });
+    type("Cutoff time", "12:00");
+    calls.saveCancellation.mockRejectedValueOnce(new ApiError(409, "Changed", "Changed.", "x/cancellation-changed"));
+    onReload.mockResolvedValue(null);
+    await press("Save deadline");
+    expect(problem()).toBe("Changed.");
+    expect(screen.getByLabelText("Cutoff time")).toHaveValue("12:00");
+  });
+
+  it("still tells the server when the purchase is gone from the page", async () => {
+    open({ step: "deadline" }, booked, { forSale: {} });
+    arrive(trip());
+    calls.saveCancellation.mockRejectedValueOnce(new ApiError(404, "Gone", "That purchase is gone."));
+    await press("Save deadline");
+    expect(toast.error).toHaveBeenCalledWith("That purchase is gone.");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing of the price alert, which a deadline doesn't move", async () => {
+    open({ step: "deadline" }, booked, { forSale: {} });
+    onReload.mockResolvedValue(trip({ purchases: [hotel], alert_adjustment: { reason: "Watching flights under $1." } }));
+    await press("Save deadline");
+    expect(toast.success).toHaveBeenCalledWith("Deadline saved", { description: undefined });
+  });
+
+  it("says on the page what failed after it was closed", async () => {
+    const view = open({ step: "deadline" }, booked, { forSale: {} });
+    let fail: (err: Error) => void = () => {};
+    calls.saveCancellation.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    await press("Save deadline");
+    view.unmount();
+    await act(async () => fail(new ApiError(500, "Oops", "Try later.")));
+    expect(toast.error).toHaveBeenCalledWith("Try later.");
+  });
+
   it("removes a deadline only after asking", async () => {
     open({ step: "deadline" }, booked, { forSale: {} });
     await press("Remove deadline and reminders");
@@ -305,6 +362,15 @@ describe("a bought side on the page", () => {
     expect(block).toHaveTextContent("Cancel free until Sep 18, 6:00 PM GMT+2Europe/Berlin · Next reminder Sep 15");
     await press("Edit deadline & reminders");
     expect(onDeadline).toHaveBeenCalled();
+  });
+
+  it("says free cancellation ended once the cutoff passes on an open page", () => {
+    jest.useFakeTimers({ now: Date.parse(deadline.cutoff_at) - 30_000 });
+    const booked = trip({ purchases: [hotel], hotel_cancellation: deadline });
+    render(<BoughtGroup trip={booked} purchase={hotel} deadlines onUndo={jest.fn()} onDeadline={jest.fn()} />);
+    expect(screen.getByTestId("cancellation-deadline")).toHaveTextContent("Cancel free until Sep 18");
+    act(() => void jest.advanceTimersByTime(60_000));
+    expect(screen.getByTestId("cancellation-deadline")).toHaveTextContent("Free cancellation ended Sep 18");
   });
 
   it("offers a deadline only when one can be saved, and warns when no reminder can arrive", () => {

@@ -7,8 +7,8 @@ import {
   ChevronRight,
   Plane,
 } from "lucide-react";
-import { sideFacts, soldName } from "@/lib/bought";
 import type { Purchase, PurchaseKind, TripDetail } from "@/lib/api";
+import { sideFacts, soldName } from "@/lib/bought";
 import { channelWords, deadlineLines, NO_CHANNEL } from "@/lib/cancellation";
 import { formatShortDate } from "@/lib/format";
 import { BOUGHT_COPY, boughtChip, formatMoney } from "@/lib/purchases";
@@ -16,6 +16,7 @@ import { Group } from "./itinerary";
 import { DEADLINE_BUTTON_ID, purchaseButtonId } from "./purchase-sheet";
 import styles from "./purchases.module.css";
 import shared from "./trip-detail.module.css";
+import { useNow } from "./use-now";
 
 /** Under a side that is still tracked: say it was bought. */
 export function MarkBoughtLink({
@@ -51,13 +52,14 @@ export function BoughtGroup({
   onUndo: () => void;
   onDeadline: () => void;
 }>) {
+  const now = useNow();
   const hotel = purchase.kind === "hotel";
   const legs = hotel ? [] : (trip.legs ?? []);
   const roundTrip = trip.is_round_trip && legs.length <= 2;
   const flights = roundTrip ? "Round-trip flights" : "Flights";
   const title = hotel ? "Hotel" : flights;
   const saved = hotel ? (trip.hotel_cancellation ?? null) : null;
-  const lines = saved && deadlineLines(saved, Date.now());
+  const lines = saved && deadlineLines(saved, now);
   const unreachable =
     saved?.remind &&
     saved.reminders.some((each) => each.status === "pending") &&

@@ -10,7 +10,6 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
-import { sideFacts, soldName } from "@/lib/bought";
 import {
   ApiError,
   api,
@@ -19,6 +18,7 @@ import {
   type PurchaseKind,
   type TripDetail,
 } from "@/lib/api";
+import { sideFacts, soldName } from "@/lib/bought";
 import {
   type CutoffDraft,
   type CutoffField,
@@ -42,8 +42,8 @@ import {
   localIsoDate,
   MARK_FAILED,
   marksLine,
-  type PurchaseDraft,
   PURCHASE_KINDS,
+  type PurchaseDraft,
   purchaseBody,
   purchaseDraft,
   purchaseOf,
@@ -55,6 +55,7 @@ import { trackingOf } from "@/lib/trip-board";
 import styles from "./purchases.module.css";
 import { Sheet } from "./sheets";
 import shared from "./trip-detail.module.css";
+import { useNow } from "./use-now";
 
 /** The button a side is marked and undone with has one id, so focus has somewhere to return to either way. */
 export const purchaseButtonId = (kind: PurchaseKind) => `purchase-${kind}`;
@@ -160,7 +161,7 @@ function CutoffFields({
   wrong: string | null;
   onChange: (draft: CutoffDraft) => void;
 }>) {
-  const now = Date.now();
+  const now = useNow();
   const reading = readCutoff(draft, now, saved);
   const days = cutoffDays(now);
   const reach = channelWords(channels);
@@ -241,10 +242,10 @@ function CutoffFields({
           >
             <option value="">Choose an occurrence</option>
             <option value="first">
-              First · {formatMoment(moments[0], draft.timeZone)}
+              First · {formatMoment(moments[0], now, draft.timeZone)}
             </option>
             <option value="second">
-              Second · {formatMoment(moments[1], draft.timeZone)}
+              Second · {formatMoment(moments[1], now, draft.timeZone)}
             </option>
           </select>
         </Field>
@@ -266,11 +267,11 @@ function CutoffFields({
         )}
         {reading.state === "ready" && (
           <div className={styles.preview}>
-            <b>{formatMoment(reading.at, draft.timeZone)} · Hotel time</b>
+            <b>{formatMoment(reading.at, now, draft.timeZone)} · Hotel time</b>
             {reading.reminders.map(({ hoursBefore, dueAt }) => (
               <div key={hoursBefore} className={shared.pair}>
                 <span>{hoursBefore}h before</span>
-                <b>{formatMoment(dueAt)}</b>
+                <b>{formatMoment(dueAt, now)}</b>
               </div>
             ))}
             {reading.note && <small>{reading.note}</small>}
@@ -280,6 +281,14 @@ function CutoffFields({
     </>
   );
 }
+
+/** The purchase, and its deadline, that a form is about. */
+const seenOf = (trip: TripDetail, kind: PurchaseKind) => ({
+  purchase: purchaseOf(trip.purchases, kind),
+  saved: trip.hotel_cancellation ?? null,
+});
+const CHANGED =
+  "This deadline was changed somewhere else. Check it, then save again.";
 
 const ICONS = { flight: Plane, hotel: BedDouble };
 
@@ -313,7 +322,10 @@ export function PurchaseSheet({
   const [kind, setKind] = useState<PurchaseKind>(
     request.step === "mark" || request.step === "undo" ? request.kind : "hotel",
   );
-  const saved = trip.hotel_cancellation ?? null;
+  // What this form was filled from. The trip can be read again while it is open, and a newer
+  // deadline must be refused by the server and shown, never replaced by what was typed before it.
+  const [seen, setSeen] = useState(() => seenOf(trip, kind));
+  const { purchase, saved } = seen;
   const [bought, setBought] = useState<
     Partial<Record<PurchaseKind, PurchaseDraft>>
   >({});
@@ -346,7 +358,6 @@ export function PurchaseSheet({
       },
       new Date(),
     );
-  const purchase = purchaseOf(trip.purchases, kind);
 
   const change = (next: Partial<PurchaseDraft>) => {
     setProblem(null);
@@ -361,6 +372,11 @@ export function PurchaseSheet({
     setStep(next);
   };
   const close = () => open.current && onClose();
+  /** In the form, or on the page once the form is gone. */
+  const say = (message: string) => {
+    if (open.current) setProblem({ field: null, message });
+    else toast.error(message);
+  };
 
   /** Send it, then show what the server has. `refused` answers whether it dealt with the refusal itself. */
   const send = async (
@@ -368,6 +384,8 @@ export function PurchaseSheet({
     done: string,
     failed: string,
     refused: (err: unknown) => Promise<boolean>,
+    // Buying or undoing changes what the price alert watches. A deadline doesn't.
+    movesAlert = true,
   ) => {
     setProblem(null);
     setBusy(true);
@@ -375,12 +393,12 @@ export function PurchaseSheet({
       await call();
       const fresh = await onReload();
       toast.success(done, {
-        description: fresh?.alert_adjustment?.reason ?? undefined,
+        description:
+          (movesAlert && fresh?.alert_adjustment?.reason) || undefined,
       });
       close();
     } catch (err) {
-      if (!(await refused(err)))
-        setProblem({ field: null, message: refusal(err, failed) });
+      if (!(await refused(err))) say(refusal(err, failed));
     } finally {
       setBusy(false);
     }
@@ -438,13 +456,12 @@ export function PurchaseSheet({
       return giveUp(err, otherwise);
     if (!isType(err, "cancellation-changed")) return false;
     const fresh = await onReload();
-    setCutoff(cutoffDraft(fresh?.hotel_cancellation));
+    // Not read: keep what was typed, and say what the server said.
+    if (!fresh) return false;
+    setSeen(seenOf(fresh, "hotel"));
+    setCutoff(cutoffDraft(fresh.hotel_cancellation));
     setStep("deadline");
-    setProblem({
-      field: null,
-      message:
-        "This deadline was changed somewhere else. Check it, then save again.",
-    });
+    say(CHANGED);
     return true;
   };
 
@@ -460,6 +477,7 @@ export function PurchaseSheet({
       "Deadline saved",
       DEADLINE_FAILED,
       (err) => startOver(err, DEADLINE_FAILED),
+      false,
     );
   };
 
@@ -470,6 +488,7 @@ export function PurchaseSheet({
       "Deadline removed",
       REMOVE_FAILED,
       (err) => startOver(err, REMOVE_FAILED),
+      false,
     );
   };
 

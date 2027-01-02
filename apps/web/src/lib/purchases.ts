@@ -219,9 +219,13 @@ export function purchaseDraft(
   };
 }
 
-/** The typed price without a dollar sign, separators or spaces. */
+/**
+ * The typed price without a dollar sign, separators or spaces. "185,25" means 185.25:
+ * some number pads only have a comma.
+ */
 function plainPrice(price: string): string {
-  return price.replace(/[$,\s]/g, "");
+  const typed = price.replace(/[$\s]/g, "");
+  return /^\d+,\d{1,2}$/.test(typed) ? typed.replace(",", ".") : typed.replace(/,/g, "");
 }
 
 function isRealDay(day: string): boolean {

@@ -36,6 +36,7 @@ import {
   syncTrackingSwitches,
   validatePurchaseForm,
   withPurchaseSlots,
+  typedPrice,
 } from '../purchases';
 
 const purchase = (kind: 'flight' | 'hotel', price: string, extra: Partial<Purchase> = {}): Purchase => ({
@@ -274,6 +275,14 @@ describe('buildPurchaseBody', () => {
       purchased_on: '2026-12-09',
       label: 'Alaska',
     });
+  });
+});
+
+describe('a typed price', () => {
+  it('reads a comma before the cents as the decimal point, and any other as a separator', () => {
+    const sent = (price: string) => buildPurchaseBody('hotel', { label: 'Eviva', price, date: '2026-12-09' }, null).price;
+    assert.deepEqual(['185,25', '185,5', '1,850.25', '1,850'].map(sent), ['185.25', '185.50', '1850.25', '1850.00']);
+    assert.equal(typedPrice('$1,850.25 USD'), '1,850.25');
   });
 });
 

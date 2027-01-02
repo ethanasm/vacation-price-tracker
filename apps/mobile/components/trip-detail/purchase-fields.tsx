@@ -330,7 +330,7 @@ export function CutoffFields({
   const moments =
     reading.state === 'twice' || (reading.state === 'ready' && reading.moments.length > 1) ? reading.moments : null;
 
-  const ready = reading.state === 'ready' ? `${formatMoment(reading.at, draft.timeZone)} · Hotel time` : null;
+  const ready = reading.state === 'ready' ? `${formatMoment(reading.at, now, draft.timeZone)} · Hotel time` : null;
   // Android reads the preview through its live region; iOS has to be told.
   const news = reading.state === 'refused' ? reading.message : ready;
   const said = React.useRef(news);
@@ -380,7 +380,7 @@ export function CutoffFields({
                   ]}
                 >
                   <T size={16} weight={600} c={on ? 'signInk' : 'ink'} style={styles.grow}>
-                    {`${index === 0 ? 'First' : 'Second'} · ${formatMoment(moments[index], draft.timeZone)}`}
+                    {`${index === 0 ? 'First' : 'Second'} · ${formatMoment(moments[index], now, draft.timeZone)}`}
                   </T>
                 </Pressable>
               );
@@ -412,7 +412,7 @@ export function CutoffFields({
               {ready}
             </T>
             {reading.reminders.map(({ hoursBefore, dueAt }) => (
-              <Pair key={hoursBefore} size={15} label={`${hoursBefore}h before`} value={formatMoment(dueAt)} />
+              <Pair key={hoursBefore} size={15} label={`${hoursBefore}h before`} value={formatMoment(dueAt, now)} />
             ))}
             {reading.note ? (
               <T size={14.4} line={1.4} c="muted">
