@@ -5,6 +5,7 @@ import type { LegOption, TripLegDetail, TripTicketOut } from '../leg-board';
 import {
   airportChange,
   alertFollows,
+  noPriceNote,
   alertStatus,
   breakfastLine,
   chartShape,
@@ -197,6 +198,7 @@ describe('alert', () => {
     assert.ok(alertFollows(at('hotel_total', '1'), prices, 'on')?.includes("hotel's"));
     assert.equal(alertFollows(at('hotel_total', '1'), prices, 'paused'), 'Your alert is paused.');
     assert.equal(alertFollows(null, prices, 'on'), 'No alert is set.');
+    assert.deepEqual((['on', 'paused', 'over'] as const).map(noPriceNote), ['Waiting for a price', 'No price yet', 'No price']);
   });
 });
 

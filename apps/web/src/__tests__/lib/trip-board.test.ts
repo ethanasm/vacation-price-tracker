@@ -2,6 +2,7 @@ import type { LegOption, TripLegDetail, TripTicketOut } from "@/lib/leg-board";
 import {
   airportChange,
   alertFollows,
+  noPriceNote,
   alertStatus,
   breakfastLine,
   chartShape,
@@ -165,6 +166,7 @@ describe("alert", () => {
     expect(alertFollows(at("hotel_total", "1"), prices, "on")).toContain("hotel's");
     expect(alertFollows(at("hotel_total", "1"), prices, "paused")).toBe("Your alert is paused.");
     expect(alertFollows(null, prices, "on")).toBe("No alert is set.");
+    expect((["on", "paused", "over"] as const).map(noPriceNote)).toEqual(["Waiting for a price", "No price yet", "No price"]);
   });
 });
 

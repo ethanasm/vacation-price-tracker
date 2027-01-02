@@ -30,6 +30,7 @@ import { formatMoney, orderedPurchases, paidTotal, purchaseFor } from '@/lib/pur
 import { useTheme } from '@/lib/theme';
 import {
   alertFollows,
+  noPriceNote,
   alertStatus,
   cabinName,
   dailyPrices,
@@ -658,7 +659,7 @@ export function TripBoard(props: TripBoardProps): React.JSX.Element {
         {sheet?.name === 'alert' ? (
           <AlertSheet
             trip={trip}
-            now={watched === null ? 'Waiting for a price' : `Currently ${formatPrice(watched)}`}
+            now={watched === null ? noPriceNote(tracking) : `Currently ${formatPrice(watched)}`}
             covers={
               ALERT_COVERS[alertDraft(trip).type]
             }
