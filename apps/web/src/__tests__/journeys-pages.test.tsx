@@ -704,6 +704,17 @@ describe("the trips list", () => {
     expect(toast.success).toHaveBeenLastCalledWith("Tracking Lisbon");
   });
 
+  it.each([
+    ["near the alert", "3166.75", "Flights$1,324.74Hotel$1,842", "$3,166.74"],
+    ["far from it", "3000", "Flights$1,325Hotel$1,842", "$3,167"],
+  ])("breaks a price %s down as the trip page does", async (_, target, lines, total) => {
+    const alert = { threshold_type: "trip_total", threshold_value: target, notify_without_threshold: false };
+    await open(listed({ current_flight_price: "1324.74", current_hotel_price: "1842", total_price: "3166.74", alert }));
+    await menu(/Price breakdown/);
+    expect(sheet()).toHaveTextContent(lines);
+    expect(within(sheet()).getByText(total)).toBeInTheDocument();
+  });
+
   it("renames, deletes, breaks down the price and compares nearby dates", async () => {
     const legs = [{ origin: "SFO", destination: "LIS", depart_date: GO }, { origin: "LIS", destination: "SFO", depart_date: BACK }];
     await open(listed({ legs, purchases: [{ kind: "flight", price: "900", bought_on: TODAY }], receipt: { tracked_total: "500", estimated_total: "1480", extra_costs: [{ id: "e", label: "Train", amount: "80" }], next_check_at: null } }));

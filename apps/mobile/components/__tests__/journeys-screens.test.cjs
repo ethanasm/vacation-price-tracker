@@ -367,6 +367,24 @@ it('shows one highlight behind a whole trip while it is pressed', async () => {
   assert.equal(page.host('press-tint').length, 0);
 });
 
+for (const [where, target, flights, total] of [
+  ['near the alert', '3166.75', /\$1,324\.74/, /\$3,166\.74/],
+  ['far from it', '3000', /\$1,325(?!\.)/, /\$3,167(?!\.)/],
+]) {
+  it(`breaks a price ${where} down as the trip page does`, async () => {
+    draft = null;
+    const alert = { threshold_type: 'trip_total', threshold_value: target, notify_without_threshold: false };
+    api.listTrips = async () => [tracked({ current_flight_price: '1324.74', current_hotel_price: '1842', total_price: '3166.74', alert })];
+    const page = await show(React.createElement(TripsHome));
+    await page.tap('trip-menu-t1');
+    await page.tap('menu-bill');
+    await swap();
+    const bill = page.all().split('Price breakdown').pop();
+    assert.match(bill, flights);
+    assert.match(bill, total);
+  });
+}
+
 it('starts empty, and offers another try when the list cannot be read', async () => {
   draft = null;
   api.listTrips = async () => [];

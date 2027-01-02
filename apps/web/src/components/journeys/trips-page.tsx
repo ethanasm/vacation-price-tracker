@@ -42,7 +42,7 @@ import { useWaitingRoute } from "@/lib/pinpoints-store";
 import type { Plan } from "@/lib/plan";
 import { formatMoney, nothingLeftToTrack } from "@/lib/purchases";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
-import { alertFollows, trackingOf } from "@/lib/trip-board";
+import { alertFollows, centsShown, trackingOf } from "@/lib/trip-board";
 import { savedForm } from "@/lib/trip-form-store";
 import { placeForAirport } from "@/lib/trip-suggestions";
 import {
@@ -700,6 +700,9 @@ function Bill({ trip }: Readonly<{ trip: TripResponse }>) {
     ...(sides.trackHotels ? [{ label: "Hotel", amount: prices.hotel }] : []),
   ];
   const all = nothingLeftToTrack(trip);
+  const held = alertPrices(prices, sides);
+  const tracking = trackingOf(trip.status);
+  const cents = centsShown(trip.alert, held, tracking, sides);
   return (
     <BillSheet
       about={`${trip.name} · ${tripDays(trip)}`}
@@ -710,11 +713,8 @@ function Bill({ trip }: Readonly<{ trip: TripResponse }>) {
       }))}
       paidNote={paymentsNote(trip, all)}
       total={all ? null : prices.total}
-      follows={alertFollows(
-        trip.alert,
-        alertPrices(prices, sides),
-        trackingOf(trip.status),
-      )}
+      cents={cents.total || cents.flight || cents.hotel}
+      follows={alertFollows(trip.alert, held, tracking)}
       extras={(trip.receipt?.extra_costs ?? []).map(({ label, amount }) => ({
         label,
         amount: Number(amount),
