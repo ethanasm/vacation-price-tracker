@@ -233,7 +233,7 @@ export function alertStatus(
   return `${lead}${formatPrice(off)} ${gap.reached ? "below" : "above"} ${formatMoney(target)} target`;
 }
 
-/** What stands in for a price there is none of. One is on its way only while the trip is checked. */
+/** What stands in for a price there is none of. Only a tracked trip is waiting for its next check. */
 export function noPriceNote(tracking: Tracking): string {
   if (tracking === "on") return "Waiting for a price";
   return tracking === "paused" ? "No price yet" : "No price";

@@ -30,7 +30,6 @@ import { formatMoney, orderedPurchases, paidTotal, purchaseFor } from '@/lib/pur
 import { useTheme } from '@/lib/theme';
 import {
   alertFollows,
-  noPriceNote,
   alertStatus,
   cabinName,
   dailyPrices,
@@ -39,6 +38,7 @@ import {
   type DayPrices,
   formatDateTime,
   formatPrice,
+  noPriceNote,
   priceMove,
   recentPoints,
   ticketTitle,

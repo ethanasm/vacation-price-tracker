@@ -110,6 +110,13 @@ export function firstCheckCopy(
       canRetry: false,
     };
   }
+  if (trip.status.toLowerCase() === "expired") {
+    return {
+      title: "No prices",
+      lines: ["This trip's dates have passed, so it isn't checked any more."],
+      canRetry: false,
+    };
+  }
   if (trip.status.toLowerCase() === "paused") {
     return {
       title: "No prices yet",

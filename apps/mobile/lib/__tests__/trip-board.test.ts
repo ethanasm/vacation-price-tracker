@@ -5,7 +5,6 @@ import type { LegOption, TripLegDetail, TripTicketOut } from '../leg-board';
 import {
   airportChange,
   alertFollows,
-  noPriceNote,
   alertStatus,
   breakfastLine,
   chartShape,
@@ -26,6 +25,7 @@ import {
   narrowFlights,
   narrowHotels,
   nearestDot,
+  noPriceNote,
   priceMove,
   recentPoints,
   stopsLine,

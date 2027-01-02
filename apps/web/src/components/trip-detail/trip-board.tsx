@@ -45,11 +45,11 @@ import {
 } from "@/lib/purchases";
 import {
   alertFollows,
-  noPriceNote,
   alertStatus,
   cabinName,
   dateSpan,
   dayBefore,
+  noPriceNote,
   priceMove,
   recentPoints,
   ticketTitle,
