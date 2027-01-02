@@ -677,6 +677,11 @@ and the app call the page Best Week Finder, and Nearby Dates when it starts from
 - After a day the search and its result are emptied, at the next daily check. The row stays 70 days for the count.
 - `comparison.ended` logs how each ended (`finished`, `partial`, `abandoned`), its searches against the
   planned number, and how long it took.
+- **A saved week is checked against its comparison** (`services/compared_trips.py`): what was saved, and for a
+  day after the comparison, what each price check priced. `comparison.mismatch` (error, `alert: urgent`) means a
+  bug showed the traveler something else; `differs` names what. A price that moved, sold-out flights and a trip
+  its owner changed are not mismatches. A price counts only when it is about double or half within an hour for the
+  same fare. `comparison.matched` (info) carries how many times the compared price the new one is.
 
 ## Trips as legs and tickets
 

@@ -400,6 +400,19 @@ async def test_save_snapshot_activity(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_each_saved_check_is_held_against_the_comparison_the_trip_came_from(worker_db, monkeypatch):
+    """Here so that the check can't be dropped unseen: services/compared_trips tests what it does."""
+    compared = []
+
+    async def check_priced(_session, snapshot_id):
+        compared.append(str(snapshot_id))
+
+    monkeypatch.setattr(pc, "check_priced", check_priced)
+    payload = {"trip_id": str(uuid.uuid4()), "flights": [], "hotels": [], "raw_data": {}}
+    assert compared == [await pc.save_snapshot_activity(payload)]
+
+
+@pytest.mark.asyncio
 async def test_save_snapshot_activity_saves_nothing_when_both_sides_were_skipped(monkeypatch):
     """A trip with nothing left to track: no snapshot, so no blank prices either."""
     session = DummySessionWithDedup(None, [], recent_snapshot=None)

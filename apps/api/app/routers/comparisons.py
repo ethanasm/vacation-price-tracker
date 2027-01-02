@@ -25,6 +25,7 @@ from app.schemas.trip import HotelPrefs, TripCreate
 from app.services import comparisons
 from app.services.compare_dates import WindowError
 from app.services.compare_weeks import Week
+from app.services.compared_trips import check_saved
 from app.services.hotel_identity import property_key
 from app.services.leg_boards import label_from_key
 from app.services.nearby_dates import nearby_start
@@ -149,6 +150,7 @@ async def track_week(
             "trip_id": str(trip.id),
         },
     )
+    await check_saved(db, row, week, trip.id)
     return APIResponse(data=TrackedWeek(trip_id=trip.id, created=True))
 
 

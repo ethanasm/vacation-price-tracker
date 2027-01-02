@@ -40,6 +40,7 @@ from app.models.user import User
 from app.schemas.hotel_search import HotelRoom, HotelSearchHotel
 from app.services.accounts import allowance_of, load_account, uncovered_trips
 from app.services.checks_due import kept_for_checks
+from app.services.compared_trips import check_priced
 from app.services.hotel_identity import property_key, readable
 from app.services.hotel_search import hotel_search_key
 from app.services.insights import one_ticket_insights, recorded_hotel_search
@@ -818,13 +819,17 @@ async def save_snapshot_activity(payload: SaveSnapshotInput) -> str | None:
     date. An empty snapshot would blank the trip's numbers.
     """
     try:
-        return await _save_snapshot(payload)
+        snapshot_id = await _save_snapshot(payload)
     except IntegrityError:
         # The rows the snapshot belongs to went away while the check ran.
         async with AsyncSessionLocal() as session:
             if await session.get(Trip, uuid.UUID(payload["trip_id"])) is None:
                 raise trip_gone(payload["trip_id"]) from None
         raise
+    if snapshot_id is not None:
+        async with AsyncSessionLocal() as session:
+            await check_priced(session, uuid.UUID(snapshot_id))
+    return snapshot_id
 
 
 async def _save_snapshot(payload: SaveSnapshotInput) -> str | None:

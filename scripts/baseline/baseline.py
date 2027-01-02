@@ -81,6 +81,19 @@ from worker.schedule_bootstrap import (  # noqa: E402
 async_engine.echo = False
 logging.getLogger().setLevel(logging.ERROR)
 
+
+class Comparisons(logging.Handler):
+    """What was logged about trips saved from a comparison."""
+
+    said: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.said.append(" ".join([record.event, *([record.differs] if hasattr(record, "differs") else [])]))
+
+
+logging.getLogger("app.services.compared_trips").addHandler(Comparisons())
+logging.getLogger("app.services.compared_trips").setLevel(logging.INFO)
+
 provider = Provider()
 seen: dict[str, Any] = {}
 
@@ -603,6 +616,7 @@ async def compared(web: Traveler, phone: Traveler, temporal: Client, old_trip: s
     picks = next(item["picks"] for item in result["weeks"] if item["depart"] == "2027-09-20")
     expect("the trip has the compared flights", [leg["picked_key"] for leg in trip["legs"]] == picks, True)
     expect("the trip's first price is the compared one", prices(trip)["total"], 3550)
+    expect("the trip matches its comparison, without an alert", set(Comparisons.said), {"comparison.matched"})
     near = await phone.call("GET", f"/comparisons/nearby/{trip_id}")
     search = near["search"]
     expect("nearby dates keep the trip", [search["nights"], search["adults"], search["hotel"]["name"] is not None], [8, 2, True])
