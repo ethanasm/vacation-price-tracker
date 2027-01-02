@@ -234,7 +234,12 @@ describe('PriceAlertCard', () => {
     const onChange = mock.fn();
     const r = render(React.createElement(PriceAlertCard, { value, onChange, testIDPrefix: 'trip' }));
     TestRenderer.act(() => byTestId(r, 'trip-alert-price').props.onChangeText('$3,000'));
-    assert.deepEqual(onChange.mock.calls[0].arguments[0], { ...value, price: '3000' });
+    assert.deepEqual(onChange.mock.calls[0].arguments[0], { ...value, price: '3,000' });
+  });
+
+  it('says what is wrong with the price', () => {
+    const r = render(React.createElement(PriceAlertCard, { value, onChange: () => {}, error: 'Enter a price', testIDPrefix: 'trip' }));
+    assert.ok(texts(r).includes('Enter a price'));
   });
 
   it('hides the price and the reason while the alert is off', () => {

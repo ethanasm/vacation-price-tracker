@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '@/lib/theme';
-import { sanitizeDecimal, untrackedAlertNote, type AlertForm, type AlertType } from '@/lib/trip-form';
+import { untrackedAlertNote, type AlertForm, type AlertType } from '@/lib/trip-form';
+import { typedPrice } from '@/lib/typed-price';
 import { AuroraCard } from './aurora-card';
 import { FormField } from './form-field';
 import { SegmentedControl, type SegmentedOption } from './segmented-control';
@@ -20,6 +21,7 @@ export function PriceAlertCard({
   trackFlights,
   trackHotels,
   adjustmentReason,
+  error,
   testIDPrefix,
 }: {
   value: AlertForm;
@@ -29,6 +31,8 @@ export function PriceAlertCard({
   trackHotels: boolean;
   /** Why the alert works differently now a side is bought (API copy, shown verbatim). */
   adjustmentReason?: string | null;
+  /** What is wrong with the price typed. */
+  error?: string;
   testIDPrefix: string;
 }): React.JSX.Element {
   const { tokens } = useTheme();
@@ -58,10 +62,11 @@ export function PriceAlertCard({
             <FormField
               label="Alert me below $ (optional)"
               value={value.price}
-              onChangeText={(text) => onChange({ ...value, price: sanitizeDecimal(text) })}
+              onChangeText={(text) => onChange({ ...value, price: typedPrice(text) })}
               placeholder="Any drop"
               keyboardType="decimal-pad"
-              maxLength={9}
+              maxLength={10}
+              error={error}
               testID={`${testIDPrefix}-alert-price`}
             />
           </View>

@@ -958,6 +958,7 @@ describe("useTripForm alerts", () => {
         s.setEmailEnabled(false);
       })
     ).toMatchObject({ threshold_value: 3000, notify_without_threshold: false, email_enabled: false });
+    expect(prefs((s) => s.setThresholdValue("185,25"))).toMatchObject({ threshold_value: 185.25 });
   });
 });
 

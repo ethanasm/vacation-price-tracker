@@ -81,7 +81,7 @@ describe("NotificationSection", () => {
     expect(screen.getByText("Price Alerts")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Tell me when the price drops" })).toBeChecked();
     expect(screen.getByText("Price to watch")).toBeInTheDocument();
-    expect(screen.getByLabelText("Alert me below (optional)")).toHaveValue(1000);
+    expect(screen.getByLabelText("Alert me below (optional)")).toHaveValue("1000");
     expect(screen.queryByText(/sms/i)).not.toBeInTheDocument();
   });
 

@@ -22,7 +22,6 @@ import {
   calendarStartMonth,
   MONTH_GRID_CELLS,
   parseIsoDate,
-  sanitizeDecimal,
   shiftMonth,
   shortMonthName,
   suggestTripName,
@@ -171,16 +170,6 @@ describe('shiftMonth / monthInRange', () => {
     assert.equal(monthInRange(2026, 8, '2026-08-15', '2026-09-10'), true);
     assert.equal(monthInRange(2026, 6, '2026-08-15', '2026-09-10'), false);
     assert.equal(monthInRange(2026, 9, '2026-08-15', '2026-09-10'), false);
-  });
-});
-
-describe('sanitizeDecimal', () => {
-  it('strips non-numeric characters and extra dots', () => {
-    assert.equal(sanitizeDecimal('800'), '800');
-    assert.equal(sanitizeDecimal('1,250.50'), '1250.50');
-    assert.equal(sanitizeDecimal('12.3.4'), '12.34');
-    assert.equal(sanitizeDecimal('abc'), '');
-    assert.equal(sanitizeDecimal('-42'), '42');
   });
 });
 
@@ -654,6 +643,8 @@ test('alertPayload: any drop, a price, and a price kept while off', () => {
   const on = { enabled: true, type: 'trip_total' as const };
   assert.deepEqual(alertPayload({ ...on, price: '' }), { threshold_type: 'trip_total', threshold_value: 0, notify_without_threshold: true, email_enabled: true });
   assert.deepEqual(alertPayload({ ...on, price: '0' }).notify_without_threshold, true);
+  assert.equal(alertPayload({ ...on, price: '185,25' }).threshold_value, 185.25);
+  assert.equal(alertPayload({ ...on, price: '1,850' }).threshold_value, 1850);
   assert.deepEqual(alertPayload({ enabled: false, type: 'hotel_total', price: '640.5' }), { threshold_type: 'hotel_total', threshold_value: 640.5, notify_without_threshold: false, email_enabled: false });
 });
 
@@ -680,6 +671,21 @@ test('airline text that fits no one airline stops the save, only while flights a
   assert.equal(error({ airlineText: 'united' }), undefined);
   assert.equal(error({ airlineText: ' ' }), undefined);
   assert.equal(error({ airlineText: 'aegean', flightEnabled: false }), undefined);
+});
+
+const FORM: TripFormValues = {
+  name: 'Maui', origin: 'SFO', destination: 'OGG', isRoundTrip: false, departDate: todayIso(), returnDate: '',
+  flightEnabled: true, hotelEnabled: false, hotelCity: '',
+};
+
+test('an alert price that is not a price stops the form, unless the alert is off', () => {
+  const error = (price: string, enabled = true) => {
+    const form = { ...FORM, alert: { enabled, type: 'trip_total' as const, price } };
+    return validateTripFormFields(form, FORM.departDate).alertPrice;
+  };
+  for (const fine of ['', '0', '2500', '185,25', '1,850']) assert.equal(error(fine), undefined, fine);
+  assert.equal(error('1.850,25'), 'Enter a price above $0, or leave it blank');
+  assert.equal(error('12.', false), undefined);
 });
 
 test('a round trip or one-way needs two different airports', () => {

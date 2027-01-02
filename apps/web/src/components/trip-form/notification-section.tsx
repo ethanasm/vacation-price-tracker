@@ -99,12 +99,12 @@ export function NotificationSection({
                   <span className={styles.currencySymbol}>$</span>
                   <Input
                     id={`${id}-price`}
-                    type="number"
+                    // Not type="number": that drops a typed comma, and 185,25 becomes 18525.
+                    inputMode="decimal"
+                    autoComplete="off"
                     placeholder="Any drop"
                     value={thresholdValue}
                     onChange={(e) => onThresholdValueChange(e.target.value)}
-                    min={0}
-                    step={0.01}
                     aria-describedby={`${id}-hint`}
                   />
                 </div>

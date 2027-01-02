@@ -27,6 +27,7 @@ import {
 import type { TripDetail, CabinClass, StopsMode, RoomSelectionMode, ThresholdType } from "../api";
 import { hotelOccupancy, placeForAirport, suggestTripName } from "../trip-suggestions";
 import { boughtSides, syncFormPurchases } from "../purchases";
+import { readPrice } from "../typed-price";
 
 export interface GetPayloadOptions {
   /**
@@ -797,8 +798,8 @@ export function useTripForm(
       trackHotels,
     } = formData;
     // Kept while the alert is off, so turning it back on finds the price again.
-    const alertPrice = Number.parseFloat(notificationPrefs.thresholdValue);
-    const hasAlertPrice = Number.isFinite(alertPrice) && alertPrice > 0;
+    const alertPrice = readPrice(notificationPrefs.thresholdValue) ?? 0;
+    const hasAlertPrice = alertPrice > 0;
     const multiCity = formData.tripType === "multi_city";
     const code = (value: string) => value.trim().toUpperCase();
     const origin = code(formData.originAirport);

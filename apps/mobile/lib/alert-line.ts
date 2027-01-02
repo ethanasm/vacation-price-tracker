@@ -3,6 +3,7 @@
  * an edit saves. Mirrored by apps/web/src/lib/alert-line.ts; keep them in step.
  */
 import { formatUsd } from './theme/tokens';
+import { readPrice } from './typed-price';
 
 export type AlertType = 'trip_total' | 'flight_total' | 'hotel_total';
 
@@ -106,10 +107,8 @@ export function alertListLine(
 
 /** A typed alert price ('15,000', '$15000'), or null when it isn't one. */
 export function parseAlertPrice(text: string): number | null {
-  const plain = text.replace(/[\s,$]/g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(plain)) return null;
-  const value = Number(plain);
-  return value > 0 && value <= MAX_ALERT_PRICE ? value : null;
+  const value = readPrice(text);
+  return value !== null && value > 0 && value <= MAX_ALERT_PRICE ? value : null;
 }
 
 /** What an alert editor holds: the watched side, the price in its field, and how a change is saved. */

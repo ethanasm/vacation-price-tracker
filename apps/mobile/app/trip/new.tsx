@@ -91,7 +91,7 @@ const ADULT_OPTIONS = Array.from({ length: 9 }, (_, i) => ({
 }));
 
 /** Which form card a validation error belongs to, for scroll-to-first-error. */
-type ErrorCard = 'details' | 'flight' | 'hotel';
+type ErrorCard = 'details' | 'flight' | 'hotel' | 'alert';
 const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   name: 'details',
   origin: 'details',
@@ -104,6 +104,7 @@ const ERROR_CARD: Record<keyof TripFormErrors, ErrorCard> = {
   hotelCity: 'hotel',
   hotelCheckIn: 'hotel',
   hotelCheckOut: 'hotel',
+  alertPrice: 'alert',
 };
 
 export default function NewTripScreen(): React.JSX.Element {
@@ -374,6 +375,7 @@ export default function NewTripScreen(): React.JSX.Element {
         hotelCity,
         hotelCheckIn,
         hotelCheckOut,
+        alert,
       },
       today,
     );
@@ -690,13 +692,16 @@ export default function NewTripScreen(): React.JSX.Element {
             </AuroraCard>
           </View>
 
-          <PriceAlertCard
-            value={alert}
-            onChange={setAlert}
-            trackFlights={flightEnabled}
-            trackHotels={hotelEnabled}
-            testIDPrefix="create-trip"
-          />
+          <View onLayout={(e) => { cardYs.current.alert = e.nativeEvent.layout.y; }}>
+            <PriceAlertCard
+              value={alert}
+              onChange={(next) => { setAlert(next); clearError('alertPrice'); }}
+              error={errors.alertPrice}
+              trackFlights={flightEnabled}
+              trackHotels={hotelEnabled}
+              testIDPrefix="create-trip"
+            />
+          </View>
 
           {submitError ? (
             <Text testID="create-trip-error" style={[styles.errorText, { color: c.stop, fontFamily: tokens.font[700], marginBottom: 12 }]}>
