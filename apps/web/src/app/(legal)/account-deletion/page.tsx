@@ -70,7 +70,8 @@ export default function AccountDeletionPage() {
         </li>
         <li>
           <strong>Your trips.</strong> Every trip, with its flight and hotel preferences, price
-          targets, removed offers and purchases you marked as bought.
+          targets, removed offers, purchases you marked as bought, and hotel cancellation deadlines
+          with their reminders.
         </li>
         <li>
           <strong>Price history.</strong> Every price and search result saved for your trips.

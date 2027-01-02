@@ -20,7 +20,7 @@ export const LEGAL_CONTACT_PLACEHOLDER = "privacy@example.com";
 export const LEGAL_GOVERNING_LAW_PLACEHOLDER = "the place where the operator of this service lives";
 
 /** Date the legal pages were last changed. Bump it when their content changes. */
-export const LEGAL_LAST_UPDATED = "2027-01-01";
+export const LEGAL_LAST_UPDATED = "2027-01-02";
 
 export function legalContactEmail(): string {
   return process.env.LEGAL_CONTACT_EMAIL?.trim() || LEGAL_CONTACT_PLACEHOLDER;

@@ -55,7 +55,9 @@ export default function PrivacyPage() {
           travelers, flight preferences (airlines, cabin, stops, which
           fares to include), hotel preferences (city, rooms,
           star rating, room types, views), your price targets, whether a trip is paused, offers you
-          removed, and purchases you mark as bought (price, date and a label).
+          removed, and purchases you mark as bought (price, date
+          and a label). For a booked hotel, also the free cancellation deadline you enter (day, time
+          and time zone) and whether you want reminders of it.
         </li>
         <li>
           <strong>Price history.</strong> The prices and the flight and hotel results we fetched
@@ -202,14 +204,16 @@ export default function PrivacyPage() {
           Apple gives our app on that phone. It does not receive your trips.
         </li>
         <li>
-          <strong>Resend (email).</strong> Sends price alerts to your email address. The email
-          contains your trip names and prices, and an unsubscribe link. If you withdraw from a
+          <strong>Resend (email).</strong> Sends price alerts, and the reminders you ask for, to your
+          email address. The email contains your trip names and prices, or the hotel and its
+          cancellation deadline, and an unsubscribe link. If you withdraw from a
           subscription, Resend also sends the email that confirms it.
         </li>
         <li>
           <strong>Expo, Apple and Google (push notifications).</strong> A push notification goes
           through Expo&apos;s push service and then Apple or Google to reach your phone. They
-          receive your push token and the notification text, which names the trip and its price.
+          receive your push token and the notification text, which names the trip and its price,
+          or the hotel and its cancellation deadline.
           To set this up, the app also sends Expo a random ID made for the app on that phone.
         </li>
         <li>
