@@ -173,6 +173,7 @@ export function DepartureCalendar({
       {folds && !open ? null : (
         <View testID="calendar-body" style={folds ? styles.unfolded : null} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
           <Head
+            live
             icon={Calendar}
             size={folds ? 19.2 : 22.4}
             tile={folds ? 28 : 34}

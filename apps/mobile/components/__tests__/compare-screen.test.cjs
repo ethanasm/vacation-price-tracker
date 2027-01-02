@@ -151,6 +151,7 @@ async function show(tripId = null, [width, height, fontScale = 1] = [390, 844], 
       const [button] = tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === label);
       await TestRenderer.act(async () => void button.props.onPress());
     },
+    find: (test) => tree.root.find((n) => typeof n.type === 'string' && test(n)),
     layout: async (id, across) =>
       TestRenderer.act(async () => void host(id)[0].props.onLayout({ nativeEvent: { layout: { width: across } } })),
   };
@@ -349,6 +350,16 @@ it('says the month it turned to, and shows a picked Saturday whole on a narrow p
   while (page.host(`day-${saturday}`).length === 0) await page.press('Next month');
   assert.match(said.at(-1), /^[A-Z][a-z]+ \d{4}$/);
   await page.tap(`day-${saturday}`);
+  assert.equal(moved.at(-1), 44);
+  const title = page.find((n) => n.props.accessibilityRole === 'header' && n.props.accessibilityLiveRegion === 'polite');
+  assert.equal(title.props.children, said.at(-1));
+  // Scrolled there, the Saturday needs no move. Folded and opened again, the days start from the left.
+  page.host('calendar-days')[0].props.onScroll({ nativeEvent: { contentOffset: { x: 60 } } });
+  await page.layout('calendar-body', 280);
+  assert.equal(moved.at(-1), 60);
+  await page.tap('unfold-calendar');
+  await page.tap('unfold-calendar');
+  await page.layout('calendar-body', 288);
   assert.equal(moved.at(-1), 44);
   RN.AccessibilityInfo.announceForAccessibility = announce;
 });

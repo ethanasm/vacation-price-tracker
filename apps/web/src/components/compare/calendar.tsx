@@ -6,7 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import {
   calendarMonths,
   calendarNote,
@@ -31,6 +31,11 @@ function reveal(day: Element, scroller: Element) {
   else if (left - RING < shown.left)
     scroller.scrollLeft -= shown.left - left + RING;
 }
+
+/** A held key turns one month, or it would flip back and forth between the last two. */
+const once = (event: KeyboardEvent) => {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+};
 
 function Day({
   cell,
@@ -85,30 +90,23 @@ export function DepartureCalendar({
   const month = months[at];
   const arrows = useRef<HTMLSpanElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  /** The arrow that had the focus when it was pressed. */
-  const pressed = useRef<Element | null>(null);
-  // The last month turns its arrow off, and the focus would fall off the page with it.
+  // The last month turns its arrow off, and the focus would fall off the page with it. The month can
+  // also turn by itself, when new prices move the pick. The browser still names the arrow here.
   useLayoutEffect(() => {
-    const was = pressed.current;
-    pressed.current = null;
-    if (was instanceof HTMLButtonElement && was.disabled)
+    const at = document.activeElement;
+    if (arrows.current?.contains(at) && at?.matches(":disabled"))
       arrows.current
-        ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+        .querySelector<HTMLButtonElement>("button:not(:disabled)")
         ?.focus();
-  }, [month?.key]);
+  });
   // The picked day shows whole when the calendar opens, turns or the pick moves.
   useLayoutEffect(() => {
     const day = scroller.current?.querySelector('[aria-pressed="true"]');
     if (day && scroller.current) reveal(day, scroller.current);
   }, [month?.key, selected, open]);
   if (!month) return null;
-  const turn = (step: number) => {
-    const { activeElement } = document;
-    pressed.current = arrows.current?.contains(activeElement)
-      ? activeElement
-      : null;
+  const turn = (step: number) =>
     setTurned({ selected, key: months[at + step].key });
-  };
   return (
     <section
       className={`${styles.calendar} ${open ? styles.open : ""}`}
@@ -138,6 +136,7 @@ export function DepartureCalendar({
                 type="button"
                 aria-label="Previous month"
                 disabled={at === 0}
+                onKeyDown={once}
                 onClick={() => turn(-1)}
               >
                 <ChevronLeft size={19} aria-hidden="true" />
@@ -146,6 +145,7 @@ export function DepartureCalendar({
                 type="button"
                 aria-label="Next month"
                 disabled={at === months.length - 1}
+                onKeyDown={once}
                 onClick={() => turn(1)}
               >
                 <ChevronRight size={19} aria-hidden="true" />
