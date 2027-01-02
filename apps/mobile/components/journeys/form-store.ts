@@ -14,4 +14,5 @@ const phone: TextStorage = {
   remove: (key) => SecureStore.deleteItemAsync(key),
 };
 
-export const formStore = createTripFormStore(Platform.OS === 'web' ? browser : phone);
+export const textStorage = Platform.OS === 'web' ? browser : phone;
+export const formStore = createTripFormStore(textStorage);

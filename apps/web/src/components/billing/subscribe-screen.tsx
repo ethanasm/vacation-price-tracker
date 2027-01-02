@@ -1,24 +1,19 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 import { useBillingPortal } from "../../hooks/use-billing-portal";
-import { usePageRestored } from "../../hooks/use-page-restored";
+import { useCheckAgain, useCheckout } from "../../hooks/use-checkout";
 import { usePlan } from "../../hooks/use-plan";
-import { ApiError, api } from "../../lib/api";
-import { redirectTo } from "../../lib/navigation";
 import { APPLE_SUBSCRIPTIONS_URL, notSold, offer, STRIPE_FIX, type Offer, type Plan } from "../../lib/plan";
-import { expectThanks, forgetThanks } from "../../lib/thanks";
 import { SignBand } from "../shell/sign-band";
 import { Button } from "../ui/button";
 import { Panel } from "../ui/panel";
 
 /** The seller's name on a card statement: Stripe sells for us through Link. */
 const STATEMENT_NAME = "LINK.COM";
-const NOT_CHECKED = "Couldn't check your subscription";
-const IN_A_MINUTE = "Please try again in a minute.";
 
 const taxNote = (currency: Plan["currency"]) =>
   currency === "usd" ? "Prices are in US dollars, plus tax where it applies." : "The price includes VAT.";
@@ -34,12 +29,6 @@ function AppleFix() {
       </Button>
     </>
   );
-}
-
-/** Lets a paid account in. False when it is still locked. */
-async function openIfPaid(refreshUser: () => Promise<boolean>): Promise<boolean> {
-  const { locked } = await api.auth.me();
-  return !locked && (await refreshUser());
 }
 
 /** Never a new subscription: Stripe is still trying to charge for this one. */
@@ -69,31 +58,7 @@ function NotSoldHere({ plan, why }: Readonly<{ plan: Plan; why: string }>) {
 }
 
 function Checkout({ text, currency, onRefused }: Readonly<{ text: Offer; currency: Plan["currency"]; onRefused: () => void }>) {
-  const { user, refreshUser } = useAuth();
-  const [starting, setStarting] = useState(false);
-  usePageRestored(() => setStarting(false));
-
-  const start = async () => {
-    setStarting(true);
-    try {
-      const page = await api.billing.checkout();
-      if (user) expectThanks(user.id);
-      redirectTo(page);
-    } catch (error) {
-      setStarting(false);
-      if (error instanceof ApiError && error.status === 409) {
-        // Paid already, perhaps on an iPhone: open the app instead.
-        const paid = error.type?.endsWith("/already-subscribed");
-        if (paid && (await openIfPaid(refreshUser).catch(() => false))) return;
-        toast.error("You can't subscribe right now", { description: error.detail });
-        if (error.type?.endsWith("/not-sold-here") || error.type?.endsWith("/payment-to-fix")) onRefused();
-        return;
-      }
-      toast.error("The payment page didn't open", {
-        description: "You haven't been charged. Please try again in a minute.",
-      });
-    }
-  };
+  const { starting, start } = useCheckout(onRefused);
 
   return (
     <>
@@ -156,39 +121,9 @@ function LinkButton({ onClick, disabled, children }: Readonly<{ onClick: () => v
 
 /** What a locked account sees instead of the app, with every way out of it. */
 export function SubscribeScreen() {
-  const { user, logout, refreshUser } = useAuth();
+  const { user, logout } = useAuth();
   const { plan, failed, reload } = usePlan();
-  const [checking, setChecking] = useState(false);
-  const owes = plan?.payment_failed;
-  useEffect(() => {
-    // Paying what was owed is not subscribing.
-    if (owes) forgetThanks();
-  }, [owes]);
-
-  const checkAgain = async () => {
-    setChecking(true);
-    try {
-      // A refresh that failed may still have saved what one of the stores said, so look either way.
-      const asked = await api.billing.refresh().then(
-        () => true,
-        () => false,
-      );
-      if (!(await openIfPaid(refreshUser))) {
-        if (!asked) {
-          toast.error(NOT_CHECKED, { description: IN_A_MINUTE });
-        } else if (plan?.payment_failed) {
-          toast.error("The payment hasn't gone through yet");
-        } else {
-          toast.error("No subscription found for this account", {
-            description: "If you subscribed with another sign-in, sign out and use that one.",
-          });
-        }
-      }
-    } catch {
-      toast.error(NOT_CHECKED, { description: IN_A_MINUTE });
-    }
-    setChecking(false);
-  };
+  const { checking, checkAgain } = useCheckAgain(plan);
 
   const signOut = async () => {
     try {

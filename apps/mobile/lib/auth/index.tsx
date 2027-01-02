@@ -43,6 +43,8 @@ export interface AuthContextValue {
   /** Whether this server lets App Review in with a username and password. */
   reviewAvailable: boolean;
   signInForReview: (username: string, password: string) => Promise<void>;
+  /** Whether the sign-in screen shows its redesign. */
+  journeysV2: boolean;
   clearError: () => void;
   signOut: () => Promise<void>;
   /** Signed out, but the phone couldn't erase the saved sign-in. Tried again each time the app opens. */
@@ -62,6 +64,7 @@ const AuthContext = React.createContext<AuthContextValue>({
   signIn: async () => undefined,
   reviewAvailable: false,
   signInForReview: async () => undefined,
+  journeysV2: false,
   clearError: () => undefined,
   signOut: async () => undefined,
   signOutPending: false,
@@ -92,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
   const [error, setError] = React.useState<string | null>(null);
   const [appleAvailable, setAppleAvailable] = React.useState(false);
   const [reviewAvailable, setReviewAvailable] = React.useState(false);
+  const [journeysV2, setJourneysV2] = React.useState(false);
 
   // The session itself; `user` and `token` mirror it for rendering. A refresh
   // compares identity before and after its request, so one that outlasts a
@@ -235,6 +239,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       if (cancelled) return;
       setAppleAvailable(onPhone && options.apple);
       setReviewAvailable(options.review);
+      setJourneysV2(options.journeysV2);
     })();
     return () => {
       cancelled = true;
@@ -378,6 +383,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       appleAvailable,
       signIn,
       reviewAvailable,
+      journeysV2,
       signInForReview,
       clearError,
       signOut,
@@ -395,6 +401,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       appleAvailable,
       signIn,
       reviewAvailable,
+      journeysV2,
       signInForReview,
       clearError,
       signOut,

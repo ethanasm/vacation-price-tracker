@@ -22,6 +22,15 @@ require.cache[AUTH] = {
 // The redesigned form, which the chat never opens, needs secure storage.
 const JOURNEY = path.resolve(__dirname, '../journeys/new-trip-screen.tsx');
 require.cache[JOURNEY] = { id: JOURNEY, filename: JOURNEY, loaded: true, exports: { NewTripScreen: () => null } };
+// The redesigned chat's own pieces need the phone too, and its switch is off here.
+for (const [file, exports] of Object.entries({
+  '../journeys/parts.tsx': { PageTitle: () => null },
+  '../trip-detail/board-band.tsx': { BoardBand: () => null },
+  '../chat/ai-consent.tsx': { AiOptional: () => null },
+})) {
+  const at = path.resolve(__dirname, file);
+  require.cache[at] = { id: at, filename: at, loaded: true, exports };
+}
 
 const { it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');

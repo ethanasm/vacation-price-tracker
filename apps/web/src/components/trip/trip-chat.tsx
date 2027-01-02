@@ -20,6 +20,7 @@ export interface AskedQuestion {
 export function TripChat({
   tripId,
   question,
+  shown,
   onAsked,
   onBusyChange,
   onClose,
@@ -28,6 +29,8 @@ export function TripChat({
 }: Readonly<{
   tripId: string;
   question: AskedQuestion | null;
+  /** Whether the chat is open, where a closed one stays on the page. */
+  shown?: boolean;
   onAsked: () => void;
   onBusyChange: (busy: boolean) => void;
   onClose: () => void;
@@ -55,6 +58,7 @@ export function TripChat({
         onClose={onClose}
         onTripCreated={onTripChanged}
         question={question}
+        shown={shown}
         onAsked={onAsked}
         onBusyChange={onBusyChange}
         prompts={TRIP_QUESTIONS}

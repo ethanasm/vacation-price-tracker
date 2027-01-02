@@ -29,15 +29,17 @@ export interface SignInOptions {
   apple: boolean;
   /** App Review's username and password. */
   review: boolean;
+  /** The redesigned sign-in screen. */
+  journeysV2: boolean;
 }
 
 export async function fetchSignInOptions(args: SignInArgs): Promise<SignInOptions> {
   try {
     const res = await (args.fetchImpl ?? fetch)(endpointOf(args.apiUrl, '/v1/auth/options'));
-    const body = (res.ok ? await res.json() : {}) as { apple?: unknown; review?: unknown };
-    return { apple: body.apple === true, review: body.review === true };
+    const body = (res.ok ? await res.json() : {}) as Record<'apple' | 'review' | 'journeys_v2', unknown>;
+    return { apple: body.apple === true, review: body.review === true, journeysV2: body.journeys_v2 === true };
   } catch {
-    return { apple: false, review: false };
+    return { apple: false, review: false, journeysV2: false };
   }
 }
 

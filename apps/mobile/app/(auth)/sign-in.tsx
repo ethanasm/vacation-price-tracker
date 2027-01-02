@@ -8,6 +8,7 @@ import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { WEB_URL } from '@/lib/env';
 import { legalLinks } from '@/lib/legal';
 import { useAuth, type SignInProvider } from '@/lib/auth';
+import { WelcomeScreen } from '@/components/journeys/welcome';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
 import { ReviewSignInForm } from '@/components/review-sign-in';
@@ -18,7 +19,11 @@ const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as con
 
 const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-deletion');
 
-export default function SignInScreen(): React.JSX.Element {
+export default function SignInRoute(): React.JSX.Element {
+  return useAuth().journeysV2 ? <WelcomeScreen /> : <SignInScreen />;
+}
+
+function SignInScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const { signIn, isSigningIn, error, appleAvailable, reviewAvailable, clearError, signOutPending, finishSignOut } = useAuth();
   const [reviewing, setReviewing] = React.useState(false);

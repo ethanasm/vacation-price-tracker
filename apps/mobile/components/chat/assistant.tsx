@@ -35,6 +35,8 @@ import {
   type DailyLimit,
 } from '@/lib/limits';
 import { useAiSharing } from '@/components/use-ai-sharing';
+import { useFeatures } from '@/components/use-features';
+import { AiOptional } from './ai-consent';
 import { AiPermission } from './ai-permission';
 import { ChatBubble } from '@/components/aurora/chat-bubble';
 import { QuickReplyChips } from '@/components/aurora/quick-reply-chips';
@@ -98,8 +100,10 @@ interface AssistantProps {
 /** The assistant under a screen's own sign band. It asks before anything goes to the AI companies. */
 export function Assistant(props: AssistantProps): React.JSX.Element {
   const { tokens } = useTheme();
+  const { journeysV2 } = useFeatures();
   const { allowed, failed, reload, saving, answer } = useAiSharing();
   if (allowed === true) return <Conversation {...props} />;
+  if (allowed !== undefined && journeysV2) return <AiOptional asked={allowed === false} saving={saving} onAnswer={answer} />;
   if (allowed !== undefined) return <AiPermission refused={allowed === false} saving={saving} onAnswer={answer} />;
   return (
     <View style={[styles.fill, styles.emptyState]}>

@@ -47,6 +47,7 @@ export function BoardPage({
             onToolResult={ran}
           >
             <ChatPanelWithForms
+              shown={chat.isExpanded}
               onClose={() => chat.setExpanded(false)}
               onTripCreated={onChanged}
             />

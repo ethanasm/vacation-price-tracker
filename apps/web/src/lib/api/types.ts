@@ -3161,6 +3161,11 @@ export interface components {
              * @default false
              */
             review: boolean;
+            /**
+             * Journeys V2
+             * @default false
+             */
+            journeys_v2: boolean;
         };
         /**
          * SparkPoint

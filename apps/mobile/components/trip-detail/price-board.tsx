@@ -23,7 +23,7 @@ const TURN_MS = 220;
 const TURN_STEP_MS = 45;
 
 /** Null until the system answers, so nothing turns for a reader who asked for less motion. */
-function useMotionAllowed(): boolean {
+export function useMotionAllowed(): boolean {
   const [allowed, setAllowed] = React.useState(false);
   React.useEffect(() => {
     let here = true;
@@ -36,7 +36,7 @@ function useMotionAllowed(): boolean {
 }
 
 /** The digit a flap showed before, turning away over the new one. */
-function Turning({ digit, size, place }: { digit: string; size: number; place: number }): React.JSX.Element {
+export function Turning({ digit, size, place }: { digit: string; size: number; place: number }): React.JSX.Element {
   const [turn] = React.useState(() => new Animated.Value(0));
   React.useEffect(() => {
     Animated.timing(turn, {
@@ -68,7 +68,7 @@ function Turning({ digit, size, place }: { digit: string; size: number; place: n
 }
 
 /** A character on the board. It is sized to the board already, so the reader's text size is in `size`. */
-function Digit({ size, children }: { size: number; children: string }): React.JSX.Element {
+export function Digit({ size, children }: { size: number; children: string }): React.JSX.Element {
   return (
     <T size={size} weight={800} c="boardInk" line={1.18} allowFontScaling={false} style={{ paddingTop: size * 0.05 }}>
       {children}

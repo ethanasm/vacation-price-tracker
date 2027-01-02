@@ -41,7 +41,7 @@ function TabPictogram({
 
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-/** The bar of the redesigned pages. On a wide screen the trips list has its links in the band above it. */
+/** The bar of the redesigned pages. On a wide screen the links are in the band above the page. */
 function JourneysTabs({ state, navigateToTab }: TabBarProps): React.JSX.Element {
   const chat = state.routes[state.index]?.name === 'chat';
   const open = (name: string) => () => {
@@ -51,7 +51,6 @@ function JourneysTabs({ state, navigateToTab }: TabBarProps): React.JSX.Element 
   return (
     <BoardTabs
       on={chat ? 'chat' : 'trips'}
-      always={chat}
       onTrips={open('index')}
       onChat={open('chat')}
     />

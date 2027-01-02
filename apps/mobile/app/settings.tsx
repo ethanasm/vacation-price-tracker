@@ -21,9 +21,7 @@ import { MAX_TEXT_SCALE } from '@/lib/layout/text-size';
 import { useTheme } from '@/lib/theme';
 import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { useApiClient } from '@/lib/api/provider';
-import { useAuth } from '@/lib/auth';
 import { WEB_URL } from '@/lib/env';
-import { ApiError } from '@/lib/api/errors';
 import { deletionNote } from '@/lib/plan';
 import { DELETE_CONFIRMATION, isDeleteConfirmed, legalLinks } from '@/lib/legal';
 import { AuroraCard, Button, Pictogram, SignBand, StatusChip } from '@/components/aurora';
@@ -37,7 +35,10 @@ import { ensureNotificationPermissionAsync, presentLocalPriceDrop } from '@/lib/
 import { usePushRegistration } from '@/components/push-registration';
 import { PrivacyPolicyLink } from '@/components/chat/ai-permission';
 import { useAiSharing } from '@/components/use-ai-sharing';
+import { useDeleteAccount } from '@/components/use-delete-account';
 import { PushToggleRow } from '@/components/push-toggle-row';
+import { SettingsScreen } from '@/components/journeys/settings-screen';
+import { useFeatures } from '@/components/use-features';
 
 /** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
 /** Flags whose name does not read well spaced out. */
@@ -300,25 +301,12 @@ function SignOutCard(): React.JSX.Element {
  */
 function DeleteAccountCard(): React.JSX.Element {
   const api = useApiClient();
-  const queryClient = useQueryClient();
-  const { signOut } = useAuth();
   const [confirming, setConfirming] = React.useState(false);
   const [typed, setTyped] = React.useState('');
   const { data: plan, isError } = useQuery({ queryKey: ['plan'], queryFn: () => api.getPlan() });
   const note = deletionNote(plan, isError);
 
-  const mutation = useMutation({
-    mutationFn: () => api.deleteAccount(),
-    onSuccess: async () => {
-      queryClient.clear();
-      await signOut();
-    },
-    onError: (err) => {
-      // A 503 says why: the subscription could not be cancelled.
-      const reason = err instanceof ApiError && err.status === 503 ? err.detail : null;
-      Alert.alert('Failed to delete account', reason ?? 'Nothing was deleted. Please try again.');
-    },
-  });
+  const mutation = useDeleteAccount();
 
   const cancel = (): void => {
     setConfirming(false);
@@ -372,7 +360,26 @@ function DeleteAccountCard(): React.JSX.Element {
   );
 }
 
-export default function SettingsScreen(): React.JSX.Element {
+export default function SettingsRoute(): React.JSX.Element {
+  const { tokens } = useTheme();
+  const { journeysV2, known } = useFeatures();
+  // The old design would only flash by.
+  if (!known) return <View style={[styles.fill, { backgroundColor: tokens.color.bg }]} />;
+  if (!journeysV2) return <OldSettingsScreen />;
+  return (
+    <SettingsScreen
+      admin={(id) => (
+        <>
+          <AdminFlagsCard />
+          <AdminUsersCard currentUserId={id} />
+        </>
+      )}
+      developer={__DEV__ ? <DevNotificationPreviewCard /> : null}
+    />
+  );
+}
+
+function OldSettingsScreen(): React.JSX.Element {
   const { tokens, widthClass } = useTheme();
   const c = tokens.color;
   const router = useRouter();

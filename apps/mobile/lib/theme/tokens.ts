@@ -77,6 +77,8 @@ interface Palette {
   boardSign: string;
   boardUp: string;
   boardGo: string;
+  /** Under white letters: the sample board's BUY NOW. */
+  boardBuy: string;
 }
 
 const BOARD = {
@@ -90,6 +92,7 @@ const BOARD = {
   boardSign: '#FFD327',
   boardUp: '#FFBC94',
   boardGo: '#7FE0B4',
+  boardBuy: '#006B46',
 };
 
 const LIGHT: Palette = {
@@ -275,6 +278,7 @@ function buildTokens(p: Palette) {
       boardSign: p.boardSign,
       boardUp: p.boardUp,
       boardGo: p.boardGo,
+      boardBuy: p.boardBuy,
     }),
     radius: RADIUS,
     space: SPACE,

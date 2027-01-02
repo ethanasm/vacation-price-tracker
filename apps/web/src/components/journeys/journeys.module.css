@@ -730,3 +730,198 @@
     margin-top: -4px;
   }
 }
+
+/* ---------- the plan and the settings ---------- */
+
+.centered.centered {
+  max-width: 562px;
+}
+
+.lead {
+  margin: 8px 0 20px;
+  color: var(--wf-muted);
+  font-size: 1.08rem;
+  line-height: 1.4;
+}
+
+.planBox {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--wf-line);
+  border-radius: 16px;
+}
+
+.planBox p {
+  margin: 12px 0;
+  line-height: 1.45;
+}
+
+.planPrice {
+  font-size: 2.4rem;
+  font-weight: 840;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+
+.planPrice small {
+  color: var(--wf-muted);
+  font-size: 1rem;
+  font-weight: 560;
+  letter-spacing: 0;
+}
+
+.due {
+  margin: 12px 0;
+  padding: 6px 0;
+  border-block: 1px solid var(--wf-line);
+}
+
+.due > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 14px;
+  padding: 5px 0;
+}
+
+.due dd {
+  margin: 0;
+  font-weight: 720;
+}
+
+.planBox p.overlap {
+  font-size: 0.94rem;
+}
+
+.planBox p.agree,
+.signedIn {
+  color: var(--wf-muted);
+  font-size: 0.88rem;
+}
+
+.signedIn {
+  margin: 14px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.agree a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.linkFill {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--wf-blue);
+}
+
+.planBox .linkFill {
+  font-weight: 720;
+}
+
+.planLinks,
+.planLinks span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 18px;
+}
+
+.planLinks a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--wf-blue);
+  font-weight: 720;
+}
+
+.settings.settings {
+  max-width: 1012px;
+}
+
+.settings > .textLink {
+  margin: 0 0 4px;
+}
+
+.settings small {
+  display: block;
+  color: var(--wf-muted);
+  font-size: 0.94rem;
+  font-weight: 560;
+  line-height: 1.4;
+}
+
+.settingsGrid {
+  display: grid;
+  gap: 0 clamp(30px, 5vw, 72px);
+  margin-top: 18px;
+}
+
+.group.group {
+  display: block;
+  margin-bottom: 28px;
+}
+
+.group h2 {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--wf-line);
+}
+
+.group .menuRow {
+  min-height: 65px;
+}
+
+.group .textLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.textLink.danger {
+  color: var(--wf-stop);
+}
+
+.sent {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-left: 20px;
+  list-style: disc;
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+
+.strong.strong {
+  color: var(--wf-ink);
+  font-size: 1rem;
+}
+
+.aiOff {
+  padding-top: 8px;
+}
+
+.aiOff h3 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 780;
+}
+
+.aiOff p {
+  margin: 6px 0 4px;
+  color: var(--wf-muted);
+  line-height: 1.45;
+}
+
+@media (min-width: 700px) {
+  .planBox {
+    padding: 24px;
+  }
+
+  .settingsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 28px;
+  }
+}

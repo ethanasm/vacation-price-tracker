@@ -89,11 +89,23 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
     );
   }
   if (!showsPlan(plan)) return null;
+  return (
+    <Frame>
+      <SubscriptionDetails plan={plan} onWithdrawn={onWithdrawn} />
+    </Frame>
+  );
+}
+
+/** What the person pays for, and the store where they change or cancel it. */
+export function SubscriptionDetails({
+  plan,
+  onWithdrawn = () => {},
+}: Readonly<{ plan: Plan; onWithdrawn?: () => void }>) {
   const unpaid = unpaidStore(plan);
 
   if (unpaid) {
     return (
-      <Frame>
+      <>
         <ul>
           <Row
             store={unpaid}
@@ -101,31 +113,31 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
             detail={unpaid === "stripe" ? `${UNPAID_DETAIL} ${STRIPE_FIX}` : UNPAID_DETAIL}
           />
         </ul>
-      </Frame>
+      </>
     );
   }
   if (plan.subscriptions.length === 0) {
     const why = notSold(plan);
     if (why) {
       return (
-        <Frame>
+        <>
           <p className="text-[var(--wf-muted)]">You don&apos;t have a subscription. {why}.</p>
-        </Frame>
+        </>
       );
     }
     return (
-      <Frame>
+      <>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <p className="text-[var(--wf-muted)]">You don&apos;t have a subscription.</p>
           <Button asChild size="sm">
             <Link href="/trips">See the price</Link>
           </Button>
         </div>
-      </Frame>
+      </>
     );
   }
   return (
-    <Frame>
+    <>
       {paysTwice(plan) ? (
         <p role="alert" className="mb-4 font-bold">
           You&apos;re paying twice: with Apple and on the website. One is enough for both, so cancel the other.
@@ -146,6 +158,6 @@ export function SubscriptionPanel({ plan, failed = false, onRetry, onWithdrawn =
           );
         })}
       </ul>
-    </Frame>
+    </>
   );
 }

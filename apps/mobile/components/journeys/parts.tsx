@@ -23,12 +23,15 @@ export function useSideBySide(): boolean {
 export function Page({
   testID,
   home = false,
+  locked = false,
   foot,
   children,
   ...scroll
 }: {
   testID: string;
   home?: boolean;
+  /** For an account with no plan: no way to the trips or the chat. */
+  locked?: boolean;
   /** Stays above the tabs, however long the page is. */
   foot?: React.ReactNode;
   children: React.ReactNode;
@@ -41,7 +44,7 @@ export function Page({
   const toChat = () => (home ? router.navigate('/chat') : router.dismissTo('/chat'));
   return (
     <View testID={testID} style={[styles.fill, { backgroundColor: c.page }]}>
-      <BoardBand onTrips={toTrips} onChat={toChat} home={home} />
+      <BoardBand onTrips={toTrips} onChat={toChat} home={home} locked={locked} />
       <KeyboardScrollView
         {...scroll}
         style={styles.fill}
@@ -61,7 +64,7 @@ export function Page({
       {foot ? (
         <View style={[styles.foot, { backgroundColor: c.page, borderTopColor: c.soft }]}>{foot}</View>
       ) : null}
-      {home ? null : <BoardTabs onTrips={toTrips} onChat={toChat} />}
+      {home || locked ? null : <BoardTabs onTrips={toTrips} onChat={toChat} />}
     </View>
   );
 }

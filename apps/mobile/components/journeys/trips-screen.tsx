@@ -34,6 +34,7 @@ import {
 import { refreshErrorCopy } from '@/lib/limits';
 import { isStarted, pauseProblem } from '@/lib/new-trip';
 import { formatMoney, nothingLeftToTrack } from '@/lib/purchases';
+import { PINPOINTS_URL } from '@/lib/pinpoints';
 import { useTheme } from '@/lib/theme';
 import { alertFollows, trackingOf } from '@/lib/trip-board';
 import { todayIso } from '@/lib/trip-form';
@@ -53,7 +54,6 @@ import { formStore } from './form-store';
 import { Notice, Page, PageTitle } from './parts';
 import { say } from './toast';
 
-const PINPOINTS_URL = 'https://pinpoints.ethanasm.me';
 const menuId = (tripId: string) => `trip-menu-${tripId}`;
 
 type Kind = 'menu' | 'alerts' | 'bill' | 'rename' | 'delete' | 'full';

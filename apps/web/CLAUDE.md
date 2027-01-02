@@ -59,6 +59,11 @@ saving isn't shown when the hotel nights differ.
 - **A pick is never swapped quietly.** The server lists what an edit let go (`draft.dropped_picks`); Review prices
   names it and waits for an answer before the trip can be tracked.
 - Words and sums are `lib/{new-trip,review,trips-list}.ts`, which the app copies: change both.
+- **Sign-in, plan, settings, AI consent and account deletion** are behind the same switch: `components/landing/welcome.tsx`,
+  `components/journeys/{plan-page,settings-page,leave-sheet}.tsx`, `components/chat/ai-consent.tsx`. Nobody is signed in on
+  the first screen, so it reads `journeys_v2` from `GET /v1/auth/options`, and shows the old one until that answers.
+  Hooks both designs use: `use-checkout.ts`, `use-delete-account.ts`, `use-leave.ts`. Words about a plan are
+  `lib/plan.ts` (`planStatus`, `planOffer`) on both clients.
 
 ## Nx targets
 

@@ -5,7 +5,8 @@ import styles from "./page.module.css";
 import { DeparturesBoard } from "../components/landing/departures-board";
 import { ProviderButton } from "../components/provider-button";
 import { noteArrival } from "../lib/arrival";
-import { useAppleSignIn } from "../hooks/use-apple-sign-in";
+import { useSignInOptions } from "../hooks/use-sign-in-options";
+import { AccountDeleted, Welcome } from "../components/landing/welcome";
 import { LegalLinks, SignUpTerms } from "../components/legal-links";
 
 const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
@@ -108,18 +109,24 @@ function HowItWorks() {
 }
 
 export default function HomePage() {
-  const apple = useAppleSignIn();
+  const { apple, journeysV2 } = useSignInOptions();
   const [failed, setFailed] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   useEffect(noteArrival, []);
   // A failed sign-in comes back here with ?error=google or ?error=apple.
   useEffect(() => {
     const { pathname, search } = globalThis.location;
-    if (!new URLSearchParams(search).has("error")) return;
+    const query = new URLSearchParams(search);
+    // Settings sends someone here after deleting their account.
+    setDeleted(query.has("deleted"));
+    if (!query.has("error")) return;
     setFailed(true);
     // A reload must not say it again.
     globalThis.history.replaceState(null, "", pathname);
   }, []);
 
+  if (deleted) return <AccountDeleted onDone={() => setDeleted(false)} />;
+  if (journeysV2) return <Welcome apple={apple} failed={failed} />;
   return (
     <main className={styles.main} data-landing="">
       <div className={styles.wrap}>

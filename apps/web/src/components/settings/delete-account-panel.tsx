@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Trash2 } from "lucide-react";
-import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -18,11 +17,8 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Panel } from "../ui/panel";
 import { Pictogram } from "../ui/pictogram";
-import { ApiError, api } from "../../lib/api";
-import { markSignOut } from "../../lib/sign-out-mark";
-import { forgetForms } from "../../lib/trip-form-store";
+import { useDeleteAccount } from "../../hooks/use-delete-account";
 import { deletionNote, type Plan } from "../../lib/plan";
-import { redirectTo } from "../../lib/navigation";
 
 /** What the user must type before the delete button arms. */
 export const DELETE_CONFIRMATION = "DELETE";
@@ -37,7 +33,7 @@ export function DeleteAccountPanel({
 }: Readonly<{ plan?: Plan | null; planFailed?: boolean }>) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
-  const [deleting, setDeleting] = useState(false);
+  const { deleting, remove } = useDeleteAccount("/?signedout=1");
   const note = deletionNote(plan, planFailed);
   const armed = typed.trim() === DELETE_CONFIRMATION;
 
@@ -47,26 +43,8 @@ export function DeleteAccountPanel({
     if (!next) setTyped("");
   };
 
-  const handleDelete = async () => {
-    if (!armed || deleting) return;
-    setDeleting(true);
-    try {
-      await api.users.deleteAccount();
-    } catch (error) {
-      setDeleting(false);
-      // A 503 says why: the subscription could not be cancelled.
-      const reason = error instanceof ApiError && error.status === 503 ? error.detail : null;
-      toast.error("Failed to delete account", {
-        description: reason ?? "Nothing was deleted. Please try again.",
-      });
-      return;
-    }
-    markSignOut();
-    forgetForms();
-    // A full navigation drops every in-memory copy of the account. The API has
-    // already cleared the auth cookies; ?signedout=1 keeps the middleware from
-    // bouncing back to /trips if the browser somehow kept them.
-    redirectTo("/?signedout=1");
+  const handleDelete = () => {
+    if (armed) void remove();
   };
 
   return (
