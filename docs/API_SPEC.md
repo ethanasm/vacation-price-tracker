@@ -92,10 +92,6 @@ class TripResponse(BaseModel):
   - Body: `{ "message": "Find me a flight to Hawaii", "thread_id": "..." }`
   - Response: Streaming JSON or SSE containing chunks from **Groq**.
 
-### Optimization (Phase 4)
-- `POST /v1/optimizer/jobs`: Start a flexible date search using SearchAPI.
-- `GET /v1/optimizer/jobs/{id}`: Get candidate results.
-
 ## 4. Idempotency & Reliability
 To prevent duplicate state changes in a distributed environment:
 
@@ -115,35 +111,3 @@ Since flight and hotel search are handled by the external provider MCPs (see "Da
 | `set_notification` | `trip_id`, `threshold` | Update price alert settings for a specific trip. |
 | `pause_trip` | `trip_id` | Pause tracking for a trip. |
 | `trigger_refresh` | None | Force a check of current prices across all active trips. |
-
-## 6. Phase 4: SearchAPI Integration (Flexible Date Optimizer)
-
-For the date optimizer feature, we use **SearchAPI Google Hotels** to survey price ranges across multiple dates efficiently. (The provider-selection rationale lives in the knowledge vault: `brain/projects/vacation-price-tracker/research/flight-data-providers.md`.)
-
-### Optimizer Endpoint
-```
-POST /v1/optimizer/jobs
-{
-  "trip_id": "abc123",
-  "date_range_start": "2026-02-01",
-  "date_range_end": "2026-04-30",
-  "trip_length_days": 7,
-  "flexibility_days": 3
-}
-```
-
-### Response
-```json
-{
-  "job_id": "opt-xyz",
-  "status": "running",
-  "candidates": [
-    {
-      "depart_date": "2026-02-08",
-      "return_date": "2026-02-15",
-      "estimated_total": 1850.00,
-      "savings_vs_original": 320.00
-    }
-  ]
-}
-```

@@ -11,7 +11,7 @@ import { PanelHeading, ToggleRow } from "./panel-parts";
 // Names whose plain humanized form reads wrong.
 const FLAG_LABELS: Record<string, string> = { multi_city_trips: "Multi-city trips" };
 
-/** Humanize a snake_case flag name for display ("beta_optimizer" → "Beta optimizer"). */
+/** Humanize a snake_case flag name for display ("trip_receipt" → "Trip receipt"). */
 function flagLabel(name: string): string {
   if (FLAG_LABELS[name]) return FLAG_LABELS[name];
   const spaced = name.replace(/_/g, " ");

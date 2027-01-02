@@ -101,7 +101,7 @@ async def test_flipping_another_flag_keeps_markers(test_session):
     user = await _create_user(test_session)
     rule = await _rule_with_marker(test_session, user)
 
-    await set_feature_flag(test_session, FeatureFlags.BETA_OPTIMIZER, True)
+    await set_feature_flag(test_session, FeatureFlags.TRIP_RECEIPT, True)
 
     await test_session.refresh(rule)
     assert rule.last_notified_price == Decimal("900")

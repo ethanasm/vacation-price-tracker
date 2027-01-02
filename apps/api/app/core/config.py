@@ -106,8 +106,6 @@ class Settings(BaseSettings):
     # Of those, how many are kept for price checks: the sweep that records
     # other flight combinations stops once no more than this many are left.
     searchapi_check_reserve: int = 100
-    optimizer_max_date_range_days: int = 90
-    optimizer_rate_limit_per_hour: int = 2000
 
     # Temporal
     temporal_address: str = "temporal:7233"
@@ -149,7 +147,7 @@ class Settings(BaseSettings):
     # Sender of that digest only, on a verified Resend domain. Blank → email_from.
     health_email_from: str = ""
 
-    # Limits. Boolean feature gates (email/push/optimizer) live in the DB
+    # Limits. Boolean feature gates (email, push and others) live in the DB
     # `feature_flags` table (see app.core.feature_flags), not here.
     max_trips_per_user: int = 10
     default_refresh_frequency: str = "daily"

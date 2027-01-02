@@ -50,8 +50,6 @@ The worker shares the API's models and writes to the database directly.
 | `SendDailyDigestsWorkflow` | Emails each user their price drops |
 | `RunHealthCheckWorkflow` | Emails the operator a system summary |
 
-A flexible-date optimizer is planned but not built. Its `beta_optimizer` flag exists and nothing uses it yet.
-
 ## 2. Price sources
 
 Prices come from one paid source, **SearchApi** (`clients/searchapi.py`), which returns Google Flights and Google Hotels results as JSON. Snapshots from before 2026-12-30 came from earlier free sources, and their `provider` says which. A price must be a listed one: no estimates, and no second source when SearchApi fails.

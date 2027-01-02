@@ -233,10 +233,6 @@ Subscribers are checked first. `load_trip_details` carries the owner's allowance
 day's scheduled checks still need. Only a check the daily run or a retry started may use the
 searches kept for them: a refresh, a first check after an edit (`trip["on_demand"]`) and a sweep may not.
 
-### RunOptimizerWorkflow (Phase 4, not built)
-Would survey date ranges for the cheapest dates. Gated behind the `beta_optimizer`
-feature flag (DB `feature_flags` table; see `app/core/feature_flags.py`).
-
 ## Post-fetch filtering (`activities/price_check.py`)
 
 Hotels only. Star rating, room types and views are applied in-memory after
