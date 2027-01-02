@@ -112,11 +112,16 @@ describe("privacy page", () => {
     const text = container.textContent?.replace(/\s+/g, " ");
     for (const words of [
       "any costs you add yourself",
-      "You have a day from pricing one to track it, and a week after that to open it again.",
+      "You have a day from pricing one to track it. We keep it for a week after that",
+      "One that came from a Pinpoints link has 30 minutes from opening the link",
       "It isn't sent to us until you ask for prices.",
     ]) {
       expect(text).toContain(words);
     }
+    const deletion = render(<AccountDeletionPage />).container.textContent?.replace(/\s+/g, " ");
+    expect(deletion).toContain("costs you added");
+    expect(deletion).toContain("A trip you priced but didn't track goes too.");
+    expect(deletion).toContain("Date comparisons.");
   });
 
   it("covers what people in the EU and UK must be told", () => {

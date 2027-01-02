@@ -145,7 +145,8 @@ export default function AccountDeletionPage() {
         </li>
       </ul>
       <p>
-        Nothing else is kept. The <Link href="/privacy">privacy policy</Link> describes everything
+        A new trip you left unfinished in another browser or phone stays on that device until you
+        sign out there. We never had it. Nothing else is kept. The <Link href="/privacy">privacy policy</Link> describes everything
         the service collects.
       </p>
 
