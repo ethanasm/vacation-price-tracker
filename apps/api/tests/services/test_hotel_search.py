@@ -8,7 +8,7 @@ import pytest
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
-from app.services.excluded_offers import EMPTY_EXCLUSIONS
+from app.services.excluded_offers import EMPTY_EXCLUSIONS, BoughtSide, Exclusions
 from app.services.hotel_search import (
     answers_hotel_search,
     asked_other_hotels,
@@ -126,6 +126,25 @@ def test_the_flights_alone_are_no_total_for_a_trip_that_tracks_a_hotel():
     assert current_prices(trip, found_none, EMPTY_EXCLUSIONS, prefs) == (Decimal(615), None, None)
     off = _trip(track_hotels=False)
     assert current_prices(off, found_none, EMPTY_EXCLUSIONS, prefs) == (Decimal(615), None, Decimal(615))
+
+
+def test_the_hotel_alone_is_no_total_for_a_trip_that_tracks_flights():
+    trip, prefs = _trip(), _prefs()
+    check = _check({"search": hotel_search_key(trip, prefs)})
+    check.flight_price, check.total_price = None, Decimal(205)
+    assert current_prices(trip, check, EMPTY_EXCLUSIONS, prefs) == (None, Decimal(205), None)
+    off = _trip(track_flights=False)
+    assert current_prices(off, check, EMPTY_EXCLUSIONS, prefs) == (None, Decimal(205), Decimal(205))
+    bought = BoughtSide(
+        id=uuid.uuid4(),
+        kind="flight",
+        price=Decimal(600),
+        purchased_on=date(2027, 1, 2),
+        label="Flights",
+        offer_key=None,
+        created_at=datetime(2027, 1, 2, tzinfo=UTC),
+    )
+    assert current_prices(trip, check, Exclusions(bought=(bought,)), prefs) == (None, Decimal(205), Decimal(205))
 
 
 async def test_no_trips_reads_no_settings():

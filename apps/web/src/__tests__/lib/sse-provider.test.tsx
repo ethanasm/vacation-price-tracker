@@ -222,13 +222,16 @@ describe("SSEProvider", () => {
       expect(mockToastSuccess).not.toHaveBeenCalled();
     });
 
-    it("uses flight_price when total_price is null", () => {
+    it.each([
+      ["Flights", "500.00", null],
+      ["Hotel", null, "205.00"],
+    ])("names the %s price when there is no total", (side, flight, hotel) => {
       const update: PriceUpdateEvent = {
         type: "price_update",
         trip_id: "trip-1",
         trip_name: "Test Trip",
-        flight_price: "500.00",
-        hotel_price: null,
+        flight_price: flight,
+        hotel_price: hotel,
         total_price: null,
         updated_at: "2024-01-01T12:00:00Z",
       };
@@ -257,7 +260,7 @@ describe("SSEProvider", () => {
       expect(mockToastSuccess).toHaveBeenCalledWith(
         "Price updated for Test Trip",
         expect.objectContaining({
-          description: "Flights: $500.00, no trip total yet",
+          description: `${side}: $${flight ?? hotel}, no trip total yet`,
         })
       );
     });

@@ -15,6 +15,7 @@ from app.models.notification_rule import NotificationRule
 from app.models.price_snapshot import PriceSnapshot
 from app.models.trip import Trip
 from app.models.trip_prefs import TripHotelPrefs
+from app.routers.sse import _get_user_trips_with_snapshots
 from sqlmodel import select
 
 from tests.routers.test_excluded_offers import RITZ, _snapshot, _trip
@@ -71,6 +72,30 @@ async def test_a_check_that_does_not_list_the_pick_has_no_total(api, test_sessio
     assert Decimal(trip["current_flight_price"]) == 300
     listed = next(t for t in api.get("/v1/trips").json()["data"] if t["id"] == trip_id)
     assert listed["total_price"] is None
+
+
+@pytest.mark.asyncio
+async def test_the_hotel_alone_is_no_total_anywhere(api, test_session):
+    trip_id = await _trip(api, test_session, "hotelonly@example.com")
+    await _snapshot(test_session, trip_id)
+    check = (
+        await test_session.execute(select(PriceSnapshot).where(PriceSnapshot.trip_id == uuid.UUID(trip_id)))
+    ).scalar_one()
+    check.flight_price, check.total_price = None, check.hotel_price
+    test_session.add(check)
+    await test_session.commit()
+    trip = (await test_session.execute(select(Trip).where(Trip.id == uuid.UUID(trip_id)))).scalar_one()
+
+    detail = api.get(f"/v1/trips/{trip_id}").json()["data"]["trip"]
+    listed = next(t for t in api.get("/v1/trips").json()["data"] if t["id"] == trip_id)
+    [live] = await _get_user_trips_with_snapshots(test_session, trip.user_id)
+
+    for shown, flight, hotel in (
+        (detail, "current_flight_price", "current_hotel_price"),
+        (listed, "current_flight_price", "current_hotel_price"),
+        (live, "flight_price", "hotel_price"),
+    ):
+        assert (shown[flight], Decimal(shown[hotel]), shown["total_price"]) == (None, 200, None)
 
 
 @pytest.mark.asyncio
