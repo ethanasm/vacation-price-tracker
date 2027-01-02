@@ -194,8 +194,9 @@ trace: the only `next/image` is an unoptimized SVG. If you ever need the image
 optimizer, remove both settings in `next.config.mjs`.
 
 That image holds `apps/web` and nothing of the other apps, and `next build` checks the
-types of tests too. So never `import` from outside `apps/web`, not even in a test: read
-the file with `readFileSync`. PR checks build with the whole repo there and don't notice.
+types of tests too. So never `import` from outside `apps/web`, not even in a test. A test
+can read such a file with `readFileSync`; app code can't use one at all. PR checks build
+with the whole repo there and don't notice.
 
 ## Debugging the running UI
 
