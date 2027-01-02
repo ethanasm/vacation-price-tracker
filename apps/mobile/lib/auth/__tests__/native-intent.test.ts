@@ -56,3 +56,13 @@ test('app/+native-intent.tsx routes the callback through this helper', () => {
   assert.ok(nativeIntent.includes('rewriteNativeIntentPath'));
   assert.ok(nativeIntent.includes('redirectSystemPath'));
 });
+
+test('keeps a Pinpoints route aside and opens its preview', () => {
+  const seen: string[] = [];
+  const note = (path: string) => seen.push(path) > 0 && path.includes('pinpoints');
+  assert.equal(rewriteNativeIntentPath('vpt://trip/new?from=pinpoints&dest=LIS', note), '/trip/new?pinpoints=1');
+  assert.equal(rewriteNativeIntentPath('/trip/123', note), '/trip/123');
+  assert.equal(rewriteNativeIntentPath('vpt://oauthredirect?code=x', note), '/');
+  assert.equal(rewriteNativeIntentPath('/trip/9', () => { throw new Error('no'); }), '/trip/9');
+  assert.equal(seen.length, 3);
+});

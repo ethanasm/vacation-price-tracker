@@ -168,7 +168,7 @@ function openPage(page: 'terms' | 'privacy' | 'support'): void {
 const NAMES: Record<SignInProvider, string> = { google: 'Sign in with Google', apple: 'Sign in with Apple' };
 
 /** White in both schemes, like the sign it stands on. */
-function Provider({
+export function Provider({
   name,
   busy,
   waiting,

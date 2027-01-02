@@ -4,7 +4,9 @@ import { ArrowDown, ArrowRight, Check, Clock, Plane, type LucideIcon } from "luc
 import styles from "./page.module.css";
 import { DeparturesBoard } from "../components/landing/departures-board";
 import { ProviderButton } from "../components/provider-button";
+import { PinpointsWelcome } from "../components/journeys/pinpoints-trip";
 import { noteArrival } from "../lib/arrival";
+import { noteRoute, useWaitingRoute } from "../lib/pinpoints-store";
 import { useSignInOptions } from "../hooks/use-sign-in-options";
 import { AccountDeleted, Welcome } from "../components/landing/welcome";
 import { LegalLinks, SignUpTerms } from "../components/legal-links";
@@ -112,7 +114,11 @@ export default function HomePage() {
   const { apple, journeysV2 } = useSignInOptions();
   const [failed, setFailed] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const waiting = useWaitingRoute();
   useEffect(noteArrival, []);
+  useEffect(() => {
+    if (journeysV2) noteRoute();
+  }, [journeysV2]);
   // A failed sign-in comes back here with ?error=google or ?error=apple.
   useEffect(() => {
     const { pathname, search } = globalThis.location;
@@ -126,6 +132,7 @@ export default function HomePage() {
   }, []);
 
   if (deleted) return <AccountDeleted onDone={() => setDeleted(false)} />;
+  if (journeysV2 && waiting) return <PinpointsWelcome waiting={waiting} apple={apple} failed={failed} />;
   if (journeysV2) return <Welcome apple={apple} failed={failed} />;
   return (
     <main className={styles.main} data-landing="">

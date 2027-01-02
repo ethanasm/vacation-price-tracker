@@ -8,6 +8,9 @@ import { PAGE_GUTTER } from '@/lib/layout/page-gutter';
 import { WEB_URL } from '@/lib/env';
 import { legalLinks } from '@/lib/legal';
 import { useAuth, type SignInProvider } from '@/lib/auth';
+import { wasDeleted } from '@/lib/auth/deleted-note';
+import { PinpointsWelcome } from '@/components/journeys/pinpoints-trip';
+import { useWaitingRoute } from '@/components/journeys/route-store';
 import { WelcomeScreen } from '@/components/journeys/welcome';
 import { Button, OnSignProvider, Pictogram } from '@/components/aurora';
 import { KeyboardScrollView } from '@/components/keyboard-scroll';
@@ -20,7 +23,11 @@ const HEADLINE_SIZE = { compact: 44, medium: 64, expanded: 80, wide: 80 } as con
 const LEGAL_LINKS = legalLinks(WEB_URL).filter(({ page }) => page !== 'account-deletion');
 
 export default function SignInRoute(): React.JSX.Element {
-  return useAuth().journeysV2 ? <WelcomeScreen /> : <SignInScreen />;
+  const { journeysV2, signOutPending } = useAuth();
+  const waiting = useWaitingRoute();
+  if (!journeysV2) return <SignInScreen />;
+  // An account that isn't fully gone from this phone comes before a route.
+  return waiting && !signOutPending && !wasDeleted() ? <PinpointsWelcome waiting={waiting} /> : <WelcomeScreen />;
 }
 
 function SignInScreen(): React.JSX.Element {

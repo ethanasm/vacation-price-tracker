@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-import { arrivalIn } from "./lib/arrival";
+import { arrivalIn, ROUTE_FIELDS } from "./lib/arrival";
 
 /**
  * Cookie names for auth tokens (must match backend).
@@ -141,11 +141,18 @@ function isProtectedRoute(pathname: string): boolean {
 
 /**
  * Another page's address, still saying whether a Pinpoints link led here. That page notes it for its tab.
+ * The landing page also gets the route in it, to show what was saved before asking anyone to sign in.
  */
 function withArrival(pathname: string, request: NextRequest): URL {
   const url = new URL(pathname, request.url);
   const from = arrivalIn(request.nextUrl.searchParams);
   if (from) url.searchParams.set("from", from);
+  if (from && pathname === "/" && request.nextUrl.pathname === "/trips/new") {
+    for (const field of ROUTE_FIELDS) {
+      const value = request.nextUrl.searchParams.get(field);
+      if (value) url.searchParams.set(field, value);
+    }
+  }
   return url;
 }
 

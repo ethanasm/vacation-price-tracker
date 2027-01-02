@@ -256,6 +256,12 @@ settings-screen,account-sheets}.tsx` and `components/chat/ai-consent.tsx`. The s
 website's checkout. A chosen light or dark look (`appearance.ts`) is kept on the phone and put back before the splash
 screen leaves. One sheet at a time: wait `MODAL_CLOSE_MS` before opening another.
 
+**A route from Pinpoints** (same switch): `components/journeys/{pinpoints-trip,pinpoints-start,route-store}`,
+`lib/pinpoints.ts` (a copy of web's) and `lib/pinpoints-store.ts`. `app/+native-intent.tsx` takes the route out of
+`vpt://trip/new?from=pinpoints…` (and the website's address, once universal links are on) and keeps it in secure storage for
+30 minutes, through sign-in and paying, so the router only ever sees `/trip/new?pinpoints=1`. Signing out drops it only when
+an account owns it: the signed-out effect also runs when the app starts.
+
 ## Maestro E2E flows
 
 E2E flows live under `e2e/flows/` (added by P4). Maestro selects elements by

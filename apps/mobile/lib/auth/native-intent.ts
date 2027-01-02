@@ -34,9 +34,13 @@ export function isOAuthRedirectPath(path: string): boolean {
  * app during deep-link handling (per the Expo Router docs), so any unexpected
  * failure — e.g. a non-string smuggled in at runtime — falls back to
  * passthrough instead of propagating.
+ *
+ * `noteRoute` keeps a Pinpoints link's route and says whether there was one. The
+ * address then only says that a route waits, so the router shows its preview.
  */
-export function rewriteNativeIntentPath(path: string): string {
+export function rewriteNativeIntentPath(path: string, noteRoute: (path: string) => boolean = () => false): string {
   try {
+    if (noteRoute(path)) return '/trip/new?pinpoints=1';
     return isOAuthRedirectPath(path) ? '/' : path;
   } catch {
     return path;

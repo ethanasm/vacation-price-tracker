@@ -12,6 +12,8 @@ const TestRenderer = require('react-test-renderer');
 const storage = new Map();
 let google = [null, null, async () => ({ type: 'cancel' })];
 const STUBS = {
+  'expo-router': require('./_expo-router-stub.cjs'),
+  'expo-status-bar': { StatusBar: () => null },
   'expo-secure-store': {
     getItemAsync: async (k) => storage.get(k) ?? null,
     setItemAsync: async (k, v) => void storage.set(k, v),

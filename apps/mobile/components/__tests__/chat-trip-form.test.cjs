@@ -24,6 +24,7 @@ const JOURNEY = path.resolve(__dirname, '../journeys/new-trip-screen.tsx');
 require.cache[JOURNEY] = { id: JOURNEY, filename: JOURNEY, loaded: true, exports: { NewTripScreen: () => null } };
 // The redesigned chat's own pieces need the phone too, and its switch is off here.
 for (const [file, exports] of Object.entries({
+  '../journeys/pinpoints-start.tsx': { PinpointsStart: () => null },
   '../journeys/parts.tsx': { PageTitle: () => null },
   '../trip-detail/board-band.tsx': { BoardBand: () => null },
   '../chat/ai-consent.tsx': { AiOptional: () => null },

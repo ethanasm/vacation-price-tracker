@@ -37,7 +37,8 @@ import { paymentsNote, remainingAlert } from "@/lib/bought";
 import { type Comparison, offersNearby } from "@/lib/compare";
 import { refreshErrorCopy } from "@/lib/limits";
 import { isStarted, pauseProblem, type TripDraft } from "@/lib/new-trip";
-import { PINPOINTS_URL } from "@/lib/pinpoints";
+import { PINPOINTS_URL, previewOf, stillWaiting } from "@/lib/pinpoints";
+import { useWaitingRoute } from "@/lib/pinpoints-store";
 import type { Plan } from "@/lib/plan";
 import { formatMoney, nothingLeftToTrack } from "@/lib/purchases";
 import { errorMessage, logClientEvent } from "@/lib/telemetry";
@@ -85,9 +86,20 @@ export function TripsPage() {
   const [insights, setInsights] = useState<Map<string, TripInsight>>(new Map());
   const [plan, setPlan] = useState<Plan | null>(null);
   const [local, setLocal] = useState<string | null>(null);
+  /** The form left here began as a Pinpoints route. */
+  const [fromPinpoints, setFromPinpoints] = useState(false);
   const [open, setOpen] = useState<Open>(null);
   const [checking, setChecking] = useState(false);
   const turn = useRef(0);
+
+  const held = useWaitingRoute();
+  const route = held && user ? stillWaiting(held, user.id) : null;
+  const waits = route && !("ended" in route) ? route : null;
+  // Reviewed before signing in: its form is next.
+  const accepted = held?.stage === "accepted" && user !== null;
+  useEffect(() => {
+    if (accepted) router.replace("/trips/new?pinpoints=1");
+  }, [accepted, router]);
 
   const load = useCallback(async () => {
     turn.current += 1;
@@ -131,11 +143,12 @@ export function TripsPage() {
   useEffect(() => {
     if (!user) return;
     const kept = savedForm(user.id, localToday());
-    if (kept && isStarted(kept.form))
+    setFromPinpoints(Boolean(kept?.arrival));
+    if (kept && (kept.arrival || isStarted(kept.form)))
       setLocal(
         kept.form.kind === "multi_city"
           ? (kept.form.flights[0]?.destination ?? "")
-          : kept.form.destination,
+          : kept.form.destination || kept.form.city,
       );
   }, [user]);
 
@@ -374,11 +387,19 @@ export function TripsPage() {
           about={last.about}
         />
       )}
+      {waits && !accepted && (
+        <RowLink
+          href="/trips/new?pinpoints=1"
+          icon={<Pencil size={19} />}
+          title="Continue your Pinpoints draft"
+          about={previewOf(waits.route, localToday(), placeForAirport, String).title}
+        />
+      )}
       {loaded && continues && (
         <RowLink
           href={local !== null ? "/trips/new?continue=1" : "/trips/review"}
           icon={<Pencil size={19} />}
-          title={`Continue your ${draft && local === null && draft.source !== "vpt" ? "Pinpoints " : ""}draft`}
+          title={`Continue your ${(local === null ? draft && draft.source !== "vpt" : fromPinpoints) ? "Pinpoints " : ""}draft`}
           about={
             local !== null
               ? local

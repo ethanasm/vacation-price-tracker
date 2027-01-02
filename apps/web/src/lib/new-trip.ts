@@ -391,7 +391,7 @@ export function tripProblem(trip: NewTrip, today: string): string | null {
 /** What the trip is called: "Munich", or "Vienna & London". */
 export function tripName(trip: NewTrip, placeOf: PlaceOf): string {
   const place = (code: string) => placeOf(code) ?? code;
-  if (trip.kind !== "multi_city") return place(trip.destination).slice(0, 100);
+  if (trip.kind !== "multi_city") return (place(trip.destination) || trip.city).slice(0, 100);
   const home = trip.flights[0]?.origin;
   const stops = trip.flights
     .map(({ destination }) => destination)
@@ -593,6 +593,7 @@ export function isStarted(trip: NewTrip): boolean {
   return Boolean(
     trip.origin ||
       trip.destination ||
+      (trip.ownCity && trip.city) ||
       trip.flights.some(({ origin, destination }) => origin || destination),
   );
 }
