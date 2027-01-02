@@ -50,6 +50,8 @@ beforeEach(() => {
   me = { id: 'u1', email: 'a@b.c', ai_sharing_allowed: true };
   Object.assign(api, {
     getMe: async () => me,
+    // The permission card of the old design.
+    getFeatures: async () => ({ multi_city_trips: true, journeys_v2: false }),
     updatePreferences: async (prefs) => {
       me = { ...me, ...prefs };
       return me;

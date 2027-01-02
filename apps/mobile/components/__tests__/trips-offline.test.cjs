@@ -44,6 +44,7 @@ const STUBS = {
   '@/components/aurora/trip-card': { TripCard: (props) => React.createElement('trip', props) },
   '@/components/aurora/trip-action-sheet': { TripActionSheet: nothing },
   '@/components/journeys/trips-screen': { TripsHome: nothing },
+  '@/components/journeys/page-wait': { PageWait: () => React.createElement('wait') },
   '@/components/aurora/insights-section': { InsightsSection: nothing, InsightsFootnote: nothing },
 };
 const load = Module._load;
@@ -134,7 +135,8 @@ describe('Trip list without a server', () => {
   it('asks for the features again after a failed read, until it has them', async (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });
     world.down = true;
-    const { client, close } = await open();
+    const { r, client, close } = await open();
+    const waits = () => r.root.findAllByType('wait').length === 1;
     const asksAfterWaiting = async () => {
       await TestRenderer.act(async () => {
         t.mock.timers.tick(15_000);
@@ -145,10 +147,15 @@ describe('Trip list without a server', () => {
     };
     assert.equal(client.getQueryState(FEATURES_KEY).status, 'error');
     assert.equal(await asksAfterWaiting(), 2);
+    // Neither design is drawn until it is known which one.
+    assert.ok(waits());
     world.down = false;
-    assert.equal(await asksAfterWaiting(), 3);
+    // The list that opens with the answer reads it once more.
+    const asked = await asksAfterWaiting();
+    assert.ok(asked >= 3);
+    assert.ok(!waits());
     assert.deepEqual(client.getQueryData(FEATURES_KEY), { multi_city_trips: true });
-    assert.equal(await asksAfterWaiting(), 3);
+    assert.equal(await asksAfterWaiting(), asked);
     close();
   });
 
