@@ -24,6 +24,7 @@ from app.core.admission import has_free_seat, is_admitted
 from app.core.auth_allowlist import parse_allowlist, should_allow_sign_in
 from app.core.config import settings
 from app.models.user import User
+from app.services import bundle
 from app.services.accounts import is_free_email, remember_trial, set_up_new_user
 
 logger = logging.getLogger(__name__)
@@ -150,6 +151,7 @@ async def _keep_proof(db: AsyncSession, user: User, identity: Identity) -> None:
     if not identity.email:
         return
     proven = identity.proven_email
+    included = await bundle.including(db, user.google_email, user.apple_email, proven)
     if proven:
         # Whoever proved it before has lost it since. On every sign-in, so two at once don't both keep it for good.
         for column in (User.google_email, User.apple_email):
@@ -159,6 +161,7 @@ async def _keep_proof(db: AsyncSession, user: User, identity: Identity) -> None:
     else:
         user.apple_email = proven
     await db.commit()
+    await bundle.tell_ended(db, included)
     await db.refresh(user)
 
 

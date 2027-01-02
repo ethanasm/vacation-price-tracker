@@ -65,7 +65,7 @@ from app.models import (
     UserActivityDay,
     WeekComparison,
 )
-from app.services import billing
+from app.services import billing, bundle
 from app.services.temporal import cancel_workflows, comparison_workflow_id, trip_workflow_ids
 
 logger = logging.getLogger(__name__)
@@ -216,12 +216,15 @@ async def delete_account(db: AsyncSession, user_id: uuid.UUID) -> None:
         raise BillingUnavailable(
             "We couldn't cancel your subscription just now, so nothing was deleted. Try again in a few minutes."
         ) from exc
+    proven = (await db.execute(select(User.google_email, User.apple_email).where(User.id == user_id))).first()
+    included = await bundle.including(db, *(proven or ()))
     apple = (await db.execute(select(User.apple_sub, User.apple_tokens).where(User.id == user_id))).first()
     owned = list((await db.execute(select(Trip.id).where(Trip.user_id == user_id))).scalars())
     workflow_ids = await trip_workflow_ids(db, owned)
     comparing = select(WeekComparison.id).where(WeekComparison.user_id == user_id, WeekComparison.status == "running")
     workflow_ids += [comparison_workflow_id(running) for running in (await db.execute(comparing)).scalars()]
     trip_ids = await delete_user_rows(db, user_id)
+    await bundle.tell_ended(db, included)
     if apple is not None and apple.apple_sub:
         await apple_auth.revoke(apple.apple_tokens, str(user_id))
     refresh_group_id = await purge_user_redis(user_id, trip_ids)

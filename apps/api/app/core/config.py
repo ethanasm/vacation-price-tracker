@@ -191,6 +191,8 @@ class Settings(BaseSettings):
     # characters or more and different: what Pinpoints' server signs in with, and what both hash addresses with.
     pinpoints_token: str = ""
     pinpoints_email_secret: str = ""
+    # Where Pinpoints is told that such a subscription ended early (clients/pinpoints.py).
+    pinpoints_url: str = "https://pinpoints.ethanasm.me"
     # What the whole app may spend on Groq per UTC day, exempt users included.
     # Groq has one monthly limit for every app on the account, and passing it
     # stops AI in all of them until the next month. This stops ours for a day.
